@@ -187,7 +187,7 @@ class MystxVaultStore(private val context: Context) {
                 args,
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
             )?.use { cursor ->
-                while (cursor.moveToNext() && results.size < 25) {
+                while (cursor.moveToNext() && results.size < 300) {
                     val name = cursor.getString(0)?.trim().orEmpty()
                     val num = cursor.getString(1)?.trim().orEmpty()
                     val digits = num.filter { it.isDigit() || it == '+' }

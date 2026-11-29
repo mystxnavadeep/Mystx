@@ -19,6 +19,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.mystx.app.api.GeminiClient
 import com.mystx.app.api.OpenAICompatibleClient
+import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.CommandStudioStore
 import com.mystx.app.manager.KeyManager
@@ -102,6 +103,8 @@ class AssistantService : AccessibilityService() {
     private var vaultPickerOverlay: VaultPickerOverlay? = null
     @Volatile
     private var pendingVaultNode: AccessibilityNodeInfo? = null
+    @Volatile
+    private var lastPowerGatePromptAt = 0L
     private var watchdogRunnable: Runnable? = null
     private var commandsPrefs: SharedPreferences? = null
     private var studioPrefs: SharedPreferences? = null
@@ -1480,6 +1483,27 @@ class AssistantService : AccessibilityService() {
         text: String,
         eventPkg: String?
     ): Boolean {
+        val lastSpace = text.indexOfLast { it.isWhitespace() }
+        val activeTokenCandidate = if (lastSpace >= 0) text.substring(lastSpace + 1) else text
+        val hasPowerSyntax = activeTokenCandidate.startsWith("@") ||
+            activeTokenCandidate.startsWith("!") ||
+            MystxPowerEngine.tryEvaluateInlineMath(text) != null ||
+            (vaultStore != null && MystxPowerEngine.tryExpandInstantAtVariable(text, vaultStore!!) != null) ||
+            Regex("""@phone\s+[^\n\r]{1,20}$""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
+            (text.endsWith(" ") && Regex("""(?:^|\s)!\s*\S+.* $""").containsMatchIn(text))
+
+        // Enforce 6-Hour Ad Unlock / Pro Gate for ALL @, !, and = triggers!
+        if (hasPowerSyntax && !AccessGateManager.hasAiAccess(applicationContext)) {
+            dismissVaultOverlay()
+            val now = System.currentTimeMillis()
+            if (now - lastPowerGatePromptAt > 8_000L) {
+                lastPowerGatePromptAt = now
+                overlayToast.show("Watch 1 ad to unlock Mystx for 6 hours")
+                AccessGateManager.launchUnlockPrompt(applicationContext)
+            }
+            return false
+        }
+
         // 1. 0ms Inline Math Calculator (= or = , supports * / × ÷ + - ^ and % of)
         MystxPowerEngine.tryEvaluateInlineMath(text)?.let { res ->
             val updated = text.substring(0, res.matchStart) + res.replacement

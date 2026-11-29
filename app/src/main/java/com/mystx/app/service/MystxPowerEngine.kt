@@ -1,6 +1,12 @@
 package com.mystx.app.service
 
+import android.Manifest
+import android.app.ActivityOptions
+import android.app.PendingIntent
+import android.content.ContentProviderOperation
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -275,6 +281,9 @@ object MystxPowerEngine {
             val phone = m.groupValues[1].trim()
             val name = m.groupValues[2].trim()
             if (name.isNotBlank()) {
+                if (saveContactDirectly(context, name, phone)) {
+                    return BangActionResult(bangIdx, "Saved contact: $name ($phone) ✓")
+                }
                 val intent = Intent(ContactsContract.Intents.Insert.ACTION).apply {
                     type = ContactsContract.RawContacts.CONTENT_TYPE
                     putExtra(ContactsContract.Intents.Insert.PHONE, phone)
@@ -431,7 +440,62 @@ object MystxPowerEngine {
         }
     }
 
+    private fun saveContactDirectly(context: Context, name: String, phone: String): Boolean {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS)
+            != PackageManager.PERMISSION_GRANTED
+        ) return false
+        return try {
+            val ops = ArrayList<ContentProviderOperation>()
+            ops.add(
+                ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                    .build()
+            )
+            ops.add(
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name)
+                    .build()
+            )
+            ops.add(
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                    .build()
+            )
+            context.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun safeStartActivity(context: Context, intent: Intent): Boolean {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        // Use PendingIntent with Android 14+ BAL opt-in so apps actually launch from AccessibilityService!
+        try {
+            val pi = PendingIntent.getActivity(
+                context,
+                (System.currentTimeMillis() and 0xFFFF).toInt(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val opts = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                pi.send(context, 0, null, null, null, null, opts.toBundle())
+            } else {
+                pi.send()
+            }
+            return true
+        } catch (_: Exception) {
+        }
         return try {
             context.startActivity(intent)
             true

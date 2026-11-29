@@ -158,16 +158,17 @@ class VaultPickerOverlay(
             }
             val listCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
-            items.take(15).forEach { item ->
+            items.take(200).forEach { item ->
                 val shape = GradientDrawable().apply {
-                    setColor(Color.parseColor("#24FFFFFF"))
-                    cornerRadius = dp(13).toFloat()
-                    setStroke(dp(1), Color.parseColor("#2AFFFFFF"))
+                    setColor(Color.parseColor("#161D2B"))
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dp(1), Color.parseColor("#243044"))
                 }
                 val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape, null)
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = RippleDrawable(ColorStateList.valueOf(0x3334D399), shape, null)
+                    setPadding(dp(10), dp(9), dp(12), dp(9))
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
@@ -187,25 +188,46 @@ class VaultPickerOverlay(
                     VaultItemType.IMAGE_QR -> "QR Image · Tap to send (also copied to clipboard)"
                     VaultItemType.TEXT -> item.value
                 }
-                row.addView(
+                val avatar = TextView(context).apply {
+                    text = item.label.firstOrNull()?.uppercaseChar()?.toString() ?: "M"
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor("#34D399"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.parseColor("#1F34D399"))
+                        setStroke(dp(1), Color.parseColor("#4D34D399"))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
+                        marginEnd = dp(10)
+                    }
+                }
+                row.addView(avatar)
+                val textCol = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                textCol.addView(
                     TextView(context).apply {
                         text = item.label
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
-                        setTextColor(Color.WHITE)
+                        setTextColor(Color.parseColor("#F8FAFC"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         typeface = Typeface.DEFAULT_BOLD
                     }
                 )
-                row.addView(
+                textCol.addView(
                     TextView(context).apply {
                         text = subtitleText
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
-                        setTextColor(Color.parseColor("#CBD5E1"))
+                        setTextColor(Color.parseColor("#94A3B8"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     }
                 )
+                row.addView(textCol)
                 listCol.addView(row)
             }
 
@@ -369,8 +391,8 @@ class VaultPickerOverlay(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = yPx
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(312) // Sits right above the keyboard in easy thumb reach, just like `/`!
         }
         try {
             manager.addView(view, params)
@@ -470,8 +492,8 @@ class VaultPickerOverlay(
         ).toInt()
 
     companion object {
-        private const val GLASS_BG = "#DE0D131F"
-        private const val GLASS_BORDER = "#4D34D399"
+        private const val GLASS_BG = "#F70B101B"
+        private const val GLASS_BORDER = "#3D34D399"
 
         private val DIRECT_SHARE_APPS = setOf(
             "com.whatsapp",

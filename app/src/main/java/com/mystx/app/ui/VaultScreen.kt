@@ -93,12 +93,13 @@ fun VaultScreen(onBack: () -> Unit) {
     }
 
     val contactsPermLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        contactsGranted = granted
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val readOk = result[Manifest.permission.READ_CONTACTS] == true || store.hasContactsPermission()
+        contactsGranted = readOk
         deviceEmails = store.getDeviceEmails()
-        if (granted) {
-            Toast.makeText(context, "@phone Contacts & device emails synced ✓", Toast.LENGTH_SHORT).show()
+        if (readOk) {
+            Toast.makeText(context, "@phone Contacts & !numsave synced ✓", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -286,7 +287,14 @@ fun VaultScreen(onBack: () -> Unit) {
                                         }
                                         MystTonalButton(
                                             text = "Sync",
-                                            onClick = { contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS) }
+                                            onClick = {
+                                                contactsPermLauncher.launch(
+                                                    arrayOf(
+                                                        Manifest.permission.READ_CONTACTS,
+                                                        Manifest.permission.WRITE_CONTACTS
+                                                    )
+                                                )
+                                            }
                                         )
                                     }
                                 }
