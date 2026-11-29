@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBoxScope
@@ -153,12 +154,13 @@ fun ExposedDropdownMenuBoxScope.MystExposedDropdownMenu(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    ExposedDropdownMenu(
+    DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         shape = MystDropdownShape,
         containerColor = mystDropdownContainerColor(),
         modifier = modifier
+            .exposedDropdownSize()
             .shadow(elevation = 6.dp, shape = MystDropdownShape)
             .clip(MystDropdownShape)
             .border(1.dp, MaterialTheme.colorScheme.outline, MystDropdownShape),
