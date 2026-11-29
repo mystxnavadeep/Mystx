@@ -1,0 +1,1 @@
+- feat: add Accessibility Floating Shortcut + UPI Auto-OFF & mandatory permission gate
