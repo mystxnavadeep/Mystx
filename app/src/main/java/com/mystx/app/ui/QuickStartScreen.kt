@@ -9,7 +9,12 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.PowerManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.BorderStroke
@@ -61,6 +66,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private fun isMystxAccessibilityShortcutEnabled(context: Context): Boolean {
+    return try {
+        val cr = context.contentResolver
+        val buttonTargets = Settings.Secure.getString(cr, "accessibility_button_targets").orEmpty()
+        val shortcutTargets = Settings.Secure.getString(cr, "accessibility_shortcut_target_service").orEmpty()
+        val qsTargets = Settings.Secure.getString(cr, "accessibility_qs_targets").orEmpty()
+        val pkg = context.packageName
+        buttonTargets.contains(pkg) || shortcutTargets.contains(pkg) || qsTargets.contains(pkg)
+    } catch (_: Exception) {
+        false
+    }
+}
+
 private fun isMystxAccessibilityActive(context: Context): Boolean {
     return try {
         val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
@@ -91,6 +109,19 @@ fun QuickStartScreen(
 
     var step by remember { mutableIntStateOf(1) }
     var serviceEnabled by remember { mutableStateOf(isMystxAccessibilityActive(context)) }
+    var notificationsGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val notifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationsGranted = granted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+    }
+    var shortcutEnabled by remember { mutableStateOf(isMystxAccessibilityShortcutEnabled(context)) }
+    val allRequiredPermissionsGranted = serviceEnabled && shortcutEnabled && notificationsGranted
     var batteryOk by remember {
         mutableStateOf(
             try {
@@ -117,6 +148,9 @@ fun QuickStartScreen(
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             serviceEnabled = withContext(Dispatchers.IO) { isMystxAccessibilityActive(context) }
+            shortcutEnabled = isMystxAccessibilityShortcutEnabled(context)
+            notificationsGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             batteryOk = try {
                 (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
                     ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
@@ -162,13 +196,15 @@ fun QuickStartScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                TextButton(onClick = onComplete) {
-                    Text(
-                        text = "Skip",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                if (allRequiredPermissionsGranted && step == 2) {
+                    TextButton(onClick = onComplete) {
+                        Text(
+                            text = "Skip",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -181,7 +217,7 @@ fun QuickStartScreen(
                     number = "1",
                     label = "Permission",
                     active = step == 1,
-                    done = serviceEnabled,
+                    done = allRequiredPermissionsGranted,
                     onClick = { step = 1 },
                     modifier = Modifier.weight(1f)
                 )
@@ -190,7 +226,7 @@ fun QuickStartScreen(
                     label = "API Keys",
                     active = step == 2,
                     done = keys.isNotEmpty(),
-                    onClick = { step = 2 },
+                    onClick = { if (allRequiredPermissionsGranted) step = 2 },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -290,7 +326,7 @@ fun QuickStartScreen(
                                 )
                             }
                             MystTonalButton(
-                                text = "Allow",
+                                text = "Enable",
                                 onClick = {
                                     try {
                                         context.startActivity(
@@ -312,9 +348,98 @@ fun QuickStartScreen(
 
                 Spacer(modifier = Modifier.weight(1f))
 
+                if (!shortcutEnabled) {
+                    MystCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = "Accessibility Floating Icon (Required)",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Open Accessibility → Mystx → turn ON 'Mystx shortcut' (Floating Button) so you can toggle Mystx ON/OFF in 1 click after UPI payments.",
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            MystTonalButton(
+                                text = "Allow",
+                                onClick = {
+                                    try {
+                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                    } catch (_: Exception) {}
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (!notificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    MystCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = "Allow Notifications (Required)",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Needed for Accessibility ON/OFF status and 1-tap UPI payment re-enable alerts.",
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            MystTonalButton(
+                                text = "Allow",
+                                onClick = {
+                                    try {
+                                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } catch (_: Exception) {}
+                                }
+                            )
+                        }
+                    }
+                }
+
                 MystGradientButton(
-                    text = "Next: Add API Keys →",
-                    onClick = { step = 2 },
+                    text = if (allRequiredPermissionsGranted) {
+                        "Next: Add API Keys →"
+                    } else if (!serviceEnabled) {
+                        "Enable Accessibility to Continue"
+                    } else if (!shortcutEnabled) {
+                        "Enable Accessibility Shortcut to Continue"
+                    } else {
+                        "Allow Notifications to Continue"
+                    },
+                    onClick = {
+                        if (allRequiredPermissionsGranted) {
+                            step = 2
+                        } else if (!serviceEnabled) {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            } catch (_: Exception) {}
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            try {
+                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } catch (_: Exception) {}
+                        }
+                    },
+                    enabled = allRequiredPermissionsGranted,
                     modifier = Modifier.fillMaxWidth()
                 )
             } else {

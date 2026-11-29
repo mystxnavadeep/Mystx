@@ -96,6 +96,7 @@ class AssistantService : AccessibilityService() {
     /** (clipboard, originalClip, clipLabel) for a paste-fallback restore that has not run yet. */
     private var pendingClipRestore: Triple<ClipboardManager, ClipData?, String>? = null
     private var lastTriggerRefresh = 0L
+    private var upiSafeManager: UpiSafeShortcutManager? = null
     private var watchdogRunnable: Runnable? = null
     private var commandsPrefs: SharedPreferences? = null
     private var studioPrefs: SharedPreferences? = null
@@ -223,6 +224,7 @@ class AssistantService : AccessibilityService() {
                 it.registerOnSharedPreferenceChangeListener(prefChangeListener)
             }
             updateTriggers()
+            upiSafeManager = UpiSafeShortcutManager(this, handler).also { it.onServiceStarted() }
         } catch (e: Exception) {
             // This callback runs on the binder thread with no framework guard: an exception
             // here propagates to AccessibilityManagerService, which drops the service into the
@@ -297,6 +299,10 @@ class AssistantService : AccessibilityService() {
     }
 
     private fun handleAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            upiSafeManager?.onForegroundPackageChanged(event.packageName?.toString())
+            return
+        }
         if (event?.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
         val eventPkg = event.packageName?.toString()
         if (eventPkg == packageName) return
@@ -1434,6 +1440,8 @@ class AssistantService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        upiSafeManager?.detachOverlay()
+        upiSafeManager = null
         super.onDestroy()
         commandsPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
         studioPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
