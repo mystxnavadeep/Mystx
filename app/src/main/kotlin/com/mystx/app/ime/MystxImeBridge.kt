@@ -121,6 +121,13 @@ class MystxCommandController(private val appContext: Context) {
 
     companion object {
         private const val REQUEST_TIMEOUT_MS = 35_000L
+        private val SYSTEM_COMMAND_KEYS = setOf("undo", "copy", "cut", "paste", "replace")
+    }
+
+    private fun isRunnableCommand(cmd: RichCommand): Boolean {
+        if (!cmd.enabled) return false
+        if (cmd.isBuiltIn && RichCommand.keyFor(cmd.trigger) in SYSTEM_COMMAND_KEYS) return false
+        return true
     }
 
     fun slashTriggerFor(cmd: RichCommand): String {
@@ -135,8 +142,7 @@ class MystxCommandController(private val appContext: Context) {
         val bodyQuery = query.removePrefix("/")
 
         val commands = try {
-            studioStore.getRichCommands()
-                .filter { it.enabled && it.type != CommandType.SYSTEM }
+            studioStore.getRichCommands().filter(::isRunnableCommand)
         } catch (_: Exception) {
             emptyList()
         }
@@ -168,8 +174,7 @@ class MystxCommandController(private val appContext: Context) {
         return try {
             studioStore.getRichCommands()
                 .firstOrNull { cmd ->
-                    cmd.enabled &&
-                        cmd.type != CommandType.SYSTEM &&
+                    isRunnableCommand(cmd) &&
                         (slashTriggerFor(cmd).equals(norm, ignoreCase = true) ||
                             cmd.trigger.equals(norm, ignoreCase = true))
                 }
