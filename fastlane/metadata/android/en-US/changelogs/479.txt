@@ -1,0 +1,2 @@
+- fix(v3): fix Kotlin local recursion and suspend replaceText calls
+- feat(v3): add Mystx Vault & zero-AI Power OS triggers
