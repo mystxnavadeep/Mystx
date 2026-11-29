@@ -1,5 +1,6 @@
 package com.mystx.app.ui
 
+import android.content.Intent
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mystx.app.BuildConfig
 import com.mystx.app.R
+import dev.patrickgold.florisboard.app.FlorisAppActivity
 import com.mystx.app.api.ApiClientUtils
 import com.mystx.app.manager.AuthManager
 import com.mystx.app.manager.CommandManager
@@ -1019,6 +1021,41 @@ fun SettingsScreen(
                 )
             }
         }
+
+        // Keyboard Settings (FlorisBoard Engine)
+        MystCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Keyboard Settings",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Customize themes, layout height, smartbar, clipboard history, typing & gestures.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                MystGradientButton(
+                    text = "Open",
+                    onClick = {
+                        try {
+                            context.startActivity(Intent(context, FlorisAppActivity::class.java))
+                        } catch (_: Exception) {
+                        }
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         // Card 3: Backup
         MystCard {

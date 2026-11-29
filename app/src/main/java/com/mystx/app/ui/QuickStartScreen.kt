@@ -1,6 +1,5 @@
 package com.mystx.app.ui
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -8,10 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
-import android.os.Build
-import android.os.PowerManager
 import android.provider.Settings
-import android.view.accessibility.AccessibilityManager
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,25 +54,15 @@ import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.components.MystPill
 import com.mystx.app.ui.components.MystTextField
 import com.mystx.app.ui.components.MystTonalButton
+import dev.patrickgold.florisboard.lib.util.InputMethodUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun isMystxAccessibilityActive(context: Context): Boolean {
-    return try {
-        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
-        am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_GENERIC)
-            .any { it.resolveInfo.serviceInfo.packageName == context.packageName }
-    } catch (_: Exception) {
-        false
-    }
-}
-
 /**
  * 2-Step Post-Login Quick Start flow:
- * Step 1: Accessibility Permission (+ Android 13+ Restricted Settings shortcut)
- * Step 2: Add API Keys (supports multiple Gemini keys for round-robin load balancing
- *         + Groq / Custom backup keys for automatic failover)
+ * Step 1: Enable & Select Mystx AI Keyboard (FlorisBoard engine)
+ * Step 2: Add API Keys (supports multiple Gemini keys + Sarvam / OpenCode / Groq backup keys)
  */
 @Composable
 fun QuickStartScreen(
@@ -90,15 +77,8 @@ fun QuickStartScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var step by remember { mutableIntStateOf(1) }
-    var serviceEnabled by remember { mutableStateOf(isMystxAccessibilityActive(context)) }
-    var batteryOk by remember {
-        mutableStateOf(
-            try {
-                (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
-                    ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
-            } catch (_: Exception) { true }
-        )
-    }
+    val keyboardEnabled by InputMethodUtils.observeIsFlorisboardEnabled(context)
+    val keyboardSelected by InputMethodUtils.observeIsFlorisboardSelected(context)
     var keys by remember { mutableStateOf<List<String>>(emptyList()) }
     var selectedProvider by remember {
         mutableStateOf(
@@ -116,11 +96,6 @@ fun QuickStartScreen(
 
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            serviceEnabled = withContext(Dispatchers.IO) { isMystxAccessibilityActive(context) }
-            batteryOk = try {
-                (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
-                    ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
-            } catch (_: Exception) { true }
             keys = withContext(Dispatchers.IO) { keyManager.getKeys() }
         }
     }
@@ -179,9 +154,9 @@ fun QuickStartScreen(
             ) {
                 StepIndicatorChip(
                     number = "1",
-                    label = "Permission",
+                    label = "Keyboard",
                     active = step == 1,
-                    done = serviceEnabled,
+                    done = keyboardEnabled && keyboardSelected,
                     onClick = { step = 1 },
                     modifier = Modifier.weight(1f)
                 )
@@ -196,7 +171,7 @@ fun QuickStartScreen(
             }
 
             if (step == 1) {
-                // STEP 1: PERMISSION PAGE
+                // STEP 1: ENABLE & SELECT MYSTX AI KEYBOARD
                 MystCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -204,16 +179,22 @@ fun QuickStartScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Enable Accessibility",
+                            text = "Enable Mystx Keyboard",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        MystPill(text = if (serviceEnabled) "ACTIVE" else "REQUIRED")
+                        MystPill(
+                            text = when {
+                                keyboardSelected -> "ACTIVE"
+                                keyboardEnabled -> "ENABLED"
+                                else -> "STEP 1"
+                            }
+                        )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Mystx uses Android Accessibility only to detect slash commands (like /fix or /heng) while you type and replace them with AI output. Passwords and banking fields are never read.",
+                        text = "Turn on Mystx AI Keyboard (powered by FlorisBoard) to get compact Gboard height, offline EN/Tenglish/Hinglish/Tanglish suggestions, emojis, and instant AI /commands — with zero Accessibility or extra permissions.",
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -221,10 +202,10 @@ fun QuickStartScreen(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     MystGradientButton(
-                        text = if (serviceEnabled) "Accessibility Enabled ✓" else "Open Accessibility Settings",
+                        text = if (keyboardEnabled) "Mystx Keyboard Enabled ✓" else "1. Enable Keyboard in Settings",
                         onClick = {
                             try {
-                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
                             } catch (_: ActivityNotFoundException) {
                             } catch (_: Exception) {
                             }
@@ -232,81 +213,19 @@ fun QuickStartScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    if (!serviceEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        MystDivider()
+                    if (keyboardEnabled) {
                         Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "Android 13+ Restricted Settings?",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = "Tap App Info → tap ⋮ menu (top-right) → Allow restricted settings, then enable Mystx in Accessibility.",
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
                         MystTonalButton(
-                            text = "Open App Info",
+                            text = if (keyboardSelected) "Mystx Keyboard Selected ✓" else "2. Select Mystx Keyboard",
                             onClick = {
                                 try {
-                                    val intent = Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.fromParts("package", context.packageName, null)
-                                    )
-                                    context.startActivity(intent)
+                                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                                    imm?.showInputMethodPicker()
                                 } catch (_: Exception) {
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
-                    }
-                }
-
-                if (!batteryOk) {
-                    MystCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                Text(
-                                    text = "Disable Battery Restrictions",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Recommended on Poco / Xiaomi HyperOS so the system doesn't kill Mystx.",
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            MystTonalButton(
-                                text = "Allow",
-                                onClick = {
-                                    try {
-                                        context.startActivity(
-                                            Intent(
-                                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                                Uri.parse("package:${context.packageName}")
-                                            )
-                                        )
-                                    } catch (_: Exception) {
-                                        try {
-                                            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                                        } catch (_: Exception) {}
-                                    }
-                                }
-                            )
-                        }
                     }
                 }
 

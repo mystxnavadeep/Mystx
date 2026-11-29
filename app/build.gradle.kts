@@ -1,60 +1,87 @@
+import com.android.build.api.dsl.ApplicationExtension
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.gms.google-services")
+    alias(libs.plugins.agp.application)
+    alias(libs.plugins.kotlin.plugin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.mikepenz.aboutlibraries)
+    alias(libs.plugins.google.services)
 }
 
 val baseVersion = "2.0"
 
-android {
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+        freeCompilerArgs.set(listOf(
+            "-opt-in=kotlin.contracts.ExperimentalContracts",
+            "-jvm-default=enable",
+            "-Xwhen-guards",
+            "-Xexplicit-backing-fields",
+            "-Xcontext-parameters",
+            "-XXLanguage:+LocalTypeAliases",
+        ))
+    }
+}
+
+configure<ApplicationExtension> {
     namespace = "com.mystx.app"
-    compileSdk = 37
+    compileSdk = providers.gradleProperty("projectCompileSdk").get().toInt()
+    buildToolsVersion = tools.versions.buildTools.get()
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
 
     defaultConfig {
         applicationId = "com.mystx.app"
-        minSdk = 23
-        targetSdk = 36
-        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
+        minSdk = providers.gradleProperty("projectMinSdk").get().toInt()
+        targetSdk = providers.gradleProperty("projectTargetSdk").get().toInt()
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull()
+            ?: providers.gradleProperty("projectVersionCode").get().toInt()
         versionName = (project.findProperty("versionName") as String?) ?: "$baseVersion-dev"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
         buildConfigField("boolean", "ENABLE_UPDATER", (project.findProperty("playStore") == null).toString())
-        val unityGameId = ((project.findProperty("unityGameId") as String?) ?: System.getenv("UNITY_GAME_ID") ?: "").ifBlank { "800455865" }.replace("\"", "")
-        val unityPlacement = ((project.findProperty("unityRewardedPlacement") as String?) ?: System.getenv("UNITY_REWARDED_PLACEMENT") ?: "").ifBlank { "BP_Rewarded_Android" }.replace("\"", "")
-        val unityTestMode = ((project.findProperty("unityTestMode") as String?) ?: System.getenv("UNITY_TEST_MODE") ?: "false").equals("true", ignoreCase = true)
+        val unityGameId = ((project.findProperty("unityGameId") as String?) ?: System.getenv("UNITY_GAME_ID") ?: "")
+            .ifBlank { "800455865" }.replace("\"", "")
+        val unityPlacement = ((project.findProperty("unityRewardedPlacement") as String?) ?: System.getenv("UNITY_REWARDED_PLACEMENT") ?: "")
+            .ifBlank { "BP_Rewarded_Android" }.replace("\"", "")
+        val unityTestMode = ((project.findProperty("unityTestMode") as String?) ?: System.getenv("UNITY_TEST_MODE") ?: "false")
+            .equals("true", ignoreCase = true)
         buildConfigField("String", "UNITY_GAME_ID", "\"$unityGameId\"")
         buildConfigField("String", "UNITY_REWARDED_PLACEMENT", "\"$unityPlacement\"")
         buildConfigField("boolean", "UNITY_TEST_MODE", unityTestMode.toString())
 
-        // Ship exactly the locales that exist in res/, and nothing else.
-        //
-        // Derived from the directory listing on purpose. The previous hand-written
-        // `resourceConfigurations` allow-list of 7 locales silently discarded the 43
-        // translations contributed in #104 — they sat in the repo, were kept green by CI lint,
-        // and never reached a single user, while issue #100 was answered with "Done — Italian
-        // added". Deriving the list means a new values-<locale>/ ships the moment it lands, so
-        // that failure mode cannot come back.
-        //
-        // The filter is still worth having: without it AndroidX/Compose contributes its own
-        // strings for ~30 further locales that Mystx does not translate, for ~64KB of APK
-        // in languages the app cannot actually speak.
-        //
-        // Deliberately NOT translated (removed in this commit): bn, gu, kn, ml, mr, pa, ta, te,
-        // ur, fil. English is an official language in India, Pakistan and the Philippines and is
-        // the default for technology there, so native-language phone UI is the exception rather
-        // than the norm — especially among users who sideload an APK and paste an API key from
-        // an English-only provider console. Hindi is kept as the one Indian language with broad
-        // native-UI adoption. Re-add a directory and it ships automatically.
-        val locales = file("src/main/res").listFiles().orEmpty()
-            .filter { it.isDirectory && it.name.startsWith("values-") && it.name != "values-night" }
-            .map { it.name.removePrefix("values-") }
-        androidResources.localeFilters += (listOf("en") + locales)
+        buildConfigField("String", "BUILD_COMMIT_HASH", "\"${getGitCommitHash().get()}\"")
+        buildConfigField("String", "FLADDONS_API_VERSION", "\"v~draft2\"")
+        buildConfigField("String", "FLADDONS_STORE_URL", "\"beta.addons.florisboard.org\"")
+
+        sourceSets {
+            maybeCreate("main").apply {
+                assets.directories += "src/main/assets"
+            }
+        }
     }
 
-    androidResources {
-        // Generates <locale-config> from the locales in res/ and references it from the
-        // manifest, which is what lets Android 13+ users pick a per-app language in
-        // Settings > Apps > Mystx > Language. Without it a heavily localized app is
-        // still stuck following the system language.
-        generateLocaleConfig = true
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+        compose = true
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     signingConfigs {
@@ -73,22 +100,20 @@ android {
     }
 
     buildTypes {
-        release {
+        named("debug") {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug+${getGitCommitHash(short = true).get()}"
+            isDebuggable = true
+            isJniDebuggable = false
+        }
+
+        named("release") {
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
-        // Installable side by side with a stable release: a different applicationId means
-        // Android treats it as a separate app, so testing a pull request never touches the
-        // installed stable build, its API keys, its commands or its accessibility setting.
-        //
-        // Shrunk and non-debuggable like release (a debuggable accessibility service is not
-        // something to hand out), but signed with the local debug key so pull requests from
-        // forks can build it without access to the release signing secrets.
-        //
-        // The label and icon are overridden in src/preview/res so the two are told apart on
-        // the launcher and in Settings > Accessibility.
+
         create("preview") {
             initWith(getByName("release"))
             applicationIdSuffix = ".preview"
@@ -97,22 +122,13 @@ android {
             matchingFallbacks += listOf("release")
         }
     }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    buildFeatures {
-        compose = true
-        buildConfig = true
-    }
-    dependenciesInfo {
-        includeInApk = false
-        includeInBundle = false
-    }
+
     lint {
         disable += setOf("MissingTranslation", "LocalContextGetResourceValueCall")
+        baseline = file("lint.xml")
         abortOnError = false
     }
+
     packaging {
         resources {
             excludes += setOf(
@@ -124,49 +140,122 @@ android {
                 "DebugProbesKt.bin",
                 "kotlin-tooling-metadata.json",
                 "kotlin/**",
-                "META-INF/com.android.tools/**"
+                "META-INF/com.android.tools/**",
             )
+        }
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+        unitTests.all {
+            it.useJUnitPlatform()
         }
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+aboutLibraries {
+    collect {
+        configPath = file("src/main/config")
     }
 }
 
-dependencies {
-    implementation("androidx.webkit:webkit:1.11.0")
-    implementation("androidx.core:core-ktx:1.19.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation(platform("androidx.compose:compose-bom:2026.06.01"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.navigation:navigation-compose:2.9.8")
-    implementation("com.google.android.material:material:1.14.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
-
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.work:work-runtime:2.11.2")
-
-    implementation(platform("com.google.firebase:firebase-bom:33.12.0"))
-    implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-firestore")
-    implementation("androidx.credentials:credentials:1.5.0")
-    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
-    implementation("com.unity3d.ads:unity-ads:4.16.2")
-
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.16.1")
-    testImplementation("androidx.test:core-ktx:1.7.0")
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.incremental", "true")
+    arg("room.expandProjection", "true")
 }
 
+dependencies {
+    val composeBom = platform(libs.androidx.compose.bom)
+    implementation(composeBom)
 
+    // FlorisBoard & Jetpack Compose
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.activity.ktx)
+    implementation(libs.androidx.autofill)
+    implementation(libs.androidx.collection.ktx)
+    implementation(libs.androidx.compose.material.icons)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.runtime.livedata)
+    implementation(libs.androidx.compose.ui)
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.emoji2)
+    implementation(libs.androidx.emoji2.views)
+    implementation(libs.androidx.exifinterface)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.profileinstaller)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.window.core)
+    implementation(libs.cache4k)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.video)
+    implementation(libs.k3lp.core)
+    implementation(libs.kotlin.reflect)
+    implementation(libs.kotlinx.coroutines)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.mikepenz.aboutlibraries.core)
+    implementation(libs.mikepenz.aboutlibraries.compose)
+    implementation(libs.okio)
+    implementation(libs.patrickgold.compose.tooltip)
+    implementation(libs.patrickgold.jetpref.datastore.model)
+    ksp(libs.patrickgold.jetpref.datastore.model.processor)
+    implementation(libs.patrickgold.jetpref.datastore.ui)
+    implementation(libs.patrickgold.jetpref.material.ui)
+
+    implementation(projects.lib.android)
+    implementation(projects.lib.compose)
+    implementation(projects.lib.kotlin)
+    implementation(projects.lib.native)
+    implementation(projects.lib.snygg)
+
+    // Mystx Core (Firebase, Billing/Ads, PDF Viewer, Lifecycle, WorkManager)
+    implementation(libs.androidx.webkit)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.google.material)
+    implementation(libs.androidx.work.runtime)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
+    implementation(libs.unity.ads)
+
+    // Tests (JUnit4 + Vintage + Kotest/JUnit5)
+    testImplementation(libs.junit4)
+    testRuntimeOnly(libs.junit.vintage.engine)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core.ktx)
+    testImplementation(libs.kotest.assertions.core)
+    testImplementation(libs.kotest.property)
+    testImplementation(libs.kotest.runner.junit5)
+    testImplementation(libs.kotlin.test.junit5)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.turbine)
+    androidTestImplementation(libs.androidx.test.ext)
+    androidTestImplementation(libs.androidx.test.espresso.core)
+}
+
+fun getGitCommitHash(short: Boolean = false): Provider<String> {
+    if (!File(".git").exists()) {
+        return providers.provider { "null" }
+    }
+
+    val execProvider = providers.exec {
+        if (short) {
+            commandLine("git", "rev-parse", "--short", "HEAD")
+        } else {
+            commandLine("git", "rev-parse", "HEAD")
+        }
+    }
+    return execProvider.standardOutput.asText.map { it.trim() }
+}

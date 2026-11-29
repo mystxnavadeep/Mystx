@@ -1,18 +1,13 @@
 package com.mystx.app
 
-import android.Manifest
-import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -161,8 +156,8 @@ fun MystxMainScreen(
     val tourSteps = remember {
         listOf(
             TourStep(
-                title = "1. Enable Mystx Service",
-                description = "Tap this card to turn on Mystx Accessibility so slash commands work inside WhatsApp, Chrome, Notes, or any app.",
+                title = "1. Enable Mystx Keyboard",
+                description = "Tap this card to enable Mystx AI Keyboard so offline smart suggestions and AI /commands work inside WhatsApp, Chrome, Notes, or any app.",
                 tapHint = "Tap the highlighted area or Next to continue",
                 spotlightTopDp = 96.dp,
                 spotlightStartDp = 14.dp,
@@ -295,27 +290,6 @@ fun MystxMainScreen(
             studioSubScreen = null
         } else if (selectedTab == Tab.Commands) {
             selectedTab = Tab.Dashboard
-        }
-    }
-
-    // Request notification permission on first launch (Android 13+)
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { _ -> // Result not needed — we just need to prompt once
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-            .edit().putBoolean("notification_permission_requested", true).apply()
-    }
-
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            try {
-                val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-                val alreadyRequested = prefs.getBoolean("notification_permission_requested", false)
-                if (!alreadyRequested) {
-                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            } catch (_: Exception) {
-            }
         }
     }
 

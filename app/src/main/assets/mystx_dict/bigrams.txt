@@ -1,0 +1,36 @@
+# English
+how|are,to,much
+thank|you,u,so
+good|morning,night,evening
+i|am,will,have
+what|is,are,happening
+let|me,us,know
+see|you,ya,soon
+on|the,my,time
+please|send,check,call
+# Tenglish
+ela|unnavu,unnaru,undi
+em|chestunnav,chestunnaru,ayyindi
+nenu|ipudu,bayata,intlo
+nuvvu|ekkada,ela,tinnava
+chala|bagundi,thanks,manchi
+emi|ledu,kavali,jarigindi
+adi|kadu,bagundi,correct
+idi|chudu,bagundi,pettu
+# Hinglish
+kaise|ho,hai,karna
+kya|haal,kar,hua
+main|theek,abhi,ghar
+theek|hoon,hai,tha
+bahut|accha,badiya,shukriya
+kuch|nahi,batao,khaas
+kal|milte,subah,shaam
+bhai|kya,ek,sun
+# Tanglish
+eppadi|irukkinga,irukka,iruku
+romba|nalla,nandri,thanks
+enna|panra,pannuringa,aachu
+nalla|iruken,iruku,irukkinga
+semma|super,mass,level
+ippo|enga,varen,free
+seri|da,pa,ok

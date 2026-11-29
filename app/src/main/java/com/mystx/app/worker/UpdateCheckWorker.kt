@@ -180,7 +180,11 @@ class UpdateCheckWorker(
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
-        notificationManager.notify(NOTIFICATION_ID, notification)
-        return true
+        return try {
+            notificationManager.notify(NOTIFICATION_ID, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
     }
 }

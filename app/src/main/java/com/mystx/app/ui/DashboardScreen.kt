@@ -1,24 +1,17 @@
 package com.mystx.app.ui
 
-import android.accessibilityservice.AccessibilityServiceInfo
-import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.os.PowerManager
 import android.provider.Settings
-import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,15 +37,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.mystx.app.BuildConfig
-import com.mystx.app.MystxApp
 import com.mystx.app.R
 import com.mystx.app.api.UpdateChecker
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
-import com.mystx.app.model.KeyboardStyle
-import com.mystx.app.model.PrefKeys
+import dev.patrickgold.florisboard.app.FlorisAppActivity
+import dev.patrickgold.florisboard.lib.util.InputMethodUtils
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystCardShape
 import com.mystx.app.ui.components.MystDialog
@@ -63,102 +55,6 @@ import com.mystx.app.ui.components.MystStatTile
 import com.mystx.app.ui.components.MystTonalButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Locale
-
-private fun isBatteryUnrestricted(context: Context): Boolean {
-    return try {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
-        pm.isIgnoringBatteryOptimizations(context.packageName)
-    } catch (_: Exception) {
-        true
-    }
-}
-
-private fun openBatteryUnrestrictedSettings(context: Context) {
-    try {
-        val intent = Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${context.packageName}")
-        )
-        context.startActivity(intent)
-        return
-    } catch (_: Exception) {
-    }
-    try {
-        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        return
-    } catch (_: Exception) {
-    }
-    try {
-        context.startActivity(
-            Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.packageName, null)
-            )
-        )
-    } catch (_: Exception) {
-    }
-}
-
-private fun isXiaomiOrPoco(): Boolean {
-    val m = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase(Locale.ROOT)
-    return m.contains("xiaomi") || m.contains("poco") || m.contains("redmi")
-}
-
-private fun isMystxKeyboardEnabled(context: Context): Boolean {
-    return try {
-        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return false
-        imm.enabledInputMethodList.any { it.packageName == context.packageName }
-    } catch (_: Exception) {
-        false
-    }
-}
-
-private fun checkServiceEnabled(context: Context): Boolean {
-    return try {
-        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
-        val enabledServices = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_GENERIC)
-        enabledServices.any {
-            it.resolveInfo.serviceInfo.packageName == context.packageName
-        }
-    } catch (_: Exception) {
-        false
-    }
-}
-
-@SuppressLint("SoonBlockedPrivateApi")
-private fun isServiceCrashed(context: Context): Boolean {
-    return try {
-        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
-        val field = AccessibilityServiceInfo::class.java.getDeclaredField("crashed")
-        am.getInstalledAccessibilityServiceList().any {
-            try {
-                it.resolveInfo.serviceInfo.packageName == context.packageName && field.getBoolean(it)
-            } catch (_: Exception) {
-                false
-            }
-        }
-    } catch (_: Exception) {
-        false
-    }
-}
-
-private fun readCrashMarker(context: Context): Long =
-    try {
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-            .getLong(MystxApp.PREF_SERVICE_DIED_AT, 0L)
-    } catch (_: Exception) {
-        0L
-    }
-
-private fun clearCrashMarker(context: Context) {
-    try {
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-            .edit().remove(MystxApp.PREF_SERVICE_DIED_AT).apply()
-    } catch (_: Exception) {
-    }
-}
 
 @Composable
 fun DashboardScreen(
@@ -171,17 +67,9 @@ fun DashboardScreen(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    var isServiceEnabled by remember { mutableStateOf(checkServiceEnabled(context)) }
+    var isKeyboardEnabled by remember { mutableStateOf(InputMethodUtils.isFlorisboardEnabled(context)) }
+    var isKeyboardSelected by remember { mutableStateOf(InputMethodUtils.isFlorisboardSelected(context)) }
     var keyCount by remember { mutableIntStateOf(0) }
-    var showKilledBanner by remember { mutableStateOf(false) }
-    var batteryUnrestricted by remember { mutableStateOf(isBatteryUnrestricted(context)) }
-    var isKeyboardEnabled by remember { mutableStateOf(isMystxKeyboardEnabled(context)) }
-    val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
-    var selectedKbStyle by remember {
-        mutableStateOf(
-            KeyboardStyle.fromKey(settingsPrefs.getString(PrefKeys.KEYBOARD_STYLE, PrefKeys.DEFAULT_KEYBOARD_STYLE))
-        )
-    }
 
     var monthlyRequests by remember { mutableIntStateOf(statsManager.monthlyRequests) }
     var favoriteCommand by remember { mutableStateOf(statsManager.favoriteCommand) }
@@ -189,7 +77,6 @@ fun DashboardScreen(
 
     var updateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
     val uriHandler = LocalUriHandler.current
-    var showAccessibilityDisclosure by remember { mutableStateOf(false) }
 
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -211,33 +98,22 @@ fun DashboardScreen(
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    DisposableEffect(context) {
-        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
-        val listener = AccessibilityManager.AccessibilityStateChangeListener {
-            isServiceEnabled = checkServiceEnabled(context)
-        }
-        am?.addAccessibilityStateChangeListener(listener)
-        onDispose { am?.removeAccessibilityStateChangeListener(listener) }
-    }
-
     LaunchedEffect(lifecycleOwner) {
         val lifecycle = lifecycleOwner.lifecycle
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            val (newEnabled, newKeyCount, killed) = withContext(Dispatchers.IO) {
+            val (enabled, selected, newKeyCount) = withContext(Dispatchers.IO) {
                 Triple(
-                    checkServiceEnabled(context),
-                    keyManager.getKeys().size,
-                    readCrashMarker(context) > 0L || isServiceCrashed(context)
+                    InputMethodUtils.isFlorisboardEnabled(context),
+                    InputMethodUtils.isFlorisboardSelected(context),
+                    keyManager.getKeys().size
                 )
             }
-            isServiceEnabled = newEnabled
+            isKeyboardEnabled = enabled
+            isKeyboardSelected = selected
             keyCount = newKeyCount
             monthlyRequests = statsManager.monthlyRequests
             favoriteCommand = statsManager.favoriteCommand
             dailyCounts = statsManager.dailyCounts()
-            showKilledBanner = killed
-            batteryUnrestricted = isBatteryUnrestricted(context)
-            isKeyboardEnabled = isMystxKeyboardEnabled(context)
         }
     }
 
@@ -299,14 +175,14 @@ fun DashboardScreen(
             }
         }
 
-        // Service + API Keys unified status card
+        // Mystx AI Keyboard (FlorisBoard Engine) + API Keys unified status card
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = MystCardShape,
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
                 1.dp,
-                if (isServiceEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                if (isKeyboardSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                 else MaterialTheme.colorScheme.outline
             )
         ) {
@@ -326,8 +202,11 @@ fun DashboardScreen(
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (isServiceEnabled) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
-                                    else MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                                    when {
+                                        isKeyboardSelected -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
+                                        isKeyboardEnabled -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        else -> MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                                    }
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -336,14 +215,21 @@ fun DashboardScreen(
                                     .size(9.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (isServiceEnabled) MaterialTheme.colorScheme.tertiary
-                                        else MaterialTheme.colorScheme.error
+                                        when {
+                                            isKeyboardSelected -> MaterialTheme.colorScheme.tertiary
+                                            isKeyboardEnabled -> MaterialTheme.colorScheme.primary
+                                            else -> MaterialTheme.colorScheme.error
+                                        }
                                     )
                             )
                         }
                         Column {
                             Text(
-                                text = if (isServiceEnabled) "Service Active" else "Service Off",
+                                text = when {
+                                    isKeyboardSelected -> "Mystx Keyboard Active"
+                                    isKeyboardEnabled -> "Keyboard Enabled"
+                                    else -> "Mystx AI Keyboard"
+                                },
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -360,221 +246,87 @@ fun DashboardScreen(
                         }
                     }
 
-                    if (!isServiceEnabled) {
-                        MystGradientButton(
-                            text = stringResource(R.string.service_enable),
-                            onClick = { showAccessibilityDisclosure = true }
-                        )
-                    } else {
-                        MystPill(text = "READY")
-                    }
-                }
-
-                if (!isServiceEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    MystDivider()
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Restricted Settings blocked? Open App Info → Allow restricted settings.",
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 10.dp)
-                        )
-                        MystTonalButton(
-                            text = "App Info",
-                            onClick = {
-                                try {
-                                    val intent = Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.fromParts("package", context.packageName, null)
-                                    )
-                                    context.startActivity(intent)
-                                } catch (_: ActivityNotFoundException) {
-                                } catch (_: Exception) {
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Mystx AI Keyboard Card (Zero Banking/BHIM/Paytm alerts — keeps user's own keyboard via Auto-Back)
-        MystCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Mystx AI Keyboard",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        MystPill(text = if (isKeyboardEnabled) "ENABLED" else "BANKING SAFE")
-                    }
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = if (isKeyboardEnabled) {
-                            "Switch via globe icon, tap any command, and Auto-Back returns to your own keyboard."
-                        } else {
-                            "Works with BHIM/Paytm (0 alerts). Keep your own keyboard UI & switch in 1 tap."
-                        },
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            // Selectable OEM Keyboard Skin Picker (Pixel, Samsung One UI, HyperOS, Vivo, Realme)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                KeyboardStyle.entries.forEach { skin ->
-                    val active = selectedKbStyle == skin
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(
-                            1.dp,
-                            if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                        ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                selectedKbStyle = skin
-                                settingsPrefs.edit().putString(PrefKeys.KEYBOARD_STYLE, skin.key).apply()
-                            }
-                    ) {
-                        Text(
-                            text = skin.label,
-                            fontSize = 11.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                MystTonalButton(
-                    text = if (isKeyboardEnabled) "Keyboard Settings" else "Enable Keyboard",
-                    onClick = {
-                        try {
-                            context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-                        } catch (_: Exception) {
+                    MystPill(
+                        text = when {
+                            isKeyboardSelected -> "ACTIVE"
+                            isKeyboardEnabled -> "ENABLED"
+                            else -> "SETUP"
                         }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = when {
+                        isKeyboardSelected -> "FlorisBoard engine · EN/Tenglish/Hinglish/Tanglish suggestions, emojis & AI /commands ready."
+                        isKeyboardEnabled -> "Tap Switch Keyboard below to start typing with offline suggestions and AI /commands."
+                        else -> "Enable Mystx AI Keyboard in system settings — zero Accessibility or extra permissions required."
                     },
-                    modifier = Modifier.weight(1f)
-                )
-                if (isKeyboardEnabled) {
-                    MystGradientButton(
-                        text = "Switch Now",
-                        onClick = {
-                            try {
-                                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                                imm?.showInputMethodPicker()
-                            } catch (_: Exception) {
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        // Battery / HyperOS Keep-Alive Card (auto-hides once unrestricted)
-        if (!batteryUnrestricted) {
-            MystCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text(
-                            text = if (isXiaomiOrPoco()) "HyperOS / Poco Keep-Alive" else "Prevent Background Stop",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (isXiaomiOrPoco()) {
-                                "Set Battery to No restrictions so HyperOS doesn't stop Mystx Accessibility."
-                            } else {
-                                "Disable battery restriction so Mystx stays active in the background."
-                            },
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    MystTonalButton(
-                        text = "Allow",
-                        onClick = { openBatteryUnrestrictedSettings(context) }
-                    )
-                }
-            }
-        }
-
-        // Killed service warning banner (only when needed)
-        if (showKilledBanner) {
-            MystCard {
-                Text(
-                    text = stringResource(R.string.dashboard_service_killed_title),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.error
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.dashboard_service_killed_message),
                     fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    MystGradientButton(
-                        text = stringResource(R.string.service_enable),
-                        onClick = {
-                            clearCrashMarker(context)
-                            showKilledBanner = false
-                            showAccessibilityDisclosure = true
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    MystTonalButton(
-                        text = stringResource(R.string.dashboard_service_killed_dismiss),
-                        onClick = {
-                            clearCrashMarker(context)
-                            showKilledBanner = false
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (!isKeyboardEnabled) {
+                        MystGradientButton(
+                            text = "Enable Keyboard",
+                            onClick = {
+                                try {
+                                    context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                                } catch (_: Exception) {
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else if (!isKeyboardSelected) {
+                        MystTonalButton(
+                            text = "Keyboard Settings",
+                            onClick = {
+                                try {
+                                    context.startActivity(Intent(context, FlorisAppActivity::class.java))
+                                } catch (_: Exception) {
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        MystGradientButton(
+                            text = "Switch Keyboard",
+                            onClick = {
+                                try {
+                                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                                    imm?.showInputMethodPicker()
+                                } catch (_: Exception) {
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        MystGradientButton(
+                            text = "Keyboard Settings",
+                            onClick = {
+                                try {
+                                    context.startActivity(Intent(context, FlorisAppActivity::class.java))
+                                } catch (_: Exception) {
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        MystTonalButton(
+                            text = "Switch",
+                            onClick = {
+                                try {
+                                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                                    imm?.showInputMethodPicker()
+                                } catch (_: Exception) {
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -803,24 +555,6 @@ fun DashboardScreen(
                 updateInfo = null
             },
             onDismissRequest = { updateInfo = null }
-        )
-    }
-
-    if (showAccessibilityDisclosure) {
-        MystDialog(
-            title = stringResource(R.string.accessibility_disclosure_title),
-            message = stringResource(R.string.accessibility_disclosure_text),
-            confirmLabel = stringResource(R.string.accessibility_disclosure_agree),
-            dismissLabel = stringResource(R.string.commands_cancel),
-            onConfirm = {
-                showAccessibilityDisclosure = false
-                try {
-                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                } catch (_: ActivityNotFoundException) {
-                } catch (_: Exception) {
-                }
-            },
-            onDismissRequest = { showAccessibilityDisclosure = false }
         )
     }
 }

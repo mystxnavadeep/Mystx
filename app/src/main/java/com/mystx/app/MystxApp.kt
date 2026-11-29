@@ -1,7 +1,6 @@
 package com.mystx.app
 
 import android.annotation.SuppressLint
-import android.app.Application
 import android.content.Context
 import android.util.Log
 import androidx.work.Constraints
@@ -12,9 +11,10 @@ import androidx.work.WorkManager
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
 import com.mystx.app.worker.UpdateCheckWorker
+import dev.patrickgold.florisboard.FlorisApplication
 import java.util.concurrent.TimeUnit
 
-class MystxApp : Application() {
+class MystxApp : FlorisApplication() {
     /**
      * The one KeyManager for the process. Rate-limit benching, invalid-key marks and the
      * round-robin cursor are in-memory only, so a second instance starts blind: it re-tries keys
