@@ -1,0 +1,2 @@
+- fix(v3.2): use setShape(GradientDrawable.OVAL) in VaultPickerOverlay avatar
+- feat(v3.2): Android 14+ BAL PendingIntent, direct contact write, obsidian bottom popups & Pro/6h gate
