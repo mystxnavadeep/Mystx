@@ -1,5 +1,6 @@
 package com.mystx.app.service
 
+import android.accessibilityservice.AccessibilityButtonController
 import android.accessibilityservice.AccessibilityService
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -24,11 +25,13 @@ class UpiSafeShortcutManager(
         service.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
 
     private var lastForegroundPkg: String? = null
+    private var buttonCallback: AccessibilityButtonController.AccessibilityButtonCallback? = null
 
     fun onServiceStarted() {
         ensureNotificationChannel()
         notificationManager?.cancel(NOTIF_ID_PAUSED)
         postActiveNotification()
+        observeAccessibilityButton()
     }
 
     fun onForegroundPackageChanged(pkg: String?) {
@@ -54,8 +57,43 @@ class UpiSafeShortcutManager(
         }
     }
 
+    private fun observeAccessibilityButton() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        try {
+            val controller = service.accessibilityButtonController
+            saveButtonAvailable(controller.isAccessibilityButtonAvailable)
+            val cb = object : AccessibilityButtonController.AccessibilityButtonCallback() {
+                override fun onAvailabilityChanged(
+                    controller: AccessibilityButtonController?,
+                    available: Boolean
+                ) {
+                    saveButtonAvailable(available)
+                }
+            }
+            buttonCallback = cb
+            controller.registerAccessibilityButtonCallback(cb, mainHandler)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveButtonAvailable(available: Boolean) {
+        try {
+            service.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("a11y_button_available", available)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
     fun detachOverlay() {
-        // No custom overlay — uses Android's native 1-click Accessibility Floating Button.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                buttonCallback?.let { service.accessibilityButtonController.unregisterAccessibilityButtonCallback(it) }
+            } catch (_: Exception) {
+            }
+            buttonCallback = null
+        }
     }
 
     private fun ensureNotificationChannel() {

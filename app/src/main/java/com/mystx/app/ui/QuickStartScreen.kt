@@ -68,12 +68,17 @@ import kotlinx.coroutines.withContext
 
 private fun isMystxAccessibilityShortcutEnabled(context: Context): Boolean {
     return try {
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("a11y_button_available", false)) return true
         val cr = context.contentResolver
-        val buttonTargets = Settings.Secure.getString(cr, "accessibility_button_targets").orEmpty()
-        val shortcutTargets = Settings.Secure.getString(cr, "accessibility_shortcut_target_service").orEmpty()
-        val qsTargets = Settings.Secure.getString(cr, "accessibility_qs_targets").orEmpty()
         val pkg = context.packageName
-        buttonTargets.contains(pkg) || shortcutTargets.contains(pkg) || qsTargets.contains(pkg)
+        val keys = listOf(
+            "accessibility_button_targets",
+            "accessibility_shortcut_target_service",
+            "accessibility_qs_targets",
+            "accessibility_gesture_targets"
+        )
+        keys.any { k -> Settings.Secure.getString(cr, k).orEmpty().contains(pkg) }
     } catch (_: Exception) {
         false
     }
@@ -121,7 +126,10 @@ fun QuickStartScreen(
         notificationsGranted = granted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
     }
     var shortcutEnabled by remember { mutableStateOf(isMystxAccessibilityShortcutEnabled(context)) }
-    val allRequiredPermissionsGranted = serviceEnabled && shortcutEnabled && notificationsGranted
+    var openedShortcutSettings by remember { mutableStateOf(false) }
+    var userConfirmedShortcut by remember { mutableStateOf(false) }
+    val shortcutReady = shortcutEnabled || userConfirmedShortcut
+    val allRequiredPermissionsGranted = serviceEnabled && shortcutReady && notificationsGranted
     var batteryOk by remember {
         mutableStateOf(
             try {
@@ -326,7 +334,7 @@ fun QuickStartScreen(
                                 )
                             }
                             MystTonalButton(
-                                text = "Enable",
+                                text = "Setup",
                                 onClick = {
                                     try {
                                         context.startActivity(
@@ -348,7 +356,7 @@ fun QuickStartScreen(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                if (!shortcutEnabled) {
+                if (!shortcutReady) {
                     MystCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -357,27 +365,36 @@ fun QuickStartScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                 Text(
-                                    text = "Accessibility Floating Icon (Required)",
+                                    text = "UPI Quick Shortcut (Required)",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Open Accessibility → Mystx → turn ON 'Mystx shortcut' (Floating Button) so you can toggle Mystx ON/OFF in 1 click after UPI payments.",
+                                    text = "Choose your preferred shortcut in Accessibility → Mystx → Mystx shortcut: Floating button, Volume keys, or 2-finger swipe for 1-step ON/OFF after UPI payments.",
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            MystTonalButton(
-                                text = "Allow",
-                                onClick = {
-                                    try {
-                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                    } catch (_: Exception) {}
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                MystTonalButton(
+                                    text = "Setup",
+                                    onClick = {
+                                        openedShortcutSettings = true
+                                        try {
+                                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                        } catch (_: Exception) {}
+                                    }
+                                )
+                                if (openedShortcutSettings && serviceEnabled) {
+                                    MystTonalButton(
+                                        text = "I Enabled It ✓",
+                                        onClick = { userConfirmedShortcut = true }
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
                 }
@@ -421,8 +438,8 @@ fun QuickStartScreen(
                         "Next: Add API Keys →"
                     } else if (!serviceEnabled) {
                         "Enable Accessibility to Continue"
-                    } else if (!shortcutEnabled) {
-                        "Enable Accessibility Shortcut to Continue"
+                    } else if (!shortcutReady) {
+                        "Enable Any 1 Shortcut (Floating / Vol / Swipe)"
                     } else {
                         "Allow Notifications to Continue"
                     },
