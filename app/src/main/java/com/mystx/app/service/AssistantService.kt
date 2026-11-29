@@ -395,7 +395,6 @@ class AssistantService : AccessibilityService() {
 
             // 0ms Inline Math Calculator (=), !Actions (!freefire, !numsave, !wa, !timer, !flash), @vars & @vault popup
             if (handleMystxPowerTriggers(source, text, eventPkg)) {
-                source.safeRecycle()
                 handedOff = true
                 return
             }
@@ -1443,8 +1442,24 @@ class AssistantService : AccessibilityService() {
 
     private fun dismissVaultOverlay() {
         vaultPickerOverlay?.dismissPicker()
-        pendingVaultNode?.safeRecycle()
+        pendingVaultNode?.let { recycleIfUnowned(it) }
         pendingVaultNode = null
+    }
+
+    private fun launchPowerReplace(targetNode: AccessibilityNodeInfo, newText: String) {
+        serviceScope.launch(Dispatchers.Main.immediate) {
+            try {
+                if (replaceText(targetNode, newText)) {
+                    lastReplacedText = newText
+                    lastReplacedAt = System.currentTimeMillis()
+                }
+            } catch (_: Exception) {
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) {
+                    recycleIfUnowned(targetNode)
+                }
+            }
+        }
     }
 
     private fun handleMystxPowerTriggers(
@@ -1455,22 +1470,17 @@ class AssistantService : AccessibilityService() {
         // 1. 0ms Inline Math Calculator (e.g. 450*12= or 18% of 1499=)
         MystxPowerEngine.tryEvaluateInlineMath(text)?.let { res ->
             val updated = text.substring(0, res.matchStart) + res.replacement
-            if (replaceText(source, updated)) {
-                lastReplacedText = updated
-                lastReplacedAt = System.currentTimeMillis()
-                dismissVaultOverlay()
-                return true
-            }
+            dismissVaultOverlay()
+            launchPowerReplace(source, updated)
+            return true
         }
 
         // 2. ! Instant Actions & App Launcher (!numsave1234567890 nava, !freefire, !wa, !timer, !yt, !maps, !flash)
         MystxPowerEngine.tryExecuteBangAction(applicationContext, text)?.let { action ->
             val cleaned = text.substring(0, action.matchStart).trimEnd()
-            replaceText(source, cleaned)
-            lastReplacedText = cleaned
-            lastReplacedAt = System.currentTimeMillis()
             dismissVaultOverlay()
             overlayToast.show(action.statusToast)
+            launchPowerReplace(source, cleaned)
             return true
         }
 
@@ -1479,12 +1489,9 @@ class AssistantService : AccessibilityService() {
         // 3. Instant @date / @time / @now / @split 2400/4 (triggers on trailing space)
         MystxPowerEngine.tryExpandInstantAtVariable(text, store)?.let { res ->
             val updated = text.substring(0, res.matchStart) + res.replacement
-            if (replaceText(source, updated)) {
-                lastReplacedText = updated
-                lastReplacedAt = System.currentTimeMillis()
-                dismissVaultOverlay()
-                return true
-            }
+            dismissVaultOverlay()
+            launchPowerReplace(source, updated)
+            return true
         }
 
         // 4. Multi-slot @vault Floating Picker (@mail, @addr, @upi, @upiqr, @resume, @pan, custom @tags)
@@ -1495,35 +1502,35 @@ class AssistantService : AccessibilityService() {
         if (activeToken.startsWith("@") && activeToken.length >= 2) {
             val items = store.getItemsForTag(activeToken)
             if (items.isNotEmpty()) {
-                @Suppress("DEPRECATION")
-                val nodeCopy = AccessibilityNodeInfo.obtain(source)
-                pendingVaultNode?.safeRecycle()
-                pendingVaultNode = nodeCopy
+                pendingVaultNode?.let { recycleIfUnowned(it) }
+                pendingVaultNode = source
                 val prefixBeforeToken = text.substring(0, tokenStart)
                 vaultPickerOverlay?.showVaultPicker(
                     tag = activeToken.lowercase(Locale.ROOT),
                     items = items,
                     targetPackage = eventPkg,
                     onSelectText = { selected ->
-                        val targetNode = pendingVaultNode
-                        pendingVaultNode = null
+                        val targetNode = if (pendingVaultNode === source) {
+                            pendingVaultNode = null
+                            source
+                        } else {
+                            null
+                        }
                         if (targetNode != null) {
                             val updated = prefixBeforeToken + selected.value
-                            replaceText(targetNode, updated)
-                            lastReplacedText = updated
-                            lastReplacedAt = System.currentTimeMillis()
-                            targetNode.safeRecycle()
+                            launchPowerReplace(targetNode, updated)
                         }
                     },
                     onShareFile = {
-                        val targetNode = pendingVaultNode
-                        pendingVaultNode = null
+                        val targetNode = if (pendingVaultNode === source) {
+                            pendingVaultNode = null
+                            source
+                        } else {
+                            null
+                        }
                         if (targetNode != null) {
                             val cleanedPrefix = prefixBeforeToken.trimEnd()
-                            replaceText(targetNode, cleanedPrefix)
-                            lastReplacedText = cleanedPrefix
-                            lastReplacedAt = System.currentTimeMillis()
-                            targetNode.safeRecycle()
+                            launchPowerReplace(targetNode, cleanedPrefix)
                         }
                     }
                 )

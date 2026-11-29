@@ -60,55 +60,57 @@ object MystxPowerEngine {
     private fun evaluateExpression(expr: String): Double? {
         return try {
             val s = expr.replace(" ", "")
-            var pos = 0
+            val parser = object {
+                var pos = 0
 
-            fun parseExpression(): Double {
-                var x = parseTerm()
-                while (pos < s.length) {
-                    when (s[pos]) {
-                        '+' -> { pos++; x += parseTerm() }
-                        '-' -> { pos++; x -= parseTerm() }
-                        else -> break
-                    }
-                }
-                return x
-            }
-
-            fun parseTerm(): Double {
-                var x = parsePower()
-                while (pos < s.length) {
-                    when (s[pos]) {
-                        '*' -> { pos++; x *= parsePower() }
-                        '/' -> {
-                            pos++
-                            val d = parsePower()
-                            if (d == 0.0) throw ArithmeticException("div0")
-                            x /= d
+                fun parseExpression(): Double {
+                    var x = parseTerm()
+                    while (pos < s.length) {
+                        when (s[pos]) {
+                            '+' -> { pos++; x += parseTerm() }
+                            '-' -> { pos++; x -= parseTerm() }
+                            else -> break
                         }
-                        else -> break
                     }
+                    return x
                 }
-                return x
-            }
 
-            fun parsePower(): Double {
-                var x = parseFactor()
-                if (pos < s.length && s[pos] == '^') {
-                    pos++
-                    x = x.pow(parsePower())
+                fun parseTerm(): Double {
+                    var x = parsePower()
+                    while (pos < s.length) {
+                        when (s[pos]) {
+                            '*' -> { pos++; x *= parsePower() }
+                            '/' -> {
+                                pos++
+                                val d = parsePower()
+                                if (d == 0.0) throw ArithmeticException("div0")
+                                x /= d
+                            }
+                            else -> break
+                        }
+                    }
+                    return x
                 }
-                return x
+
+                fun parsePower(): Double {
+                    var x = parseFactor()
+                    if (pos < s.length && s[pos] == '^') {
+                        pos++
+                        x = x.pow(parsePower())
+                    }
+                    return x
+                }
+
+                fun parseFactor(): Double {
+                    val start = pos
+                    while (pos < s.length && (s[pos].isDigit() || s[pos] == '.')) pos++
+                    if (start == pos) throw IllegalArgumentException("Expected number")
+                    return s.substring(start, pos).toDouble()
+                }
             }
 
-            fun parseFactor(): Double {
-                val start = pos
-                while (pos < s.length && (s[pos].isDigit() || s[pos] == '.')) pos++
-                if (start == pos) throw IllegalArgumentException("Expected number")
-                return s.substring(start, pos).toDouble()
-            }
-
-            val result = parseExpression()
-            if (pos != s.length || result.isNaN() || result.isInfinite()) null else result
+            val result = parser.parseExpression()
+            if (parser.pos != s.length || result.isNaN() || result.isInfinite()) null else result
         } catch (_: Exception) {
             null
         }
