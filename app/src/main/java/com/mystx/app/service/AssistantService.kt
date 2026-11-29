@@ -395,6 +395,7 @@ class AssistantService : AccessibilityService() {
 
             // 0ms Inline Math Calculator (=), !Actions (!freefire, !numsave, !wa, !timer, !flash), @vars & @vault popup
             if (handleMystxPowerTriggers(source, text, eventPkg)) {
+                dismissAutocompleteOverlay()
                 handedOff = true
                 return
             }
@@ -1446,7 +1447,19 @@ class AssistantService : AccessibilityService() {
         pendingVaultNode = null
     }
 
+    private fun consumePendingVaultNode(expected: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val node = pendingVaultNode
+        return if (node === expected) {
+            pendingVaultNode = null
+            node
+        } else {
+            null
+        }
+    }
+
     private fun launchPowerReplace(targetNode: AccessibilityNodeInfo, newText: String) {
+        lastReplacedText = newText
+        lastReplacedAt = System.currentTimeMillis()
         serviceScope.launch(Dispatchers.Main.immediate) {
             try {
                 if (replaceText(targetNode, newText)) {
@@ -1467,7 +1480,7 @@ class AssistantService : AccessibilityService() {
         text: String,
         eventPkg: String?
     ): Boolean {
-        // 1. 0ms Inline Math Calculator (e.g. 450*12= or 18% of 1499=)
+        // 1. 0ms Inline Math Calculator (= or = , supports * / × ÷ + - ^ and % of)
         MystxPowerEngine.tryEvaluateInlineMath(text)?.let { res ->
             val updated = text.substring(0, res.matchStart) + res.replacement
             dismissVaultOverlay()
@@ -1475,8 +1488,10 @@ class AssistantService : AccessibilityService() {
             return true
         }
 
-        // 2. ! Instant Actions & App Launcher (!numsave1234567890 nava, !freefire, !wa, !timer, !yt, !maps, !flash)
-        MystxPowerEngine.tryExecuteBangAction(applicationContext, text)?.let { action ->
+        val store = vaultStore ?: return false
+
+        // 2. ! Instant Actions & App Launcher (on trailing Space: !numsave1234567890 nava, !freefire, !wa, !timer, !flash)
+        MystxPowerEngine.tryExecuteBangAction(applicationContext, text, store)?.let { action ->
             val cleaned = text.substring(0, action.matchStart).trimEnd()
             dismissVaultOverlay()
             overlayToast.show(action.statusToast)
@@ -1484,9 +1499,7 @@ class AssistantService : AccessibilityService() {
             return true
         }
 
-        val store = vaultStore ?: return false
-
-        // 3. Instant @date / @time / @now / @split 2400/4 (triggers on trailing space)
+        // 3. Instant @date / @time / @now / @split 2400/4 (on trailing Space)
         MystxPowerEngine.tryExpandInstantAtVariable(text, store)?.let { res ->
             val updated = text.substring(0, res.matchStart) + res.replacement
             dismissVaultOverlay()
@@ -1494,52 +1507,143 @@ class AssistantService : AccessibilityService() {
             return true
         }
 
-        // 4. Multi-slot @vault Floating Picker (@mail, @addr, @upi, @upiqr, @resume, @pan, custom @tags)
+        // Active token detection for Glassmorphism `@` and `!` Popups
         val lastSpaceIdx = text.indexOfLast { it.isWhitespace() }
         val activeToken = if (lastSpaceIdx >= 0) text.substring(lastSpaceIdx + 1) else text
         val tokenStart = if (lastSpaceIdx >= 0) lastSpaceIdx + 1 else 0
+        val prefixBeforeToken = text.substring(0, tokenStart)
 
-        if (activeToken.startsWith("@") && activeToken.length >= 2) {
-            val items = store.getItemsForTag(activeToken)
-            if (items.isNotEmpty()) {
+        // 4. `@phone <search>` live contact search (e.g. "@phone nava")
+        val phoneSearchRegex = Regex("""@phone\s+([^\n\r]{1,20})$""", RegexOption.IGNORE_CASE)
+        phoneSearchRegex.find(text)?.let { m ->
+            val query = m.groupValues[1].trim()
+            val contacts = store.getItemsForTag("@phone", query)
+            if (contacts.isNotEmpty()) {
+                val beforePhone = text.substring(0, m.range.first)
                 pendingVaultNode?.let { recycleIfUnowned(it) }
                 pendingVaultNode = source
-                val prefixBeforeToken = text.substring(0, tokenStart)
                 vaultPickerOverlay?.showVaultPicker(
-                    tag = activeToken.lowercase(Locale.ROOT),
-                    items = items,
+                    tag = "@phone · $query",
+                    items = contacts,
                     targetPackage = eventPkg,
                     onSelectText = { selected ->
-                        val targetNode = if (pendingVaultNode === source) {
-                            pendingVaultNode = null
-                            source
-                        } else {
-                            null
-                        }
-                        if (targetNode != null) {
-                            val updated = prefixBeforeToken + selected.value
-                            launchPowerReplace(targetNode, updated)
+                        consumePendingVaultNode(source)?.let { node ->
+                            launchPowerReplace(node, beforePhone + selected.value)
                         }
                     },
                     onShareFile = {
-                        val targetNode = if (pendingVaultNode === source) {
-                            pendingVaultNode = null
-                            source
-                        } else {
-                            null
+                        consumePendingVaultNode(source)?.let { recycleIfUnowned(it) }
+                    }
+                )
+                return true
+            }
+        }
+
+        // 5. `@` Frosted Glass Popup (typing `@` shows all categories; exact `@mail`/`@phone`/`@resume`/`@upiqr` opens item list!)
+        if (activeToken.startsWith("@")) {
+            val exactItems = if (activeToken.length >= 2) store.getItemsForTag(activeToken) else emptyList()
+            if (exactItems.isNotEmpty()) {
+                pendingVaultNode?.let { recycleIfUnowned(it) }
+                pendingVaultNode = source
+                vaultPickerOverlay?.showVaultPicker(
+                    tag = activeToken.lowercase(Locale.ROOT),
+                    items = exactItems,
+                    targetPackage = eventPkg,
+                    onSelectText = { selected ->
+                        consumePendingVaultNode(source)?.let { node ->
+                            launchPowerReplace(node, prefixBeforeToken + selected.value)
                         }
-                        if (targetNode != null) {
-                            val cleanedPrefix = prefixBeforeToken.trimEnd()
-                            launchPowerReplace(targetNode, cleanedPrefix)
+                    },
+                    onShareFile = {
+                        consumePendingVaultNode(source)?.let { node ->
+                            launchPowerReplace(node, prefixBeforeToken.trimEnd())
                         }
                     }
                 )
                 return true
             }
-        } else {
-            dismissVaultOverlay()
+
+            // Show glass pill bar of matching `@` tags when user typed `@` or partial `@m`
+            val matchingTags = store.getAvailableAtTags().filter {
+                it.startsWith(activeToken, ignoreCase = true)
+            }
+            if (matchingTags.isNotEmpty()) {
+                pendingVaultNode?.let { recycleIfUnowned(it) }
+                pendingVaultNode = source
+                vaultPickerOverlay?.showAtTagBar(matchingTags) { chosenTag ->
+                    if (pendingVaultNode !== source) return@showAtTagBar
+                    // Instant @date / @time
+                    val instant = MystxPowerEngine.tryExpandInstantAtVariable("$chosenTag ", store)
+                    if (instant != null) {
+                        consumePendingVaultNode(source)?.let { node ->
+                            launchPowerReplace(node, prefixBeforeToken + instant.replacement)
+                        }
+                        return@showAtTagBar
+                    }
+                    // Otherwise immediately drill into that tag's glass item list!
+                    val tagItems = store.getItemsForTag(chosenTag)
+                    if (tagItems.isNotEmpty()) {
+                        vaultPickerOverlay?.showVaultPicker(
+                            tag = chosenTag,
+                            items = tagItems,
+                            targetPackage = eventPkg,
+                            onSelectText = { selected ->
+                                consumePendingVaultNode(source)?.let { liveNode ->
+                                    launchPowerReplace(liveNode, prefixBeforeToken + selected.value)
+                                }
+                            },
+                            onShareFile = {
+                                consumePendingVaultNode(source)?.let { liveNode ->
+                                    launchPowerReplace(liveNode, prefixBeforeToken.trimEnd())
+                                }
+                            }
+                        )
+                    } else {
+                        consumePendingVaultNode(source)?.let { node ->
+                            launchPowerReplace(node, "$prefixBeforeToken$chosenTag ")
+                        }
+                        val tip = if (chosenTag == "@split") {
+                            "Type @split 2400/4 then Space"
+                        } else {
+                            "Add items under $chosenTag in Mystx Vault"
+                        }
+                        overlayToast.show(tip)
+                    }
+                }
+                return true
+            }
         }
 
+        // 6. `!` Frosted Glass Popup (typing `!` or `!fr` shows all App Shortcuts + !numsave, !wa, !timer, !flash!)
+        if (activeToken.startsWith("!")) {
+            val suggestions = MystxPowerEngine.getBangSuggestions(store, activeToken)
+            if (suggestions.isNotEmpty()) {
+                pendingVaultNode?.let { recycleIfUnowned(it) }
+                pendingVaultNode = source
+                vaultPickerOverlay?.showBangBar(suggestions) { chosen ->
+                    consumePendingVaultNode(source)?.let { node ->
+                        when {
+                            chosen.packageName != null -> {
+                                launchPowerReplace(node, prefixBeforeToken.trimEnd())
+                                MystxPowerEngine.launchPackage(applicationContext, chosen.packageName)
+                                overlayToast.show("Launching ${chosen.label}")
+                            }
+                            chosen.trigger == "!flash" -> {
+                                launchPowerReplace(node, prefixBeforeToken.trimEnd())
+                                MystxPowerEngine.toggleFlashlight(applicationContext)
+                            }
+                            chosen.autoInsertTemplate != null -> {
+                                launchPowerReplace(node, prefixBeforeToken + chosen.autoInsertTemplate)
+                            }
+                            else -> recycleIfUnowned(node)
+                        }
+                    }
+                }
+                return true
+            }
+        }
+
+        dismissVaultOverlay()
         return false
     }
 

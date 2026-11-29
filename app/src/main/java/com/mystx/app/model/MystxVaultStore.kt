@@ -1,8 +1,14 @@
 package com.mystx.app.model
 
+import android.Manifest
+import android.accounts.AccountManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.ContactsContract
 import android.provider.OpenableColumns
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,22 +24,36 @@ enum class VaultItemType {
 
 data class VaultItem(
     val id: String,
-    val tag: String,       // Always lowercase with leading "@", e.g. "@mail", "@resume", "@upiqr", "@pan"
-    val label: String,     // e.g. "Personal Email", "1-Page Tech Resume", "FamPay QR"
-    val value: String,     // Text value OR internal relative filename inside filesDir/vault_files/
+    val tag: String,
+    val label: String,
+    val value: String,
     val type: VaultItemType = VaultItemType.TEXT,
-    val mimeType: String = "text/plain"
+    val mimeType: String = "text/plain",
+    val isAutoDetected: Boolean = false
+)
+
+data class AppShortcutItem(
+    val trigger: String,      // Always lowercase with leading "!", e.g. "!ff"
+    val packageName: String,
+    val appLabel: String
+)
+
+data class InstalledAppEntry(
+    val packageName: String,
+    val appLabel: String
 )
 
 /**
- * Local persistent multi-slot Vault for Mystx `@` dynamic variables, resumes, and UPI QR codes.
- * Supports multiple items per tag (e.g. multiple @mail, @addr, @upi, @upiqr, @resume, @pan,
- * and unlimited user-created custom @tags).
+ * Local persistent multi-slot Vault + Device Auto-Detectors (Emails & Contacts) + Custom `!` App Shortcuts.
  */
 class MystxVaultStore(private val context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val vaultDir = File(context.filesDir, "vault_files").apply { mkdirs() }
+
+    // =========================================================================
+    // 1. Vault `@` Items (Manual + Auto-Detected Device Emails & Contacts)
+    // =========================================================================
 
     fun getAllItems(): List<VaultItem> {
         val raw = prefs.getString(KEY_ITEMS, null) ?: return emptyList()
@@ -50,7 +70,7 @@ class MystxVaultStore(private val context: Context) {
                 val type = runCatching { VaultItemType.valueOf(typeName) }.getOrDefault(VaultItemType.TEXT)
                 val mime = obj.optString("mime", "text/plain")
                 if (id.isNotBlank() && tag.length > 1 && value.isNotBlank()) {
-                    list.add(VaultItem(id, tag, label.ifBlank { tag }, value, type, mime))
+                    list.add(VaultItem(id, tag, label.ifBlank { tag }, value, type, mime, false))
                 }
             }
             list
@@ -59,19 +79,139 @@ class MystxVaultStore(private val context: Context) {
         }
     }
 
-    fun getItemsForTag(rawTag: String): List<VaultItem> {
+    /**
+     * Returns items for a `@tag` (including auto-detected device emails for `@mail`
+     * and device contacts for `@phone` with optional search filter).
+     */
+    fun getItemsForTag(rawTag: String, searchFilter: String = ""): List<VaultItem> {
         val normalized = normalizeTag(rawTag)
-        return getAllItems().filter { it.tag.equals(normalized, ignoreCase = true) }
+        val manual = getAllItems().filter { it.tag.equals(normalized, ignoreCase = true) }
+
+        val combined = when (normalized) {
+            "@mail" -> {
+                val deviceEmails = getDeviceEmails()
+                val seen = manual.map { it.value.lowercase(Locale.ROOT) }.toHashSet()
+                manual + deviceEmails.filter { seen.add(it.value.lowercase(Locale.ROOT)) }
+            }
+            "@phone" -> {
+                val contacts = getDeviceContacts(searchFilter)
+                val seen = manual.map { it.value.filter { c -> c.isDigit() } }.toHashSet()
+                manual + contacts.filter { seen.add(it.value.filter { c -> c.isDigit() }) }
+            }
+            else -> manual
+        }
+
+        if (searchFilter.isBlank() || normalized == "@phone") return combined
+        val q = searchFilter.trim().lowercase(Locale.ROOT)
+        return combined.filter {
+            it.label.lowercase(Locale.ROOT).contains(q) || it.value.lowercase(Locale.ROOT).contains(q)
+        }
     }
 
-    fun getMatchingTags(partialPrefix: String): List<String> {
-        val norm = normalizeTag(partialPrefix)
-        val savedTags = getAllItems().map { it.tag }.distinct()
-        return savedTags.filter { it.startsWith(norm, ignoreCase = true) }
+    fun getAvailableAtTags(): List<String> {
+        val custom = getAllItems().map { it.tag }
+        val builtIn = listOf("@mail", "@phone", "@upi", "@upiqr", "@resume", "@addr", "@pan", "@date", "@time", "@split")
+        return (builtIn + custom).distinct()
+    }
+
+    fun getDeviceEmails(): List<VaultItem> {
+        val found = LinkedHashSet<String>()
+        // 1. AccountManager (Google / device accounts when permitted)
+        try {
+            val am = AccountManager.get(context)
+            am.accounts.forEach { acc ->
+                if (acc.name.contains("@") && acc.name.contains(".")) {
+                    found.add(acc.name.trim())
+                }
+            }
+        } catch (_: Exception) {
+        }
+        // 2. Contacts email addresses (if READ_CONTACTS granted)
+        if (hasContactsPermission()) {
+            try {
+                context.contentResolver.query(
+                    ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                    arrayOf(
+                        ContactsContract.CommonDataKinds.Email.ADDRESS,
+                        ContactsContract.Contacts.DISPLAY_NAME
+                    ),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    var count = 0
+                    while (cursor.moveToNext() && count < 15) {
+                        val addr = cursor.getString(0)?.trim().orEmpty()
+                        if (addr.contains("@")) {
+                            found.add(addr)
+                            count++
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return found.mapIndexed { idx, email ->
+            VaultItem(
+                id = "auto_mail_$idx",
+                tag = "@mail",
+                label = email.substringBefore("@"),
+                value = email,
+                type = VaultItemType.TEXT,
+                isAutoDetected = true
+            )
+        }
+    }
+
+    fun hasContactsPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+    fun getDeviceContacts(query: String = ""): List<VaultItem> {
+        if (!hasContactsPermission()) return emptyList()
+        val results = ArrayList<VaultItem>()
+        val seenNumbers = HashSet<String>()
+        val q = query.trim().lowercase(Locale.ROOT)
+        try {
+            val selection = if (q.isNotBlank()) {
+                "LOWER(${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME}) LIKE ? OR ${ContactsContract.CommonDataKinds.Phone.NUMBER} LIKE ?"
+            } else null
+            val args = if (q.isNotBlank()) arrayOf("%$q%", "%$q%") else null
+
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                ),
+                selection,
+                args,
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+            )?.use { cursor ->
+                while (cursor.moveToNext() && results.size < 25) {
+                    val name = cursor.getString(0)?.trim().orEmpty()
+                    val num = cursor.getString(1)?.trim().orEmpty()
+                    val digits = num.filter { it.isDigit() || it == '+' }
+                    if (name.isNotBlank() && digits.length >= 7 && seenNumbers.add(digits)) {
+                        results.add(
+                            VaultItem(
+                                id = "contact_$digits",
+                                tag = "@phone",
+                                label = name,
+                                value = digits,
+                                type = VaultItemType.TEXT,
+                                isAutoDetected = true
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return results
     }
 
     fun getDefaultUpiId(): String? =
-        getItemsForTag("@upi").firstOrNull { it.type == VaultItemType.TEXT }?.value
+        getAllItems().firstOrNull { it.tag == "@upi" && it.type == VaultItemType.TEXT }?.value
 
     fun addTextItem(rawTag: String, label: String, value: String): VaultItem {
         val item = VaultItem(
@@ -93,15 +233,14 @@ class MystxVaultStore(private val context: Context) {
             val resolver = context.contentResolver
             val mime = resolver.getType(sourceUri)
                 ?: if (itemType == VaultItemType.FILE_PDF) "application/pdf" else "image/png"
-            val originalName = queryDisplayName(sourceUri) ?: if (itemType == VaultItemType.FILE_PDF) "resume.pdf" else "upi_qr.png"
+            val originalName = queryDisplayName(sourceUri)
+                ?: if (itemType == VaultItemType.FILE_PDF) "resume.pdf" else "upi_qr.png"
             val ext = originalName.substringAfterLast('.', if (itemType == VaultItemType.FILE_PDF) "pdf" else "png")
             val safeFileName = "${UUID.randomUUID()}.$ext"
             val destFile = File(vaultDir, safeFileName)
 
             resolver.openInputStream(sourceUri)?.use { input ->
-                destFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
+                destFile.outputStream().use { output -> input.copyTo(output) }
             } ?: return null
 
             val item = VaultItem(
@@ -125,10 +264,7 @@ class MystxVaultStore(private val context: Context) {
         val current = getAllItems()
         val target = current.firstOrNull { it.id == id }
         if (target != null && target.type != VaultItemType.TEXT) {
-            try {
-                File(vaultDir, target.value).delete()
-            } catch (_: Exception) {
-            }
+            try { File(vaultDir, target.value).delete() } catch (_: Exception) {}
         }
         saveItems(current.filterNot { it.id == id })
     }
@@ -142,6 +278,77 @@ class MystxVaultStore(private val context: Context) {
         } catch (_: Exception) {
             null
         }
+    }
+
+    // =========================================================================
+    // 2. Custom `!` App Shortcuts (User picks any installed app -> assigns !tag)
+    // =========================================================================
+
+    fun getAppShortcuts(): List<AppShortcutItem> {
+        val raw = prefs.getString(KEY_APP_SHORTCUTS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = ArrayList<AppShortcutItem>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val trigger = normalizeBang(o.optString("trigger"))
+                val pkg = o.optString("pkg")
+                val label = o.optString("label")
+                if (trigger.length > 1 && pkg.isNotBlank()) {
+                    list.add(AppShortcutItem(trigger, pkg, label.ifBlank { pkg }))
+                }
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveAppShortcut(rawTrigger: String, packageName: String, appLabel: String) {
+        val trigger = normalizeBang(rawTrigger)
+        if (trigger.length <= 1) return
+        val list = getAppShortcuts().filterNot {
+            it.trigger.equals(trigger, ignoreCase = true) || it.packageName == packageName
+        }.toMutableList()
+        list.add(0, AppShortcutItem(trigger, packageName, appLabel))
+        saveShortcutsList(list)
+    }
+
+    fun deleteAppShortcut(trigger: String) {
+        val norm = normalizeBang(trigger)
+        saveShortcutsList(getAppShortcuts().filterNot { it.trigger.equals(norm, ignoreCase = true) })
+    }
+
+    fun getInstalledLaunchableApps(): List<InstalledAppEntry> {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return try {
+            pm.queryIntentActivities(intent, 0)
+                .mapNotNull { ri ->
+                    val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+                    if (pkg == context.packageName) return@mapNotNull null
+                    val label = ri.loadLabel(pm)?.toString()?.trim().orEmpty().ifBlank { pkg }
+                    InstalledAppEntry(pkg, label)
+                }
+                .distinctBy { it.packageName }
+                .sortedBy { it.appLabel.lowercase(Locale.ROOT) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveShortcutsList(items: List<AppShortcutItem>) {
+        val arr = JSONArray()
+        items.forEach { s ->
+            arr.put(
+                JSONObject().apply {
+                    put("trigger", s.trigger)
+                    put("pkg", s.packageName)
+                    put("label", s.appLabel)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_APP_SHORTCUTS, arr.toString()).apply()
     }
 
     private fun queryDisplayName(uri: Uri): String? {
@@ -174,12 +381,18 @@ class MystxVaultStore(private val context: Context) {
     companion object {
         private const val PREFS_NAME = "mystx_vault_store"
         private const val KEY_ITEMS = "vault_items_json"
+        private const val KEY_APP_SHORTCUTS = "app_shortcuts_json"
 
-        val PRESET_TAGS = listOf("@mail", "@upi", "@upiqr", "@resume", "@addr", "@pan", "@phone")
+        val PRESET_TAGS = listOf("@mail", "@phone", "@upi", "@upiqr", "@resume", "@addr", "@pan")
 
         fun normalizeTag(raw: String): String {
             val clean = raw.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_@]"), "")
             return if (clean.startsWith("@")) clean else "@$clean"
+        }
+
+        fun normalizeBang(raw: String): String {
+            val clean = raw.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_!]"), "")
+            return if (clean.startsWith("!")) clean else "!$clean"
         }
     }
 }

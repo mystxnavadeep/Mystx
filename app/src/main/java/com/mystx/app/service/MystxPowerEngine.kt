@@ -17,28 +17,109 @@ import kotlin.math.pow
 
 /**
  * Zero-API, 0ms OS-level Power Engine for Mystx:
- * - Inline Math Calculator (`450*12=`, `2400/4=`, `18% of 1499=`)
- * - `!` Instant Actions (`!numsave1234567890name`, `!freefire`, `!wa 9876543210`, `!timer 10m`, `!yt <q>`, `!maps <q>`, `!flash`)
- * - `@` Live Dynamic Variables (`@date`, `@time`, `@split 2400/4`)
- * - Zero-AI Text Power Tools (`cleanTrackingLinks`, `toTitleCase`, `cleanSpaces`)
+ * - Fixed Inline Math Calculator (supports =, = , *, ×, /, ÷, +, -, ^, and "18% of 1499=")
+ * - Fixed `!` Instant Actions (`!numsave1234567890 nava`, `! numsave ...`, custom `!app` shortcuts, fuzzy app launch, `!wa`, `!timer`, `!yt`, `!maps`, `!flash`)
+ * - Live `@` Dynamic Variables (`@date`, `@time`, `@now`, `@split 2400/4`)
+ * - Glassmorphism `!` Autocomplete Suggestion Provider
  */
 object MystxPowerEngine {
 
     @Volatile
     private var torchEnabled = false
 
-    // =========================================================================
-    // 1. 0ms Inline Math Calculator (`=` Trigger)
-    // =========================================================================
-
     data class InlineReplaceResult(
         val matchStart: Int,
         val replacement: String
     )
 
+    data class BangActionResult(
+        val matchStart: Int,
+        val statusToast: String
+    )
+
+    data class BangSuggestion(
+        val trigger: String,
+        val label: String,
+        val subtitle: String,
+        val packageName: String? = null,
+        val autoInsertTemplate: String? = null
+    )
+
+    // =========================================================================
+    // 1. 0ms Inline Math Calculator (`=` or `= ` trigger, supports × and ÷)
+    // =========================================================================
+
+    private class ExprParser(private val s: String) {
+        private var pos = 0
+
+        fun parse(): Double? {
+            return try {
+                val res = parseExpression()
+                if (pos != s.length || res.isNaN() || res.isInfinite()) null else res
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private fun parseExpression(): Double {
+            var x = parseTerm()
+            while (pos < s.length) {
+                when (s[pos]) {
+                    '+' -> { pos++; x += parseTerm() }
+                    '-' -> { pos++; x -= parseTerm() }
+                    else -> break
+                }
+            }
+            return x
+        }
+
+        private fun parseTerm(): Double {
+            var x = parsePower()
+            while (pos < s.length) {
+                when (s[pos]) {
+                    '*' -> { pos++; x *= parsePower() }
+                    '/' -> {
+                        pos++
+                        val d = parsePower()
+                        if (d == 0.0) throw ArithmeticException("div0")
+                        x /= d
+                    }
+                    else -> break
+                }
+            }
+            return x
+        }
+
+        private fun parsePower(): Double {
+            var x = parseFactor()
+            if (pos < s.length && s[pos] == '^') {
+                pos++
+                x = x.pow(parsePower())
+            }
+            return x
+        }
+
+        private fun parseFactor(): Double {
+            if (pos < s.length && s[pos] == '(') {
+                pos++
+                val v = parseExpression()
+                if (pos < s.length && s[pos] == ')') pos++
+                return v
+            }
+            val start = pos
+            while (pos < s.length && (s[pos].isDigit() || s[pos] == '.')) pos++
+            if (start == pos) throw IllegalArgumentException("Expected number")
+            return s.substring(start, pos).toDouble()
+        }
+    }
+
     fun tryEvaluateInlineMath(text: String): InlineReplaceResult? {
-        if (!text.endsWith("=") || text.length < 4) return null
-        val beforeEq = text.dropLast(1)
+        val hasTrailingSpace = text.endsWith("= ")
+        val endsEq = text.endsWith("=") || hasTrailingSpace
+        if (!endsEq || text.length < 4) return null
+
+        val beforeEq = if (hasTrailingSpace) text.dropLast(2) else text.dropLast(1)
+        val suffixSpace = if (hasTrailingSpace) " " else ""
 
         // Pattern A: "18% of 1499="
         val pctRegex = Regex("""(\d+(?:\.\d+)?)\s*%\s*of\s*(\d+(?:\.\d+)?)\s*$""", RegexOption.IGNORE_CASE)
@@ -46,92 +127,31 @@ object MystxPowerEngine {
             val pct = m.groupValues[1].toDoubleOrNull() ?: return null
             val base = m.groupValues[2].toDoubleOrNull() ?: return null
             val ans = (pct / 100.0) * base
-            return InlineReplaceResult(m.range.first, formatNumber(ans))
+            return InlineReplaceResult(m.range.first, formatNumber(ans) + suffixSpace)
         }
 
-        // Pattern B: Standard arithmetic expression ending with "=" (must contain at least one operator)
-        val exprRegex = Regex("""([0-9]+(?:\.[0-9]+)?(?:\s*[+\-*/^]\s*[0-9]+(?:\.[0-9]+)?)+)\s*$""")
+        // Normalize × -> * and ÷ -> / (Gboard & Samsung keyboards emit × and ÷)
+        val exprRegex = Regex("""([0-9]+(?:\.[0-9]+)?(?:\s*[+\-*/×÷^]\s*[0-9]+(?:\.[0-9]+)?)+)\s*$""")
         val match = exprRegex.find(beforeEq) ?: return null
-        val expr = match.groupValues[1]
-        val value = evaluateExpression(expr) ?: return null
-        return InlineReplaceResult(match.range.first, formatNumber(value))
+        val normalized = match.groupValues[1]
+            .replace("×", "*")
+            .replace("÷", "/")
+            .replace(" ", "")
+        val value = ExprParser(normalized).parse() ?: return null
+        return InlineReplaceResult(match.range.first, formatNumber(value) + suffixSpace)
     }
 
-    private fun evaluateExpression(expr: String): Double? {
-        return try {
-            val s = expr.replace(" ", "")
-            val parser = object {
-                var pos = 0
-
-                fun parseExpression(): Double {
-                    var x = parseTerm()
-                    while (pos < s.length) {
-                        when (s[pos]) {
-                            '+' -> { pos++; x += parseTerm() }
-                            '-' -> { pos++; x -= parseTerm() }
-                            else -> break
-                        }
-                    }
-                    return x
-                }
-
-                fun parseTerm(): Double {
-                    var x = parsePower()
-                    while (pos < s.length) {
-                        when (s[pos]) {
-                            '*' -> { pos++; x *= parsePower() }
-                            '/' -> {
-                                pos++
-                                val d = parsePower()
-                                if (d == 0.0) throw ArithmeticException("div0")
-                                x /= d
-                            }
-                            else -> break
-                        }
-                    }
-                    return x
-                }
-
-                fun parsePower(): Double {
-                    var x = parseFactor()
-                    if (pos < s.length && s[pos] == '^') {
-                        pos++
-                        x = x.pow(parsePower())
-                    }
-                    return x
-                }
-
-                fun parseFactor(): Double {
-                    val start = pos
-                    while (pos < s.length && (s[pos].isDigit() || s[pos] == '.')) pos++
-                    if (start == pos) throw IllegalArgumentException("Expected number")
-                    return s.substring(start, pos).toDouble()
-                }
-            }
-
-            val result = parser.parseExpression()
-            if (parser.pos != s.length || result.isNaN() || result.isInfinite()) null else result
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun formatNumber(value: Double): String {
-        val df = DecimalFormat("#,##0.##")
-        return df.format(value)
-    }
+    private fun formatNumber(value: Double): String = DecimalFormat("#,##0.##").format(value)
 
     // =========================================================================
-    // 2. Live `@` Instant Dynamic Variables (`@date`, `@time`, `@split`)
+    // 2. Live `@` Instant Variables (`@date`, `@time`, `@now`, `@split`)
     // =========================================================================
 
     fun tryExpandInstantAtVariable(text: String, vaultStore: MystxVaultStore): InlineReplaceResult? {
-        // Must end with a trailing space so we don't fire prematurely while typing
         if (!text.endsWith(" ")) return null
         val trimmed = text.dropLast(1)
 
-        // @split 2400/4
-        val splitRegex = Regex("""@split\s+(\d+(?:\.\d+)?)\s*/\s*(\d+)\s*$""", RegexOption.IGNORE_CASE)
+        val splitRegex = Regex("""@split\s+(\d+(?:\.\d+)?)\s*[/÷]\s*(\d+)\s*$""", RegexOption.IGNORE_CASE)
         splitRegex.find(trimmed)?.let { m ->
             val total = m.groupValues[1].toDoubleOrNull() ?: return null
             val people = m.groupValues[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
@@ -164,27 +184,94 @@ object MystxPowerEngine {
     }
 
     // =========================================================================
-    // 3. `!` Instant Actions & App Launcher (triggers on trailing space)
+    // 3. `!` Glassmorphism Suggestions (triggers immediately when user types `!`)
     // =========================================================================
 
-    data class BangActionResult(
-        val matchStart: Int,
-        val statusToast: String
-    )
+    fun getBangSuggestions(vaultStore: MystxVaultStore, partialBangToken: String): List<BangSuggestion> {
+        val q = partialBangToken.trim().lowercase(Locale.ROOT).removePrefix("!")
+        val out = ArrayList<BangSuggestion>()
 
-    fun tryExecuteBangAction(context: Context, text: String): BangActionResult? {
+        // 1. User's saved custom App Shortcuts first
+        vaultStore.getAppShortcuts().forEach { sc ->
+            if (q.isEmpty() ||
+                sc.trigger.removePrefix("!").startsWith(q) ||
+                sc.appLabel.lowercase(Locale.ROOT).contains(q)
+            ) {
+                out.add(
+                    BangSuggestion(
+                        trigger = sc.trigger,
+                        label = sc.appLabel,
+                        subtitle = "Launch app",
+                        packageName = sc.packageName
+                    )
+                )
+            }
+        }
+
+        // 2. Built-in `!` Power Actions
+        val builtIns = listOf(
+            BangSuggestion("!numsave", "Save Contact", "!numsave 9876543210 Name", autoInsertTemplate = "!numsave "),
+            BangSuggestion("!wa", "Direct WhatsApp", "!wa 9876543210", autoInsertTemplate = "!wa "),
+            BangSuggestion("!timer", "Set Timer", "!timer 10m", autoInsertTemplate = "!timer "),
+            BangSuggestion("!yt", "YouTube Search", "!yt query", autoInsertTemplate = "!yt "),
+            BangSuggestion("!maps", "Google Maps", "!maps place", autoInsertTemplate = "!maps "),
+            BangSuggestion("!flash", "Toggle Flashlight", "Instant torch ON/OFF")
+        )
+        builtIns.forEach { b ->
+            if (q.isEmpty() || b.trigger.removePrefix("!").startsWith(q) || b.label.lowercase(Locale.ROOT).contains(q)) {
+                out.add(b)
+            }
+        }
+
+        // 3. Live fuzzy match installed apps when user typed 2+ chars (e.g. !free -> Free Fire MAX)
+        if (q.length >= 2) {
+            val savedPkgs = out.mapNotNull { it.packageName }.toHashSet()
+            vaultStore.getInstalledLaunchableApps().forEach { app ->
+                if (out.size < 10 && app.packageName !in savedPkgs) {
+                    val norm = app.appLabel.lowercase(Locale.ROOT).replace(" ", "")
+                    val alias = APP_ALIASES[q] ?: q
+                    if (norm.contains(q) || norm.contains(alias)) {
+                        out.add(
+                            BangSuggestion(
+                                trigger = "!${norm.take(12)}",
+                                label = app.appLabel,
+                                subtitle = "Open app",
+                                packageName = app.packageName
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        return out.take(10)
+    }
+
+    fun launchPackage(context: Context, packageName: String): Boolean {
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        } ?: return false
+        return safeStartActivity(context, intent)
+    }
+
+    // =========================================================================
+    // 4. `!` Instant Actions Executor (handles "!numsave...", "! numsave...", "!freefire ")
+    // =========================================================================
+
+    fun tryExecuteBangAction(context: Context, text: String, vaultStore: MystxVaultStore): BangActionResult? {
         if (!text.endsWith(" ")) return null
         val trimmed = text.dropLast(1)
         val bangIdx = trimmed.lastIndexOf('!')
         if (bangIdx < 0) return null
         if (bangIdx > 0 && !trimmed[bangIdx - 1].isWhitespace()) return null
 
-        val cmd = trimmed.substring(bangIdx).trim()
-        if (cmd.length < 3) return null
+        // Allow optional space right after "!" (e.g. "! numsave 1234567890 nava" from auto-space keyboards)
+        val rawCmd = trimmed.substring(bangIdx + 1).trim()
+        if (rawCmd.length < 2) return null
 
-        // 1. !numsave1234567890name  OR  !numsave 1234567890 nava
-        val numSaveRegex = Regex("""^!numsave\s*([+0-9]{7,15})\s*(.+)$""", RegexOption.IGNORE_CASE)
-        numSaveRegex.find(cmd)?.let { m ->
+        // 1. !numsave1234567890name  OR  !numsave 1234567890 nava  OR  ! numsave 1234567890 nava
+        val numSaveRegex = Regex("""^numsave\s*([+0-9]{7,15})\s*(.+)$""", RegexOption.IGNORE_CASE)
+        numSaveRegex.find(rawCmd)?.let { m ->
             val phone = m.groupValues[1].trim()
             val name = m.groupValues[2].trim()
             if (name.isNotBlank()) {
@@ -201,9 +288,9 @@ object MystxPowerEngine {
             return null
         }
 
-        // 2. !wa 9876543210 (Direct WhatsApp without saving number)
-        val waRegex = Regex("""^!wa\s*([+0-9]{10,15})$""", RegexOption.IGNORE_CASE)
-        waRegex.find(cmd)?.let { m ->
+        // 2. !wa 9876543210
+        val waRegex = Regex("""^wa\s*([+0-9]{10,15})$""", RegexOption.IGNORE_CASE)
+        waRegex.find(rawCmd)?.let { m ->
             val digits = m.groupValues[1].filter { it.isDigit() }
             val fullNum = if (digits.length == 10) "91$digits" else digits
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$fullNum")).apply {
@@ -215,14 +302,13 @@ object MystxPowerEngine {
             return null
         }
 
-        // 3. !timer 10m / !timer 30s / !timer 1h
-        val timerRegex = Regex("""^!timer\s+(\d+)\s*([smh])$""", RegexOption.IGNORE_CASE)
-        timerRegex.find(cmd)?.let { m ->
+        // 3. !timer 10m / 30s / 1h
+        val timerRegex = Regex("""^timer\s+(\d+)\s*([smh])$""", RegexOption.IGNORE_CASE)
+        timerRegex.find(rawCmd)?.let { m ->
             val amount = m.groupValues[1].toIntOrNull() ?: return null
             val unit = m.groupValues[2].lowercase(Locale.ROOT)
             val seconds = when (unit) {
                 "s" -> amount
-                "m" -> amount * 60
                 "h" -> amount * 3600
                 else -> amount * 60
             }
@@ -238,8 +324,8 @@ object MystxPowerEngine {
         }
 
         // 4. !yt <query>
-        if (cmd.startsWith("!yt ", ignoreCase = true) && cmd.length > 5) {
-            val q = Uri.encode(cmd.substring(4).trim())
+        if (rawCmd.startsWith("yt ", ignoreCase = true) && rawCmd.length > 4) {
+            val q = Uri.encode(rawCmd.substring(3).trim())
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -250,8 +336,8 @@ object MystxPowerEngine {
         }
 
         // 5. !maps <place>
-        if (cmd.startsWith("!maps ", ignoreCase = true) && cmd.length > 7) {
-            val q = Uri.encode(cmd.substring(6).trim())
+        if (rawCmd.startsWith("maps ", ignoreCase = true) && rawCmd.length > 6) {
+            val q = Uri.encode(rawCmd.substring(5).trim())
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -261,18 +347,25 @@ object MystxPowerEngine {
             return null
         }
 
-        // 6. !flash (Toggle Flashlight)
-        if (cmd.equals("!flash", ignoreCase = true)) {
-            val ok = toggleFlashlight(context)
-            return if (ok) {
-                BangActionResult(bangIdx, if (torchEnabled) "Flashlight ON" else "Flashlight OFF")
-            } else null
+        // 6. !flash
+        if (rawCmd.equals("flash", ignoreCase = true)) {
+            if (toggleFlashlight(context)) {
+                return BangActionResult(bangIdx, if (torchEnabled) "Flashlight ON" else "Flashlight OFF")
+            }
+            return null
         }
 
-        // 7. !<appname> Instant Fuzzy App Launcher (e.g., !freefire, !bgmi, !insta, !youtube, !phonepe)
-        val appQuery = cmd.removePrefix("!").trim()
-        if (appQuery.length >= 2 && !appQuery.contains('\n')) {
-            val launchedName = launchInstalledAppByQuery(context, appQuery)
+        // 7. User's custom saved `!shortcut` exact match
+        val normCmd = "!${rawCmd.lowercase(Locale.ROOT).replace(" ", "")}"
+        vaultStore.getAppShortcuts().firstOrNull { it.trigger.equals(normCmd, ignoreCase = true) }?.let { sc ->
+            if (launchPackage(context, sc.packageName)) {
+                return BangActionResult(bangIdx, "Launching ${sc.appLabel}")
+            }
+        }
+
+        // 8. Fuzzy match installed apps (e.g. !freefire, !bgmi, !insta)
+        if (!rawCmd.contains('\n')) {
+            val launchedName = launchInstalledAppByQuery(context, rawCmd)
             if (launchedName != null) {
                 return BangActionResult(bangIdx, "Launching $launchedName")
             }
@@ -317,24 +410,18 @@ object MystxPowerEngine {
             }
         }
 
-        if (bestPkg != null && bestScore >= 55) {
-            val launchIntent = pm.getLaunchIntentForPackage(bestPkg)?.apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (launchIntent != null && safeStartActivity(context, launchIntent)) {
-                return bestLabel ?: bestPkg
-            }
+        if (bestPkg != null && bestScore >= 55 && launchPackage(context, bestPkg)) {
+            return bestLabel ?: bestPkg
         }
         return null
     }
 
-    private fun toggleFlashlight(context: Context): Boolean {
+    fun toggleFlashlight(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
         return try {
             val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return false
             val cameraId = cm.cameraIdList.firstOrNull { id ->
-                val chars = cm.getCameraCharacteristics(id)
-                chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             } ?: return false
             torchEnabled = !torchEnabled
             cm.setTorchMode(cameraId, torchEnabled)
@@ -352,42 +439,6 @@ object MystxPowerEngine {
             false
         }
     }
-
-    // =========================================================================
-    // 4. Zero-AI Text Power Tools
-    // =========================================================================
-
-    fun cleanTrackingLinks(text: String): String {
-        val urlRegex = Regex("""https?://[^\s]+""")
-        return urlRegex.replace(text) { m ->
-            try {
-                val uri = Uri.parse(m.value)
-                val cleanParams = uri.queryParameterNames.filterNot { p ->
-                    val lp = p.lowercase(Locale.ROOT)
-                    lp.startsWith("utm_") || lp in TRACKING_PARAMS
-                }
-                val builder = uri.buildUpon().clearQuery()
-                cleanParams.forEach { p ->
-                    uri.getQueryParameter(p)?.let { v -> builder.appendQueryParameter(p, v) }
-                }
-                builder.build().toString()
-            } catch (_: Exception) {
-                m.value
-            }
-        }
-    }
-
-    fun toTitleCase(text: String): String =
-        text.split(Regex("""\s+""")).joinToString(" ") { w ->
-            w.lowercase(Locale.ROOT).replaceFirstChar {
-                if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString()
-            }
-        }
-
-    fun cleanExtraSpaces(text: String): String =
-        text.replace(Regex("""[ \t]+"""), " ").replace(Regex("""\n{3,}"""), "\n\n").trim()
-
-    private val TRACKING_PARAMS = setOf("igsh", "igshid", "si", "fbclid", "gclid", "ref", "ref_", "feature", "s", "t")
 
     private val APP_ALIASES = mapOf(
         "ff" to "freefire",
