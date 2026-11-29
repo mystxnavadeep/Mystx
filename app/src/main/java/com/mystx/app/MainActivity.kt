@@ -48,6 +48,7 @@ import com.mystx.app.ui.billing.ProUpgradeScreen
 import com.mystx.app.ui.DashboardScreen
 import com.mystx.app.ui.KeysScreen
 import com.mystx.app.ui.SettingsScreen
+import com.mystx.app.ui.VaultScreen
 import com.mystx.app.ui.components.MystAuroraBackdrop
 import com.mystx.app.ui.components.MystDock
 import com.mystx.app.ui.components.InteractiveTourOverlay
@@ -247,6 +248,7 @@ fun MystxMainScreen(
     var studioSubScreen by rememberSaveable { mutableStateOf<String?>(null) }
     var showProScreen by rememberSaveable { mutableStateOf(false) }
     var showGuideScreen by rememberSaveable { mutableStateOf(false) }
+    var showVaultScreen by rememberSaveable { mutableStateOf(false) }
     var pdfUriString by rememberSaveable { mutableStateOf<String?>(null) }
     val pdfUri = remember(pdfUriString) { pdfUriString?.let { Uri.parse(it) } }
 
@@ -275,10 +277,12 @@ fun MystxMainScreen(
         }
     }
 
-    BackHandler(enabled = tourStep >= 0 || showGuideScreen || showProScreen || pdfUri != null || studioSubScreen != null || (selectedTab == Tab.Commands && isEditing)) {
+    BackHandler(enabled = tourStep >= 0 || showVaultScreen || showGuideScreen || showProScreen || pdfUri != null || studioSubScreen != null || (selectedTab == Tab.Commands && isEditing)) {
         if (tourStep >= 0) {
             vm.prefs.edit().putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true).apply()
             tourStep = -1
+        } else if (showVaultScreen) {
+            showVaultScreen = false
         } else if (showGuideScreen) {
             showGuideScreen = false
         } else if (showProScreen) {
@@ -325,7 +329,7 @@ fun MystxMainScreen(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0.dp),
             bottomBar = {
-                if (!isEditing && pdfUri == null && !showProScreen && !showGuideScreen) {
+                if (!isEditing && pdfUri == null && !showProScreen && !showGuideScreen && !showVaultScreen) {
                     MystDock(
                         items = Tab.entries.map { MystDockItem(icon = it.icon, labelRes = it.titleRes) },
                         selected = selectedTab.ordinal,
@@ -344,7 +348,9 @@ fun MystxMainScreen(
                     .statusBarsPadding()
                     .imePadding()
             ) {
-                if (showGuideScreen) {
+                if (showVaultScreen) {
+                    VaultScreen(onBack = { showVaultScreen = false })
+                } else if (showGuideScreen) {
                     AppGuideScreen(
                         onBack = { showGuideScreen = false },
                         onStartTour = {
@@ -416,7 +422,8 @@ fun MystxMainScreen(
                             statsManager = vm.statsManager,
                             onOpenPdf = { uri -> pdfUriString = uri.toString() },
                             onOpenPro = { showProScreen = true },
-                            onOpenGuide = { showGuideScreen = true }
+                            onOpenGuide = { showGuideScreen = true },
+                            onOpenVault = { showVaultScreen = true }
                         )
                     }
                     selectedTab == Tab.History -> {
@@ -444,7 +451,7 @@ fun MystxMainScreen(
             }
         }
 
-        if (tourStep in tourSteps.indices && !isEditing && pdfUri == null && !showProScreen && !showGuideScreen) {
+        if (tourStep in tourSteps.indices && !isEditing && pdfUri == null && !showProScreen && !showGuideScreen && !showVaultScreen) {
             InteractiveTourOverlay(
                 stepIndex = tourStep,
                 steps = tourSteps,

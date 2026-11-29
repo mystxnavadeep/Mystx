@@ -25,6 +25,7 @@ import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
 import com.mystx.app.model.Command
 import com.mystx.app.model.CommandType
+import com.mystx.app.model.MystxVaultStore
 import com.mystx.app.model.PromptPlaceholders
 import com.mystx.app.model.RichCommand
 import com.mystx.app.ui.processtext.ProcessTextEdit
@@ -97,6 +98,10 @@ class AssistantService : AccessibilityService() {
     private var pendingClipRestore: Triple<ClipboardManager, ClipData?, String>? = null
     private var lastTriggerRefresh = 0L
     private var upiSafeManager: UpiSafeShortcutManager? = null
+    private var vaultStore: MystxVaultStore? = null
+    private var vaultPickerOverlay: VaultPickerOverlay? = null
+    @Volatile
+    private var pendingVaultNode: AccessibilityNodeInfo? = null
     private var watchdogRunnable: Runnable? = null
     private var commandsPrefs: SharedPreferences? = null
     private var studioPrefs: SharedPreferences? = null
@@ -225,6 +230,9 @@ class AssistantService : AccessibilityService() {
             }
             updateTriggers()
             upiSafeManager = UpiSafeShortcutManager(this, handler).also { it.onServiceStarted() }
+            vaultStore = MystxVaultStore(applicationContext).also { store ->
+                vaultPickerOverlay = VaultPickerOverlay(this, handler, store)
+            }
         } catch (e: Exception) {
             // This callback runs on the binder thread with no framework guard: an exception
             // here propagates to AccessibilityManagerService, which drops the service into the
@@ -308,6 +316,7 @@ class AssistantService : AccessibilityService() {
         if (eventPkg == packageName) return
         if (isSensitivePackage(eventPkg)) {
             dismissAutocompleteOverlay()
+            dismissVaultOverlay()
             return
         }
         if (!::keyManager.isInitialized) return
@@ -328,12 +337,14 @@ class AssistantService : AccessibilityService() {
         try {
             if (isSensitivePackage(source.packageName?.toString())) {
                 dismissAutocompleteOverlay()
+                dismissVaultOverlay()
                 source.safeRecycle()
                 handedOff = true
                 return
             }
             if (source.isPassword) {
                 dismissAutocompleteOverlay()
+                dismissVaultOverlay()
                 source.safeRecycle()
                 handedOff = true
                 return
@@ -349,12 +360,14 @@ class AssistantService : AccessibilityService() {
             }
             if (isProcessing.get()) {
                 dismissAutocompleteOverlay()
+                dismissVaultOverlay()
                 source.safeRecycle()
                 handedOff = true
                 return
             }
             if (text.isEmpty()) {
                 dismissAutocompleteOverlay()
+                dismissVaultOverlay()
                 verifyRunnable?.let { handler.removeCallbacks(it) }
                 lastReplacedText = null
                 val prev = lastReplacedSource
@@ -378,6 +391,13 @@ class AssistantService : AccessibilityService() {
 
             if (System.currentTimeMillis() - lastTriggerRefresh > TRIGGER_REFRESH_INTERVAL_MS) {
                 updateTriggers()
+            }
+
+            // 0ms Inline Math Calculator (=), !Actions (!freefire, !numsave, !wa, !timer, !flash), @vars & @vault popup
+            if (handleMystxPowerTriggers(source, text, eventPkg)) {
+                source.safeRecycle()
+                handedOff = true
+                return
             }
 
             val lastChar = text[text.length - 1]
@@ -1421,6 +1441,101 @@ class AssistantService : AccessibilityService() {
         }
     }
 
+    private fun dismissVaultOverlay() {
+        vaultPickerOverlay?.dismissPicker()
+        pendingVaultNode?.safeRecycle()
+        pendingVaultNode = null
+    }
+
+    private fun handleMystxPowerTriggers(
+        source: AccessibilityNodeInfo,
+        text: String,
+        eventPkg: String?
+    ): Boolean {
+        // 1. 0ms Inline Math Calculator (e.g. 450*12= or 18% of 1499=)
+        MystxPowerEngine.tryEvaluateInlineMath(text)?.let { res ->
+            val updated = text.substring(0, res.matchStart) + res.replacement
+            if (replaceText(source, updated)) {
+                lastReplacedText = updated
+                lastReplacedAt = System.currentTimeMillis()
+                dismissVaultOverlay()
+                return true
+            }
+        }
+
+        // 2. ! Instant Actions & App Launcher (!numsave1234567890 nava, !freefire, !wa, !timer, !yt, !maps, !flash)
+        MystxPowerEngine.tryExecuteBangAction(applicationContext, text)?.let { action ->
+            val cleaned = text.substring(0, action.matchStart).trimEnd()
+            replaceText(source, cleaned)
+            lastReplacedText = cleaned
+            lastReplacedAt = System.currentTimeMillis()
+            dismissVaultOverlay()
+            overlayToast.show(action.statusToast)
+            return true
+        }
+
+        val store = vaultStore ?: return false
+
+        // 3. Instant @date / @time / @now / @split 2400/4 (triggers on trailing space)
+        MystxPowerEngine.tryExpandInstantAtVariable(text, store)?.let { res ->
+            val updated = text.substring(0, res.matchStart) + res.replacement
+            if (replaceText(source, updated)) {
+                lastReplacedText = updated
+                lastReplacedAt = System.currentTimeMillis()
+                dismissVaultOverlay()
+                return true
+            }
+        }
+
+        // 4. Multi-slot @vault Floating Picker (@mail, @addr, @upi, @upiqr, @resume, @pan, custom @tags)
+        val lastSpaceIdx = text.indexOfLast { it.isWhitespace() }
+        val activeToken = if (lastSpaceIdx >= 0) text.substring(lastSpaceIdx + 1) else text
+        val tokenStart = if (lastSpaceIdx >= 0) lastSpaceIdx + 1 else 0
+
+        if (activeToken.startsWith("@") && activeToken.length >= 2) {
+            val items = store.getItemsForTag(activeToken)
+            if (items.isNotEmpty()) {
+                @Suppress("DEPRECATION")
+                val nodeCopy = AccessibilityNodeInfo.obtain(source)
+                pendingVaultNode?.safeRecycle()
+                pendingVaultNode = nodeCopy
+                val prefixBeforeToken = text.substring(0, tokenStart)
+                vaultPickerOverlay?.showVaultPicker(
+                    tag = activeToken.lowercase(Locale.ROOT),
+                    items = items,
+                    targetPackage = eventPkg,
+                    onSelectText = { selected ->
+                        val targetNode = pendingVaultNode
+                        pendingVaultNode = null
+                        if (targetNode != null) {
+                            val updated = prefixBeforeToken + selected.value
+                            replaceText(targetNode, updated)
+                            lastReplacedText = updated
+                            lastReplacedAt = System.currentTimeMillis()
+                            targetNode.safeRecycle()
+                        }
+                    },
+                    onShareFile = {
+                        val targetNode = pendingVaultNode
+                        pendingVaultNode = null
+                        if (targetNode != null) {
+                            val cleanedPrefix = prefixBeforeToken.trimEnd()
+                            replaceText(targetNode, cleanedPrefix)
+                            lastReplacedText = cleanedPrefix
+                            lastReplacedAt = System.currentTimeMillis()
+                            targetNode.safeRecycle()
+                        }
+                    }
+                )
+                return true
+            }
+        } else {
+            dismissVaultOverlay()
+        }
+
+        return false
+    }
+
     override fun onInterrupt() {
         flushPendingClipRestore()
         isProcessing.set(false)
@@ -1431,6 +1546,7 @@ class AssistantService : AccessibilityService() {
         lastReplacedAt = 0L
         lastReplacedSource?.safeRecycle()
         lastReplacedSource = null
+        dismissVaultOverlay()
         if (overlayToastInitialized) {
             overlayToast.dismiss()
         }
@@ -1441,6 +1557,11 @@ class AssistantService : AccessibilityService() {
 
     override fun onDestroy() {
         upiSafeManager?.detachOverlay()
+        vaultPickerOverlay?.dismissAll()
+        vaultPickerOverlay = null
+        vaultStore = null
+        pendingVaultNode?.safeRecycle()
+        pendingVaultNode = null
         upiSafeManager = null
         super.onDestroy()
         commandsPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
