@@ -1,0 +1,1 @@
+- feat(v3.6): open ForceUpdateScreen for in-app updates, add Check Updates & dynamic donate UPI
