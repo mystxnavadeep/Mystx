@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
+import com.mystx.app.service.MystxMessagingService
 import com.mystx.app.worker.UpdateCheckWorker
 import java.util.concurrent.TimeUnit
 
@@ -46,6 +47,9 @@ class MystxApp : Application() {
 
         installCrashMarker()
         scheduleUpdateCheck()
+        if (BuildConfig.ENABLE_UPDATER) {
+            MystxMessagingService.subscribeToUpdatesTopic()
+        }
     }
 
     /**

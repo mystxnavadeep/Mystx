@@ -37,11 +37,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mystx.app.manager.AuthManager
 import com.mystx.app.manager.ForceUpdateManager
 import com.mystx.app.manager.UpdatePolicy
 import com.mystx.app.model.PrefKeys
+import com.mystx.app.service.MystxMessagingService
 import com.mystx.app.ui.AppGuideScreen
 import com.mystx.app.ui.AuthScreen
 import com.mystx.app.ui.ForceUpdateScreen
@@ -132,12 +136,35 @@ fun MystxMainScreen(
     onIncomingOpenProConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var requiredUpdatePolicy by remember {
         mutableStateOf(
             ForceUpdateManager.getCachedPolicy(context)?.takeIf { it.isUpdateRequired }
         )
     }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ForceUpdateManager.isAppInForeground = true
+                requiredUpdatePolicy = ForceUpdateManager.getCachedPolicy(context)?.takeIf { it.isUpdateRequired }
+            } else if (event == Lifecycle.Event.ON_PAUSE) {
+                ForceUpdateManager.isAppInForeground = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        val listener = ForceUpdateManager.observeUpdatePolicy(context) { policy ->
+            requiredUpdatePolicy = policy?.takeIf { it.isUpdateRequired }
+        }
+        onDispose {
+            ForceUpdateManager.isAppInForeground = false
+            listener?.remove()
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
     LaunchedEffect(Unit) {
+        if (BuildConfig.ENABLE_UPDATER) {
+            MystxMessagingService.subscribeToUpdatesTopic()
+        }
         val fresh = ForceUpdateManager.fetchUpdatePolicy(context)
         requiredUpdatePolicy = fresh?.takeIf { it.isUpdateRequired }
     }

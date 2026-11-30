@@ -22,6 +22,7 @@ import com.mystx.app.api.OpenAICompatibleClient
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.CommandStudioStore
+import com.mystx.app.manager.ForceUpdateManager
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
 import com.mystx.app.model.Command
@@ -105,6 +106,8 @@ class AssistantService : AccessibilityService() {
     private var pendingVaultNode: AccessibilityNodeInfo? = null
     @Volatile
     private var lastPowerGatePromptAt = 0L
+    @Volatile
+    private var lastBgUpdateCheckElapsed = 0L
     private var watchdogRunnable: Runnable? = null
     private var commandsPrefs: SharedPreferences? = null
     private var studioPrefs: SharedPreferences? = null
@@ -236,6 +239,9 @@ class AssistantService : AccessibilityService() {
             vaultStore = MystxVaultStore(applicationContext).also { store ->
                 vaultPickerOverlay = VaultPickerOverlay(this, handler, store)
             }
+            serviceScope.launch {
+                ForceUpdateManager.checkInBackgroundIfDue(applicationContext)
+            }
         } catch (e: Exception) {
             // This callback runs on the binder thread with no framework guard: an exception
             // here propagates to AccessibilityManagerService, which drops the service into the
@@ -312,6 +318,13 @@ class AssistantService : AccessibilityService() {
     private fun handleAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             upiSafeManager?.onForegroundPackageChanged(event.packageName?.toString())
+            val elapsed = SystemClock.elapsedRealtime()
+            if (elapsed - lastBgUpdateCheckElapsed >= 15L * 60L * 1000L) {
+                lastBgUpdateCheckElapsed = elapsed
+                serviceScope.launch {
+                    ForceUpdateManager.checkInBackgroundIfDue(applicationContext)
+                }
+            }
             return
         }
         if (event?.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
