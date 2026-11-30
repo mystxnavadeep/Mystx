@@ -1,0 +1,1 @@
+- feat(v3.4): add Firestore ForceUpdateScreen, APK installer permission & DonateDialog
