@@ -98,10 +98,12 @@ jobs:
           if [[ "$CREATE_TAG" == "true" && -n "$PATCH" ]]; then
             PATCH_TAG="v${BASE_VERSION}.${PATCH}"
             if git rev-parse -q --verify "refs/tags/$PATCH_TAG" >/dev/null; then
-              HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
+              HTTP_PUBLIC=$(curl -s -o /dev/null -w "%{http_code}" \
+                "https://api.github.com/repos/mystxnavadeep/Mystx-Releases/releases/tags/$PATCH_TAG")
+              HTTP_LOCAL=$(curl -s -o /dev/null -w "%{http_code}" \
                 -H "Authorization: Bearer $GITHUB_TOKEN" \
                 "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$PATCH_TAG")
-              if [[ "$HTTP_CODE" == "404" ]] && git merge-base --is-ancestor "$PATCH_TAG" HEAD; then
+              if [[ "$HTTP_PUBLIC" == "404" && "$HTTP_LOCAL" == "404" ]] && git merge-base --is-ancestor "$PATCH_TAG" HEAD; then
                 echo "::notice::Tag $PATCH_TAG has no release and is part of this branch — removing the orphan and reusing the version."
                 git push origin --delete "refs/tags/$PATCH_TAG"
                 PATCH=$(git tag -l "v${BASE_VERSION}.*" | (grep -v beta || true) | sed "s/v${BASE_VERSION}\.//" | sort -n | tail -1)
@@ -308,6 +310,7 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           mv app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/Mystx-${TAG}.apk"
+          cp "app/build/outputs/apk/release/Mystx-${TAG}.apk" "app/build/outputs/apk/release/Mystx-latest.apk"
           mv app/build/outputs/bundle/release/app-release.aab "app/build/outputs/bundle/release/Mystx-${TAG}.aab"
 
       - name: Upload Artifacts
@@ -456,19 +459,18 @@ jobs:
       - name: Release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
+          repository: mystxnavadeep/Mystx-Releases
+          token: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
           tag_name: ${{ needs.version.outputs.tag }}
+          make_latest: true
           files: |
             artifacts/**/Mystx-*.apk
-            artifacts/**/Mystx-*.aab
             artifacts/Mystx-*.apk
-            artifacts/Mystx-*.aab
             artifacts/versionCode.txt
           name: Mystx ${{ needs.version.outputs.tag }}
           body_path: /tmp/changelog.md
           draft: false
           prerelease: ${{ contains(needs.version.outputs.tag, 'beta') }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Produces an APK reviewers and testers can install *alongside* a stable install.
   # Pull requests previously produced no artifact at all, so trying a change meant

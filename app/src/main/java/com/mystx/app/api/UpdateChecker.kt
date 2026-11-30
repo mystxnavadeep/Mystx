@@ -9,7 +9,7 @@ import java.net.URL
 
 object UpdateChecker {
     private const val MAX_RESPONSE_CHARS = 256 * 1024
-    private const val ALLOWED_RELEASE_URL_PREFIX = "https://github.com/mystxnavadeep/Mystx/releases/"
+    private const val ALLOWED_RELEASE_URL_PREFIX = "https://github.com/mystxnavadeep/Mystx-Releases/releases/"
     private val SEMVER_REGEX = Regex("^v?(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
 
     data class UpdateInfo(val version: String, val url: String, val body: String)
@@ -19,7 +19,7 @@ object UpdateChecker {
         return withContext(Dispatchers.IO) {
             var connection: HttpURLConnection? = null
             try {
-                val url = URL("https://api.github.com/repos/mystxnavadeep/Mystx/releases/latest")
+                val url = URL("https://api.github.com/repos/mystxnavadeep/Mystx-Releases/releases/latest")
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     instanceFollowRedirects = false
