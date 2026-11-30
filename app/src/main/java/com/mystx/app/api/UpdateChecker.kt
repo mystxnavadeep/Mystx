@@ -12,7 +12,12 @@ object UpdateChecker {
     private const val ALLOWED_RELEASE_URL_PREFIX = "https://github.com/mystxnavadeep/Mystx-Releases/releases/"
     private val SEMVER_REGEX = Regex("^v?(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
 
-    data class UpdateInfo(val version: String, val url: String, val body: String)
+    data class UpdateInfo(
+        val version: String,
+        val url: String,
+        val body: String,
+        val apkUrl: String? = null
+    )
 
     suspend fun checkForUpdates(currentVersionName: String): UpdateInfo? {
         if (!BuildConfig.ENABLE_UPDATER) return null
@@ -50,11 +55,32 @@ object UpdateChecker {
                         return@withContext null
                     }
 
+                    val assets = json.optJSONArray("assets")
+                    var versionedApkUrl: String? = null
+                    var latestApkUrl: String? = null
+                    if (assets != null) {
+                        for (i in 0 until assets.length()) {
+                            val asset = assets.optJSONObject(i) ?: continue
+                            val assetName = asset.optString("name", "")
+                            val dlUrl = asset.optString("browser_download_url", "")
+                            if (assetName.endsWith(".apk", ignoreCase = true) &&
+                                dlUrl.startsWith(ALLOWED_RELEASE_URL_PREFIX)
+                            ) {
+                                if (assetName.equals("Mystx-latest.apk", ignoreCase = true)) {
+                                    latestApkUrl = dlUrl
+                                } else if (versionedApkUrl == null) {
+                                    versionedApkUrl = dlUrl
+                                }
+                            }
+                        }
+                    }
+                    val resolvedApkUrl = versionedApkUrl ?: latestApkUrl
+
                     val latestClean = tagName.removePrefix("v")
                     val currentClean = currentVersionName.removePrefix("v")
 
                     if (isNewerVersion(latestClean, currentClean)) {
-                        return@withContext UpdateInfo(tagName, htmlUrl, releaseNotes)
+                        return@withContext UpdateInfo(tagName, htmlUrl, releaseNotes, resolvedApkUrl)
                     }
                 }
             } catch (_: Exception) {

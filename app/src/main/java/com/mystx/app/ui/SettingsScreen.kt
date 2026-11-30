@@ -1,6 +1,7 @@
 package com.mystx.app.ui
 
 import android.content.SharedPreferences
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,10 +32,13 @@ import androidx.compose.ui.unit.sp
 import com.mystx.app.BuildConfig
 import com.mystx.app.R
 import com.mystx.app.api.ApiClientUtils
+import com.mystx.app.api.UpdateChecker
 import com.mystx.app.manager.AuthManager
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.CommandStudioStore
+import com.mystx.app.manager.ForceUpdateManager
 import com.mystx.app.manager.KeyManager
+import com.mystx.app.manager.UpdatePolicy
 import com.mystx.app.model.BaiModels
 import com.mystx.app.model.GeminiModels
 import com.mystx.app.model.GroqModels
@@ -75,7 +79,8 @@ fun SettingsScreen(
     onNavigateToCommandStudio: () -> Unit = {},
     onOpenPro: () -> Unit = {},
     onOpenGuide: () -> Unit = {},
-    onOpenAuth: () -> Unit = {}
+    onOpenAuth: () -> Unit = {},
+    onOpenOptionalUpdate: (UpdatePolicy) -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -1089,17 +1094,52 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(10.dp))
             MystDivider()
             Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.settings_made_by),
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable(interactionSource = null, indication = null) {
-                    try {
-                        uriHandler.openUri("https://www.instagram.com/mystx.navadeep?igsi=MWdyNzN4NWFmaTAyaA==")
-                    } catch (_: Exception) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_made_by),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                        .clickable(interactionSource = null, indication = null) {
+                        try {
+                            uriHandler.openUri("https://www.instagram.com/mystx.navadeep?igsi=MWdyNzN4NWFmaTAyaA==")
+                        } catch (_: Exception) {
+                        }
                     }
-                }
-            )
+                )
+                MystTonalButton(
+                    text = "Check Updates",
+                    onClick = {
+                        scope.launch {
+                            val policy = ForceUpdateManager.fetchUpdatePolicy(context)?.takeIf { it.isUpdateRequired }
+                            if (policy != null) {
+                                onOpenOptionalUpdate(policy)
+                                return@launch
+                            }
+                            val gh = UpdateChecker.checkForUpdates(BuildConfig.VERSION_NAME)
+                            if (gh != null && !gh.apkUrl.isNullOrBlank()) {
+                                onOpenOptionalUpdate(
+                                    UpdatePolicy(
+                                        minVersionCode = BuildConfig.VERSION_CODE + 1,
+                                        latestVersionName = gh.version.removePrefix("v"),
+                                        apkUrl = gh.apkUrl,
+                                        changelog = gh.body.ifBlank { "New update available." },
+                                        forceUpdate = false
+                                    )
+                                )
+                            } else {
+                                Toast.makeText(context, "Mystx v${BuildConfig.VERSION_NAME} is up to date", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                )
+            }
         }
     }
 

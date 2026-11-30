@@ -31,14 +31,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mystx.app.manager.ForceUpdateManager
 import com.mystx.app.ui.components.MystGradientButton
 
 @Composable
 fun DonateDialog(
-    upiId: String = "8106379443@fam",
+    upiId: String? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val resolvedUpi = upiId ?: remember(context) { ForceUpdateManager.getDonateUpi(context) }
     var selectedAmount by remember { mutableIntStateOf(50) }
     val presets = listOf(20, 50, 100, 200)
 
@@ -100,7 +102,7 @@ fun DonateDialog(
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = upiId,
+                            text = resolvedUpi,
                             fontSize = 15.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
@@ -113,7 +115,7 @@ fun DonateDialog(
                     text = "Copy UPI ID (₹$selectedAmount)",
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("Mystx Donate UPI", upiId))
+                        cm?.setPrimaryClip(ClipData.newPlainText("Mystx Donate UPI", resolvedUpi))
                         Toast.makeText(
                             context,
                             "UPI ID copied! Open PhonePe/GPay/Paytm to send ₹$selectedAmount ❤️",

@@ -38,11 +38,15 @@ data class UpdatePolicy(
 object ForceUpdateManager {
 
     private const val PREFS_NAME = "mystx_force_update"
+    private const val DEFAULT_DONATE_UPI = "8106379443@fam"
     private const val FIRESTORE_UPDATE_DOC_URL =
         "https://firestore.googleapis.com/v1/projects/mystx-by-navadeep/databases/(default)/documents/app_config/update"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun getDonateUpi(context: Context): String =
+        prefs(context).getString("donate_upi", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_DONATE_UPI
 
     fun getCachedPolicy(context: Context): UpdatePolicy? {
         val p = prefs(context)
@@ -81,6 +85,7 @@ object ForceUpdateManager {
             val changelog = fields.optJSONObject("changelog")?.optString("stringValue").orEmpty()
                 .ifBlank { "Important improvements and security updates." }
             val force = fields.optJSONObject("force_update")?.optBoolean("booleanValue", true) ?: true
+            val donateUpi = fields.optJSONObject("donate_upi")?.optString("stringValue").orEmpty().trim()
 
             val policy = UpdatePolicy(minCode, latestName, apkUrl, changelog, force)
             prefs(context).edit()
@@ -89,6 +94,9 @@ object ForceUpdateManager {
                 .putString("apk_url", apkUrl)
                 .putString("changelog", changelog)
                 .putBoolean("force_update", force)
+                .apply {
+                    if (donateUpi.isNotBlank()) putString("donate_upi", donateUpi)
+                }
                 .apply()
 
             policy

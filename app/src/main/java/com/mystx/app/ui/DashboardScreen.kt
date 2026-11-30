@@ -51,6 +51,7 @@ import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
+import com.mystx.app.manager.UpdatePolicy
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystCardShape
 import com.mystx.app.ui.components.MystDialog
@@ -157,7 +158,8 @@ fun DashboardScreen(
     onOpenPdf: (Uri) -> Unit = {},
     onOpenPro: () -> Unit = {},
     onOpenGuide: () -> Unit = {},
-    onOpenVault: () -> Unit = {}
+    onOpenVault: () -> Unit = {},
+    onOpenOptionalUpdate: (UpdatePolicy) -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -763,14 +765,27 @@ fun DashboardScreen(
     updateInfo?.let { info ->
         MystDialog(
             title = "Update Available",
-            message = "A new version of Mystx (${info.version}) is available. Would you like to download it now?",
+            message = "A new version of Mystx (${info.version}) is available. Would you like to update now?",
             confirmLabel = "Update",
             dismissLabel = "Later",
             onConfirm = {
-                try {
-                    uriHandler.openUri(info.url)
-                } catch (_: ActivityNotFoundException) {
-                } catch (_: Exception) {
+                val directApk = info.apkUrl
+                if (!directApk.isNullOrBlank()) {
+                    onOpenOptionalUpdate(
+                        UpdatePolicy(
+                            minVersionCode = BuildConfig.VERSION_CODE + 1,
+                            latestVersionName = info.version.removePrefix("v"),
+                            apkUrl = directApk,
+                            changelog = info.body.ifBlank { "New features, speed improvements, and bug fixes." },
+                            forceUpdate = false
+                        )
+                    )
+                } else {
+                    try {
+                        uriHandler.openUri(info.url)
+                    } catch (_: ActivityNotFoundException) {
+                    } catch (_: Exception) {
+                    }
                 }
                 updateInfo = null
             },
