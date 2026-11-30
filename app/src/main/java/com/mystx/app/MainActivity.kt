@@ -39,9 +39,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mystx.app.manager.AuthManager
+import com.mystx.app.manager.ForceUpdateManager
 import com.mystx.app.model.PrefKeys
 import com.mystx.app.ui.AppGuideScreen
 import com.mystx.app.ui.AuthScreen
+import com.mystx.app.ui.ForceUpdateScreen
 import com.mystx.app.ui.QuickStartScreen
 import com.mystx.app.ui.billing.AdUnlockActivity
 import com.mystx.app.ui.billing.ProUpgradeScreen
@@ -129,6 +131,20 @@ fun MystxMainScreen(
     onIncomingOpenProConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    var requiredUpdatePolicy by remember {
+        mutableStateOf(
+            ForceUpdateManager.getCachedPolicy(context)?.takeIf { it.isUpdateRequired }
+        )
+    }
+    LaunchedEffect(Unit) {
+        val fresh = ForceUpdateManager.fetchUpdatePolicy(context)
+        requiredUpdatePolicy = fresh?.takeIf { it.isUpdateRequired }
+    }
+    val blockingPolicy = requiredUpdatePolicy
+    if (blockingPolicy != null && blockingPolicy.isUpdateRequired) {
+        ForceUpdateScreen(policy = blockingPolicy)
+        return
+    }
     var showAuthScreen by rememberSaveable {
         mutableStateOf(
             AuthManager.currentUser(context) == null &&

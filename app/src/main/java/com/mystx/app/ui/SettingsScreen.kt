@@ -158,6 +158,7 @@ fun SettingsScreen(
     var backupMessage by remember { mutableStateOf<String?>(null) }
     var backupSuccess by remember { mutableStateOf(false) }
     var showImportConfirm by remember { mutableStateOf(false) }
+    var showDonateDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -1074,10 +1075,16 @@ fun SettingsScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                MystTonalButton(
-                    text = "App Guide",
-                    onClick = onOpenGuide
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MystTonalButton(
+                        text = "Donate",
+                        onClick = { showDonateDialog = true }
+                    )
+                    MystTonalButton(
+                        text = "App Guide",
+                        onClick = onOpenGuide
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(10.dp))
             MystDivider()
@@ -1108,5 +1115,9 @@ fun SettingsScreen(
             },
             onDismissRequest = { showImportConfirm = false }
         )
+    }
+
+    if (showDonateDialog) {
+        DonateDialog(onDismiss = { showDonateDialog = false })
     }
 }
