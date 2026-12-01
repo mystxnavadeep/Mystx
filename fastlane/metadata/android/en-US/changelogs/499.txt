@@ -1,0 +1,1 @@
+- fix(v3.6): add Android 10 node safety, cached app lookup & MIUI background launch guide
