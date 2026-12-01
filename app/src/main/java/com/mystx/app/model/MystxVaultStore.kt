@@ -319,23 +319,44 @@ class MystxVaultStore(private val context: Context) {
         saveShortcutsList(getAppShortcuts().filterNot { it.trigger.equals(norm, ignoreCase = true) })
     }
 
-    fun getInstalledLaunchableApps(): List<InstalledAppEntry> {
+    /**
+     * Fast non-blocking getter for AccessibilityService (Android 10 safe — zero main-thread Binder IPC).
+     */
+    fun getCachedInstalledApps(): List<InstalledAppEntry> = cachedApps
+
+    /**
+     * Warm/refresh the installed launchable apps cache; call from Dispatchers.IO.
+     */
+    fun refreshInstalledAppsCache(force: Boolean = false): List<InstalledAppEntry> {
+        val now = System.currentTimeMillis()
+        if (!force && cachedApps.isNotEmpty() && now - lastAppsCacheAt < 5 * 60_000L) {
+            return cachedApps
+        }
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return try {
+        val fresh = try {
             pm.queryIntentActivities(intent, 0)
                 .mapNotNull { ri ->
                     val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
                     if (pkg == context.packageName) return@mapNotNull null
-                    val label = ri.loadLabel(pm)?.toString()?.trim().orEmpty().ifBlank { pkg }
+                    val label = try {
+                        ri.loadLabel(pm)?.toString()?.trim().orEmpty().ifBlank { pkg }
+                    } catch (_: Exception) {
+                        pkg
+                    }
                     InstalledAppEntry(pkg, label)
                 }
                 .distinctBy { it.packageName }
                 .sortedBy { it.appLabel.lowercase(Locale.ROOT) }
         } catch (_: Exception) {
-            emptyList()
+            return cachedApps
         }
+        cachedApps = fresh
+        lastAppsCacheAt = now
+        return fresh
     }
+
+    fun getInstalledLaunchableApps(): List<InstalledAppEntry> = refreshInstalledAppsCache(force = false)
 
     private fun saveShortcutsList(items: List<AppShortcutItem>) {
         val arr = JSONArray()
@@ -380,6 +401,10 @@ class MystxVaultStore(private val context: Context) {
 
     companion object {
         private const val PREFS_NAME = "mystx_vault_store"
+        @Volatile
+        private var cachedApps: List<InstalledAppEntry> = emptyList()
+        @Volatile
+        private var lastAppsCacheAt: Long = 0L
         private const val KEY_ITEMS = "vault_items_json"
         private const val KEY_APP_SHORTCUTS = "app_shortcuts_json"
 

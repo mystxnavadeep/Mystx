@@ -238,6 +238,7 @@ class AssistantService : AccessibilityService() {
             upiSafeManager = UpiSafeShortcutManager(this, handler).also { it.onServiceStarted() }
             vaultStore = MystxVaultStore(applicationContext).also { store ->
                 vaultPickerOverlay = VaultPickerOverlay(this, handler, store)
+                serviceScope.launch(Dispatchers.IO) { store.refreshInstalledAppsCache(force = true) }
             }
             serviceScope.launch {
                 ForceUpdateManager.checkInBackgroundIfDue(applicationContext)
@@ -412,6 +413,7 @@ class AssistantService : AccessibilityService() {
             // 0ms Inline Math Calculator (=), !Actions (!freefire, !numsave, !wa, !timer, !flash), @vars & @vault popup
             if (handleMystxPowerTriggers(source, text, eventPkg)) {
                 dismissAutocompleteOverlay()
+                source.safeRecycle()
                 handedOff = true
                 return
             }
@@ -1459,11 +1461,33 @@ class AssistantService : AccessibilityService() {
 
     private fun dismissVaultOverlay() {
         vaultPickerOverlay?.dismissPicker()
-        pendingVaultNode?.let { recycleIfUnowned(it) }
-        pendingVaultNode = null
+        clearPendingVaultNode()
     }
 
-    private fun consumePendingVaultNode(expected: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private fun clearPendingVaultNode() {
+        val old = pendingVaultNode
+        pendingVaultNode = null
+        old?.let { recycleIfUnowned(it) }
+    }
+
+    private fun safeObtainNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        if (node == null) return null
+        return try {
+            AccessibilityNodeInfo.obtain(node)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun obtainPendingVaultNode(source: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        clearPendingVaultNode()
+        return (safeObtainNode(source) ?: findFocusedEditableSource())?.also {
+            pendingVaultNode = it
+        }
+    }
+
+    private fun consumePendingVaultNode(expected: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        if (expected == null) return null
         val node = pendingVaultNode
         return if (node === expected) {
             pendingVaultNode = null
@@ -1473,19 +1497,20 @@ class AssistantService : AccessibilityService() {
         }
     }
 
-    private fun launchPowerReplace(targetNode: AccessibilityNodeInfo, newText: String) {
-        lastReplacedText = newText
+    private fun launchPowerReplace(node: AccessibilityNodeInfo?, updatedText: String) {
+        val nodeCopy = safeObtainNode(node) ?: findFocusedEditableSource() ?: return
+        lastReplacedText = updatedText
         lastReplacedAt = System.currentTimeMillis()
         serviceScope.launch(Dispatchers.Main.immediate) {
             try {
-                if (replaceText(targetNode, newText)) {
-                    lastReplacedText = newText
+                if (replaceText(nodeCopy, updatedText)) {
+                    lastReplacedText = updatedText
                     lastReplacedAt = System.currentTimeMillis()
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             } finally {
                 withContext(NonCancellable + Dispatchers.Main) {
-                    recycleIfUnowned(targetNode)
+                    recycleIfUnowned(nodeCopy)
                 }
             }
         }
@@ -1528,7 +1553,7 @@ class AssistantService : AccessibilityService() {
         val store = vaultStore ?: return false
 
         // 2. ! Instant Actions & App Launcher (on trailing Space: !numsave1234567890 nava, !freefire, !wa, !timer, !flash)
-        MystxPowerEngine.tryExecuteBangAction(applicationContext, text, store)?.let { action ->
+        MystxPowerEngine.tryExecuteBangAction(this, text, store)?.let { action ->
             val cleaned = text.substring(0, action.matchStart).trimEnd()
             dismissVaultOverlay()
             overlayToast.show(action.statusToast)
@@ -1557,19 +1582,19 @@ class AssistantService : AccessibilityService() {
             val contacts = store.getItemsForTag("@phone", query)
             if (contacts.isNotEmpty()) {
                 val beforePhone = text.substring(0, m.range.first)
-                pendingVaultNode?.let { recycleIfUnowned(it) }
-                pendingVaultNode = source
+                val capturedNode = obtainPendingVaultNode(source) ?: return false
                 vaultPickerOverlay?.showVaultPicker(
                     tag = "@phone · $query",
                     items = contacts,
                     targetPackage = eventPkg,
                     onSelectText = { selected ->
-                        consumePendingVaultNode(source)?.let { node ->
+                        consumePendingVaultNode(capturedNode)?.let { node ->
                             launchPowerReplace(node, beforePhone + selected.value)
+                            recycleIfUnowned(node)
                         }
                     },
                     onShareFile = {
-                        consumePendingVaultNode(source)?.let { recycleIfUnowned(it) }
+                        consumePendingVaultNode(capturedNode)?.let { recycleIfUnowned(it) }
                     }
                 )
                 return true
@@ -1580,20 +1605,21 @@ class AssistantService : AccessibilityService() {
         if (activeToken.startsWith("@")) {
             val exactItems = if (activeToken.length >= 2) store.getItemsForTag(activeToken) else emptyList()
             if (exactItems.isNotEmpty()) {
-                pendingVaultNode?.let { recycleIfUnowned(it) }
-                pendingVaultNode = source
+                val capturedNode = obtainPendingVaultNode(source) ?: return false
                 vaultPickerOverlay?.showVaultPicker(
                     tag = activeToken.lowercase(Locale.ROOT),
                     items = exactItems,
                     targetPackage = eventPkg,
                     onSelectText = { selected ->
-                        consumePendingVaultNode(source)?.let { node ->
+                        consumePendingVaultNode(capturedNode)?.let { node ->
                             launchPowerReplace(node, prefixBeforeToken + selected.value)
+                            recycleIfUnowned(node)
                         }
                     },
                     onShareFile = {
-                        consumePendingVaultNode(source)?.let { node ->
+                        consumePendingVaultNode(capturedNode)?.let { node ->
                             launchPowerReplace(node, prefixBeforeToken.trimEnd())
+                            recycleIfUnowned(node)
                         }
                     }
                 )
@@ -1605,15 +1631,15 @@ class AssistantService : AccessibilityService() {
                 it.startsWith(activeToken, ignoreCase = true)
             }
             if (matchingTags.isNotEmpty()) {
-                pendingVaultNode?.let { recycleIfUnowned(it) }
-                pendingVaultNode = source
+                val capturedNode = obtainPendingVaultNode(source) ?: return false
                 vaultPickerOverlay?.showAtTagBar(matchingTags) { chosenTag ->
-                    if (pendingVaultNode !== source) return@showAtTagBar
+                    if (pendingVaultNode !== capturedNode) return@showAtTagBar
                     // Instant @date / @time
                     val instant = MystxPowerEngine.tryExpandInstantAtVariable("$chosenTag ", store)
                     if (instant != null) {
-                        consumePendingVaultNode(source)?.let { node ->
+                        consumePendingVaultNode(capturedNode)?.let { node ->
                             launchPowerReplace(node, prefixBeforeToken + instant.replacement)
+                            recycleIfUnowned(node)
                         }
                         return@showAtTagBar
                     }
@@ -1625,19 +1651,22 @@ class AssistantService : AccessibilityService() {
                             items = tagItems,
                             targetPackage = eventPkg,
                             onSelectText = { selected ->
-                                consumePendingVaultNode(source)?.let { liveNode ->
+                                consumePendingVaultNode(capturedNode)?.let { liveNode ->
                                     launchPowerReplace(liveNode, prefixBeforeToken + selected.value)
+                                    recycleIfUnowned(liveNode)
                                 }
                             },
                             onShareFile = {
-                                consumePendingVaultNode(source)?.let { liveNode ->
+                                consumePendingVaultNode(capturedNode)?.let { liveNode ->
                                     launchPowerReplace(liveNode, prefixBeforeToken.trimEnd())
+                                    recycleIfUnowned(liveNode)
                                 }
                             }
                         )
                     } else {
-                        consumePendingVaultNode(source)?.let { node ->
+                        consumePendingVaultNode(capturedNode)?.let { node ->
                             launchPowerReplace(node, "$prefixBeforeToken$chosenTag ")
+                            recycleIfUnowned(node)
                         }
                         val tip = if (chosenTag == "@split") {
                             "Type @split 2400/4 then Space"
@@ -1655,15 +1684,19 @@ class AssistantService : AccessibilityService() {
         if (activeToken.startsWith("!")) {
             val suggestions = MystxPowerEngine.getBangSuggestions(store, activeToken)
             if (suggestions.isNotEmpty()) {
-                pendingVaultNode?.let { recycleIfUnowned(it) }
-                pendingVaultNode = source
+                val capturedNode = obtainPendingVaultNode(source)
                 vaultPickerOverlay?.showBangBar(suggestions) { chosen ->
-                    consumePendingVaultNode(source)?.let { node ->
+                    val node = consumePendingVaultNode(capturedNode)
+                    if (capturedNode != null && node == null) return@showBangBar
+                    try {
                         when {
                             chosen.packageName != null -> {
                                 launchPowerReplace(node, prefixBeforeToken.trimEnd())
-                                MystxPowerEngine.launchPackage(applicationContext, chosen.packageName)
-                                overlayToast.show("Launching ${chosen.label}")
+                                val launched = MystxPowerEngine.launchPackage(this, chosen.packageName)
+                                overlayToast.show(
+                                    if (launched) "Launching ${chosen.label}"
+                                    else "Allow Background Pop-up permission in Settings"
+                                )
                             }
                             chosen.trigger == "!flash" -> {
                                 launchPowerReplace(node, prefixBeforeToken.trimEnd())
@@ -1672,8 +1705,10 @@ class AssistantService : AccessibilityService() {
                             chosen.autoInsertTemplate != null -> {
                                 launchPowerReplace(node, prefixBeforeToken + chosen.autoInsertTemplate)
                             }
-                            else -> recycleIfUnowned(node)
                         }
+                    } catch (_: Throwable) {
+                    } finally {
+                        node?.let { recycleIfUnowned(it) }
                     }
                 }
                 return true
@@ -1706,10 +1741,9 @@ class AssistantService : AccessibilityService() {
     override fun onDestroy() {
         upiSafeManager?.detachOverlay()
         vaultPickerOverlay?.dismissAll()
+        clearPendingVaultNode()
         vaultPickerOverlay = null
         vaultStore = null
-        pendingVaultNode?.safeRecycle()
-        pendingVaultNode = null
         upiSafeManager = null
         super.onDestroy()
         commandsPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)

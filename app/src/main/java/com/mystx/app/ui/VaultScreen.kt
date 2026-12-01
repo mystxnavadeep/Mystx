@@ -55,6 +55,7 @@ import com.mystx.app.model.InstalledAppEntry
 import com.mystx.app.model.MystxVaultStore
 import com.mystx.app.model.VaultItem
 import com.mystx.app.model.VaultItemType
+import com.mystx.app.service.MystxPowerEngine
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.components.MystPill
@@ -349,6 +350,36 @@ fun VaultScreen(onBack: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        if (MystxPowerEngine.isXiaomiOrMiuiDevice()) {
+                            item {
+                                MystCard {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                            Text(
+                                                text = "Mi / Redmi / Poco Background Launch",
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Enable 'Display pop-up windows while running in the background' so !app launches work on MIUI/HyperOS.",
+                                                fontSize = 11.5.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        MystTonalButton(
+                                            text = "Allow",
+                                            onClick = { MystxPowerEngine.openMiuiBackgroundLaunchSettings(context) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         if (shortcuts.isNotEmpty() && q.isEmpty()) {
                             item {
                                 Text(

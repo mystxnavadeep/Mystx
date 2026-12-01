@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.ContactsContract
+import android.provider.Settings
 import com.mystx.app.model.MystxVaultStore
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
@@ -232,7 +233,7 @@ object MystxPowerEngine {
         // 3. Live fuzzy match installed apps when user typed 2+ chars (e.g. !free -> Free Fire MAX)
         if (q.length >= 2) {
             val savedPkgs = out.mapNotNull { it.packageName }.toHashSet()
-            vaultStore.getInstalledLaunchableApps().forEach { app ->
+            vaultStore.getCachedInstalledApps().forEach { app ->
                 if (out.size < 10 && app.packageName !in savedPkgs) {
                     val norm = app.appLabel.lowercase(Locale.ROOT).replace(" ", "")
                     val alias = APP_ALIASES[q] ?: q
@@ -374,7 +375,7 @@ object MystxPowerEngine {
 
         // 8. Fuzzy match installed apps (e.g. !freefire, !bgmi, !insta)
         if (!rawCmd.contains('\n')) {
-            val launchedName = launchInstalledAppByQuery(context, rawCmd)
+            val launchedName = launchInstalledAppByQuery(context, rawCmd, vaultStore)
             if (launchedName != null) {
                 return BangActionResult(bangIdx, "Launching $launchedName")
             }
@@ -383,25 +384,23 @@ object MystxPowerEngine {
         return null
     }
 
-    private fun launchInstalledAppByQuery(context: Context, rawQuery: String): String? {
+    private fun launchInstalledAppByQuery(
+        context: Context,
+        rawQuery: String,
+        vaultStore: MystxVaultStore
+    ): String? {
         val query = rawQuery.lowercase(Locale.ROOT).replace(" ", "")
         val alias = APP_ALIASES[query] ?: query
-        val pm = context.packageManager
-        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = try {
-            pm.queryIntentActivities(mainIntent, 0)
-        } catch (_: Exception) {
-            emptyList()
-        }
+        val apps = vaultStore.getCachedInstalledApps()
 
         var bestPkg: String? = null
         var bestLabel: String? = null
         var bestScore = 0
 
-        for (ri in apps) {
-            val pkg = ri.activityInfo?.packageName ?: continue
+        for (app in apps) {
+            val pkg = app.packageName
             if (pkg == context.packageName) continue
-            val label = ri.loadLabel(pm)?.toString().orEmpty()
+            val label = app.appLabel
             val normLabel = label.lowercase(Locale.ROOT).replace(" ", "")
             val normPkg = pkg.lowercase(Locale.ROOT)
 
@@ -474,9 +473,51 @@ object MystxPowerEngine {
         }
     }
 
+    fun isXiaomiOrMiuiDevice(): Boolean {
+        val m = Build.MANUFACTURER.orEmpty().lowercase(Locale.ROOT)
+        val b = Build.BRAND.orEmpty().lowercase(Locale.ROOT)
+        return m.contains("xiaomi") || m.contains("redmi") || m.contains("poco") ||
+            b.contains("xiaomi") || b.contains("redmi") || b.contains("poco")
+    }
+
+    fun openMiuiBackgroundLaunchSettings(context: Context) {
+        val intents = listOf(
+            Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.PermissionsEditorActivity"
+                )
+                putExtra("extra_pkgname", context.packageName)
+            },
+            Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                putExtra("extra_pkgname", context.packageName)
+            },
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+            }
+        )
+        for (i in intents) {
+            try {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(i)
+                return
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun safeStartActivity(context: Context, intent: Intent): Boolean {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        // Use PendingIntent with Android 14+ BAL opt-in so apps actually launch from AccessibilityService!
+        // On Android 10-13 (API 29-33), calling startActivity directly on the AccessibilityService
+        // context is the cleanest BAL-exempt path and avoids PendingIntent stalls on API 29.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                context.startActivity(intent)
+                return true
+            } catch (_: Throwable) {
+            }
+        }
+        // Android 14+ (API 34+) or fallback: PendingIntent with explicit BAL opt-in
         try {
             val pi = PendingIntent.getActivity(
                 context,
@@ -494,12 +535,12 @@ object MystxPowerEngine {
                 pi.send()
             }
             return true
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         return try {
             context.startActivity(intent)
             true
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
