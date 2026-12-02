@@ -460,10 +460,13 @@ fun VaultScreen(onBack: () -> Unit) {
                         modifier = Modifier.fillMaxSize()
                     ) {
                         val cards = listOf(
-                            Triple("0ms Inline Calculator (=)", "450*12=   ·   2400÷4=   ·   18% of 1499=", "Evaluates immediately when you type = anywhere."),
-                            Triple("Instant Glass Popups (@ & !)", "Type @  or  !", "Shows a frosted glass pill bar of all @vault categories & !app shortcuts just like / commands."),
-                            Triple("Quick Save Contact (!numsave)", "!numsave 9876543210 Nava ", "Type followed by Space to open Android's pre-filled Save Contact screen."),
-                            Triple("Direct WhatsApp / Timer / Torch", "!wa 9876543210   ·   !timer 10m   ·   !flash ", "Works from any text box followed by Space."),
+                            Triple("Mystx Super Lens (~ or ~~)", "Type ~  →  Translate · Solve · Summary · Reply", "Auto-hides keyboard, crops any region with Google ML Kit OCR, translates IN-PLACE in 13 languages (Tenglish, Hinglish, Tanglish, Telugu, etc.), solves MCQs/math, summarizes, or writes 3 smart replies!"),
+                            Triple("On-Screen QR & Link Scanner (⊞)", "Type ~  →  Tap '⊞ Scan QR'", "Crop any UPI QR, Wi-Fi QR, or web link on screen (Instagram, gallery, Chrome) to open or copy in 1 tap — no gallery saving needed."),
+                            Triple("0ms Currency & Unit Converter (=)", "50usd=   ·   10km=   ·   5.8ft=   ·   70kg=   ·   100c=   ·   2gb=", "Instant offline conversion for USD/EUR/GBP/AED/INR, km/mi, ft/cm, kg/lb, °C/°F, and GB/MB."),
+                            Triple("0ms Inline Math Calculator (=)", "450*12=   ·   2400÷4=   ·   18% of 1499=", "Evaluates arithmetic & percentages immediately when you type = anywhere."),
+                            Triple("Instant Glass Popups (@ & !)", "Type @  or  !", "Frosted glass pill bar right above your keyboard for @mail, @phone Contacts, @resume PDFs, @upiqr & custom !app shortcuts."),
+                            Triple("Quick Save Contact (!numsave)", "!numsave 9876543210 Nava ", "Saves directly to Contacts (when Synced) or opens pre-filled Save Contact screen."),
+                            Triple("Direct WhatsApp / Timer / Torch", "!wa 9876543210   ·   !timer 10m   ·   !flash ", "Works from any chat followed by Space."),
                             Triple("Live Date, Time & Split Bill", "@date   ·   @time   ·   @split 2400/4 ", "Auto-expands live date/time or bill split with your saved @upi ID.")
                         )
                         items(cards) { (title, syntax, desc) ->

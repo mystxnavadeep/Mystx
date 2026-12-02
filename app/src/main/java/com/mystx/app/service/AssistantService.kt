@@ -167,7 +167,7 @@ class AssistantService : AccessibilityService() {
             RegexOption.IGNORE_CASE
         )
 
-        val TILDE_PILLS = listOf("文A Lens Translate", "~teng", "~heng", "~te", "~en", "~hi")
+        val TILDE_PILLS = listOf("文A Lens", "∑ Solve", "⚡ Summary", "💬 Reply", "⊞ Scan QR", "~teng", "~heng", "~te", "~en")
         val TILDE_SHORTCUT_TOKENS = listOf("~teng", "~heng", "~te", "~en", "~hi")
 
         val TILDE_LANG_OVERRIDES = mapOf(
@@ -1581,17 +1581,18 @@ class AssistantService : AccessibilityService() {
             return false
         }
 
-        // 0. Double tilde `~~` opens Lens Translate directly (single `~` shows non-intrusive pill bar below)
+        // 0. Double tilde `~~` opens Super Lens directly (single `~` shows non-intrusive pill bar below)
         DOUBLE_TILDE_REGEX.find(text)?.let { m ->
             val token = m.groupValues[1].lowercase(Locale.ROOT)
             val singleForm = token.removePrefix("~")
             val langOverride = if (singleForm.length > 1) TILDE_LANG_OVERRIDES[singleForm] else null
             val cleanedText = text.removeRange(m.range).trimEnd()
             dismissVaultOverlay()
-            return triggerLensTranslate(
+            return triggerSuperLensSession(
                 targetNode = source,
                 cleanedText = cleanedText,
-                langOverride = langOverride
+                langOverride = langOverride,
+                initialMode = LensMode.TRANSLATE
             )
         }
 
@@ -1628,7 +1629,7 @@ class AssistantService : AccessibilityService() {
         val tokenStart = if (lastSpaceIdx >= 0) lastSpaceIdx + 1 else 0
         val prefixBeforeToken = text.substring(0, tokenStart)
 
-        // 3b. Sleek non-intrusive `~` Lens pill bar (does NOT hijack `~500`; dismisses if user keeps typing normal text)
+        // 3b. Sleek non-intrusive `~` Super Lens pill bar (does NOT hijack `~500`; dismisses if user keeps typing normal text)
         val lowerActiveTok = activeToken.lowercase(Locale.ROOT)
         val isTildeSuggestion = lowerActiveTok == "~" ||
             (lowerActiveTok.startsWith("~") && TILDE_SHORTCUT_TOKENS.any { it.startsWith(lowerActiveTok) })
@@ -1637,15 +1638,22 @@ class AssistantService : AccessibilityService() {
             vaultPickerOverlay?.showAtTagBar(TILDE_PILLS) { chosenPill ->
                 val node = consumePendingVaultNode(capturedNode) ?: return@showAtTagBar
                 try {
-                    val langOverride = if (chosenPill == "文A Lens Translate") {
-                        null
-                    } else {
-                        TILDE_LANG_OVERRIDES[chosenPill.lowercase(Locale.ROOT)]
+                    val (mode, lang) = when (chosenPill) {
+                        "∑ Solve" -> LensMode.SOLVE to null
+                        "⚡ Summary" -> LensMode.SUMMARIZE to null
+                        "💬 Reply" -> LensMode.REPLY to null
+                        "⊞ Scan QR" -> LensMode.QR_SCAN to null
+                        "~teng" -> LensMode.TRANSLATE to "Tenglish"
+                        "~heng" -> LensMode.TRANSLATE to "Hinglish"
+                        "~te" -> LensMode.TRANSLATE to "Telugu"
+                        "~en" -> LensMode.TRANSLATE to "English"
+                        else -> LensMode.TRANSLATE to null
                     }
-                    triggerLensTranslate(
+                    triggerSuperLensSession(
                         targetNode = node,
                         cleanedText = prefixBeforeToken.trimEnd(),
-                        langOverride = langOverride
+                        langOverride = lang,
+                        initialMode = mode
                     )
                 } finally {
                     recycleIfUnowned(node)
@@ -1844,10 +1852,11 @@ class AssistantService : AccessibilityService() {
         restoreSoftKeyboard()
     }
 
-    private fun triggerLensTranslate(
+    private fun triggerSuperLensSession(
         targetNode: AccessibilityNodeInfo?,
         cleanedText: String,
-        langOverride: String?
+        langOverride: String?,
+        initialMode: LensMode
     ): Boolean {
         if (!AccessGateManager.hasAiAccess(applicationContext)) {
             val now = System.currentTimeMillis()
@@ -1884,61 +1893,92 @@ class AssistantService : AccessibilityService() {
                 overlay.show(
                     blocks = fallbackBlocks,
                     initialLangOverride = langOverride,
+                    initialMode = initialMode,
                     onDismissed = {
                         MystxLensOcrEngine.recycleBitmapSafely(capturedBitmap)
                         restoreSoftKeyboard()
                     }
-                ) { cropRect, a11yFallback, targetLang, onResult ->
+                ) { mode, cropRect, a11yFallback, targetLang, onResult ->
                     serviceScope.launch {
                         try {
+                            if (mode == LensMode.QR_SCAN) {
+                                val qrFound = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
+                                    MystxLensOcrEngine.scanQrInCrop(capturedBitmap, cropRect)
+                                } else emptyList()
+                                val scanBlocks = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
+                                    MystxLensOcrEngine.recognizeTextInCrop(capturedBitmap, cropRect)
+                                } else a11yFallback
+                                val urlRegex = Regex("""(?:https?://|upi://)[^\s"'<>]+""", RegexOption.IGNORE_CASE)
+                                val textLinks = scanBlocks
+                                    .flatMap { urlRegex.findAll(it.text).map { m -> m.value.trimEnd('.', ',', ')') }.toList() }
+                                    .distinct()
+                                    .map { ScannedQrItem(it, if (it.startsWith("upi://", true)) "UPI Link" else "Detected Link", true) }
+                                val all = (qrFound + textLinks).distinctBy { it.rawValue }
+                                onResult(
+                                    if (all.isEmpty()) LensResult.Error("No QR code or link found in selected box")
+                                    else LensResult.QrResults(all)
+                                )
+                                return@launch
+                            }
+
                             val ocrBlocks = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
                                 MystxLensOcrEngine.recognizeTextInCrop(capturedBitmap, cropRect)
                                     .sortedWith(compareBy<ScreenTextBlock> { it.bounds.top / 24 }.thenBy { it.bounds.left })
                                     .take(24)
-                            } else {
-                                emptyList()
-                            }
+                            } else emptyList()
                             val selectedBlocks = if (ocrBlocks.isNotEmpty()) ocrBlocks else a11yFallback
                             if (selectedBlocks.isEmpty()) {
-                                onResult(emptyList())
+                                onResult(LensResult.Error("No text found inside the box"))
                                 return@launch
                             }
-                            val numberedPayload = selectedBlocks.mapIndexed { idx, b ->
-                                val cleanBlock = b.text
-                                    .replace("\r", " ")
-                                    .replace("\n", " ")
-                                    .replace("|||", "|")
-                                    .trim()
-                                "${idx + 1}|||$cleanBlock"
-                            }.joinToString("\n")
-                            val prompt = buildLensTranslatePrompt(targetLang)
-                            val outcome = withTimeout(60_000) {
-                                runTextCommand(
-                                    applicationContext,
-                                    keyManager,
-                                    client,
-                                    openAIClient,
-                                    prompt,
-                                    numberedPayload
-                                )
+
+                            val combinedText = selectedBlocks.joinToString("\n") { it.text.trim() }
+
+                            val result = when (mode) {
+                                LensMode.TRANSLATE -> {
+                                    val numberedPayload = selectedBlocks.mapIndexed { idx, b ->
+                                        val cleanBlock = b.text
+                                            .replace("\r", " ")
+                                            .replace("\n", " ")
+                                            .replace("|||", "|")
+                                            .trim()
+                                        "${idx + 1}|||$cleanBlock"
+                                    }.joinToString("\n")
+                                    runLensCommand(
+                                        prompt = buildLensTranslatePrompt(targetLang),
+                                        input = numberedPayload,
+                                        refusalMessage = "Could not translate"
+                                    ) { out ->
+                                        LensResult.InPlaceTranslations(parseBatchTranslations(selectedBlocks, out))
+                                    }
+                                }
+                                LensMode.SOLVE -> runLensCommand(
+                                    prompt = "Solve the following math, MCQ, exam, or coding problem clearly. Lead with the exact final answer, followed by 2-3 short step-by-step lines.",
+                                    input = combinedText,
+                                    refusalMessage = "Could not solve this"
+                                ) { out -> LensResult.TextCard("∑ Solution", out) }
+                                LensMode.SUMMARIZE -> runLensCommand(
+                                    prompt = "Summarize the following text into exactly 3 crisp, easy-to-read bullet points. No intro or outro.",
+                                    input = combinedText,
+                                    refusalMessage = "Could not summarize"
+                                ) { out -> LensResult.TextCard("⚡ 3-Point Summary", out) }
+                                LensMode.REPLY -> runLensCommand(
+                                    prompt = "Based on this chat conversation, write exactly 3 short, natural reply options in $targetLang (1: Short & Chill, 2: Friendly, 3: Witty). Output ONLY the 3 replies, one per line, without numbering or quotes.",
+                                    input = combinedText,
+                                    refusalMessage = "Could not generate replies"
+                                ) { out ->
+                                    val replies = out.lines()
+                                        .map { it.trim().removePrefix("-").removePrefix("•").replace(Regex("""^\d+[.)]\s*"""), "").trim() }
+                                        .filter { it.isNotBlank() }
+                                        .take(3)
+                                    if (replies.isEmpty()) LensResult.Error("No replies generated")
+                                    else LensResult.ReplyOptions(replies)
+                                }
+                                LensMode.QR_SCAN -> LensResult.Error("No QR code found")
                             }
-                            when (outcome) {
-                                is CommandOutcome.Success -> onResult(parseBatchTranslations(selectedBlocks, outcome.text))
-                                is CommandOutcome.Unavailable -> {
-                                    overlayToast.show(outcome.message)
-                                    onResult(emptyList())
-                                }
-                                is CommandOutcome.Failure -> {
-                                    overlayToast.show(outcome.message)
-                                    onResult(emptyList())
-                                }
-                                is CommandOutcome.Refusal -> {
-                                    overlayToast.show(getString(R.string.error_safety_blocked))
-                                    onResult(emptyList())
-                                }
-                            }
-                        } catch (_: Throwable) {
-                            onResult(emptyList())
+                            onResult(result)
+                        } catch (e: Throwable) {
+                            onResult(LensResult.Error(e.message ?: "Lens failed"))
                         }
                     }
                 }
@@ -1950,6 +1990,23 @@ class AssistantService : AccessibilityService() {
             }
         }
         return true
+    }
+
+    private suspend fun runLensCommand(
+        prompt: String,
+        input: String,
+        refusalMessage: String,
+        onSuccess: (String) -> LensResult
+    ): LensResult {
+        val outcome = withTimeout(60_000) {
+            runTextCommand(applicationContext, keyManager, client, openAIClient, prompt, input)
+        }
+        return when (outcome) {
+            is CommandOutcome.Success -> onSuccess(outcome.text)
+            is CommandOutcome.Failure -> LensResult.Error(outcome.message)
+            is CommandOutcome.Unavailable -> LensResult.Error(outcome.message)
+            is CommandOutcome.Refusal -> LensResult.Error(refusalMessage)
+        }
     }
 
     private fun buildLensTranslatePrompt(targetLang: String): String {

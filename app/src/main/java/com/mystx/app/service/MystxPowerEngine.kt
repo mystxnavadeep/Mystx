@@ -123,10 +123,47 @@ object MystxPowerEngine {
     fun tryEvaluateInlineMath(text: String): InlineReplaceResult? {
         val hasTrailingSpace = text.endsWith("= ")
         val endsEq = text.endsWith("=") || hasTrailingSpace
-        if (!endsEq || text.length < 4) return null
+        if (!endsEq || text.length < 3) return null
 
         val beforeEq = if (hasTrailingSpace) text.dropLast(2) else text.dropLast(1)
         val suffixSpace = if (hasTrailingSpace) " " else ""
+
+        // Pattern 0: 0ms Offline Currency & Unit Converter (e.g. 50usd=, 10km=, 5.8ft=, 70kg=, 100c=, 2gb=)
+        val unitRegex = Regex(
+            """(?<![.\d])(\d+(?:\.\d+)?)\s*(usd|eur|gbp|aed|cad|aud|jpy|inr|km|mi|cm|ft|in|kg|lb|lbs|oz|gb|mb|tb|c|f)\s*$""",
+            RegexOption.IGNORE_CASE
+        )
+        unitRegex.find(beforeEq)?.let { m ->
+            val v = m.groupValues[1].toDoubleOrNull() ?: return null
+            val u = m.groupValues[2].lowercase(Locale.ROOT)
+            val converted = when (u) {
+                "usd" -> "₹${formatNumber(v * 84.5)}"
+                "eur" -> "₹${formatNumber(v * 91.2)}"
+                "gbp" -> "₹${formatNumber(v * 107.0)}"
+                "aed" -> "₹${formatNumber(v * 23.0)}"
+                "cad" -> "₹${formatNumber(v * 60.5)}"
+                "aud" -> "₹${formatNumber(v * 55.0)}"
+                "jpy" -> "₹${formatNumber(v * 0.56)}"
+                "inr" -> "$${formatNumber(v / 84.5)}"
+                "km" -> "${formatNumber(v * 0.621371)} mi"
+                "mi" -> "${formatNumber(v * 1.60934)} km"
+                "ft" -> "${formatNumber(v * 30.48)} cm"
+                "cm" -> "${formatNumber(v / 30.48)} ft"
+                "in" -> "${formatNumber(v * 2.54)} cm"
+                "kg" -> "${formatNumber(v * 2.20462)} lb"
+                "lb", "lbs" -> "${formatNumber(v * 0.453592)} kg"
+                "oz" -> "${formatNumber(v * 28.3495)} g"
+                "c" -> "${formatNumber((v * 9.0 / 5.0) + 32.0)} °F"
+                "f" -> "${formatNumber((v - 32.0) * 5.0 / 9.0)} °C"
+                "gb" -> "${formatNumber(v * 1024.0)} MB"
+                "tb" -> "${formatNumber(v * 1024.0)} GB"
+                "mb" -> "${formatNumber(v * 1024.0)} KB"
+                else -> null
+            }
+            if (converted != null) {
+                return InlineReplaceResult(m.range.first, converted + suffixSpace)
+            }
+        }
 
         // Pattern A: "18% of 1499="
         val pctRegex = Regex("""(\d+(?:\.\d+)?)\s*%\s*of\s*(\d+(?:\.\d+)?)\s*$""", RegexOption.IGNORE_CASE)
@@ -505,6 +542,9 @@ object MystxPowerEngine {
             }
         }
     }
+
+    internal fun startActivitySafely(context: Context, intent: Intent): Boolean =
+        safeStartActivity(context, intent)
 
     private fun safeStartActivity(context: Context, intent: Intent): Boolean {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
