@@ -1581,31 +1581,72 @@ class AssistantService : AccessibilityService() {
             val cleanedText = text.removeRange(m.range).trimEnd()
             dismissVaultOverlay()
             launchPowerReplace(source, cleanedText)
-            val blocks = collectVisibleScreenTextBlocks(
+            val fallbackBlocks = collectVisibleScreenTextBlocks(
                 skipSource = if (cleanedText.isEmpty()) source else null
             )
-            screenTranslateOverlay?.show(blocks, langOverride) { selectedText, targetLang, onResult ->
-                serviceScope.launch {
-                    try {
-                        val prompt = buildLensTranslatePrompt(targetLang)
-                        val outcome = withTimeout(60_000) {
-                            runTextCommand(
-                                applicationContext,
-                                keyManager,
-                                client,
-                                openAIClient,
-                                prompt,
-                                selectedText
-                            )
+            serviceScope.launch {
+                val capturedBitmap = MystxLensOcrEngine.captureScreenBitmap(this@AssistantService)
+                val overlay = screenTranslateOverlay
+                if (overlay == null) {
+                    MystxLensOcrEngine.recycleBitmapSafely(capturedBitmap)
+                    return@launch
+                }
+                overlay.show(
+                    blocks = fallbackBlocks,
+                    initialLangOverride = langOverride,
+                    onDismiss = { MystxLensOcrEngine.recycleBitmapSafely(capturedBitmap) }
+                ) { cropRect, a11yFallback, targetLang, onResult ->
+                    serviceScope.launch {
+                        try {
+                            val ocrBlocks = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
+                                MystxLensOcrEngine.recognizeTextInCrop(capturedBitmap, cropRect)
+                                    .sortedWith(compareBy<ScreenTextBlock> { it.bounds.top / 24 }.thenBy { it.bounds.left })
+                                    .take(24)
+                            } else {
+                                emptyList()
+                            }
+                            val selectedBlocks = if (ocrBlocks.isNotEmpty()) ocrBlocks else a11yFallback
+                            if (selectedBlocks.isEmpty()) {
+                                onResult(emptyList())
+                                return@launch
+                            }
+                            val numberedPayload = selectedBlocks.mapIndexed { idx, b ->
+                                val cleanBlock = b.text
+                                    .replace("\r", " ")
+                                    .replace("\n", " ")
+                                    .replace("|||", "|")
+                                    .trim()
+                                "${idx + 1}|||$cleanBlock"
+                            }.joinToString("\n")
+                            val prompt = buildLensTranslatePrompt(targetLang)
+                            val outcome = withTimeout(60_000) {
+                                runTextCommand(
+                                    applicationContext,
+                                    keyManager,
+                                    client,
+                                    openAIClient,
+                                    prompt,
+                                    numberedPayload
+                                )
+                            }
+                            when (outcome) {
+                                is CommandOutcome.Success -> onResult(parseBatchTranslations(selectedBlocks, outcome.text))
+                                is CommandOutcome.Unavailable -> {
+                                    overlayToast.show(outcome.message)
+                                    onResult(emptyList())
+                                }
+                                is CommandOutcome.Failure -> {
+                                    overlayToast.show(outcome.message)
+                                    onResult(emptyList())
+                                }
+                                is CommandOutcome.Refusal -> {
+                                    overlayToast.show(getString(R.string.error_safety_blocked))
+                                    onResult(emptyList())
+                                }
+                            }
+                        } catch (_: Throwable) {
+                            onResult(emptyList())
                         }
-                        when (outcome) {
-                            is CommandOutcome.Success -> onResult(outcome.text)
-                            is CommandOutcome.Failure -> onResult("Error: ${outcome.message}")
-                            is CommandOutcome.Unavailable -> onResult(outcome.message)
-                            is CommandOutcome.Refusal -> onResult("Could not translate this text.")
-                        }
-                    } catch (e: Throwable) {
-                        onResult("Translation failed: ${e.message ?: "error"}")
                     }
                 }
             }
@@ -1808,11 +1849,37 @@ class AssistantService : AccessibilityService() {
         }
     }
 
-    private fun buildLensTranslatePrompt(targetLang: String): String = when (targetLang) {
-        "Tenglish" -> "Translate the following text into natural conversational Tenglish (Telugu written in English/Roman letters, everyday friendly tone). Return ONLY the translation."
-        "Hinglish" -> "Translate the following text into natural conversational Hinglish (Hindi written in English/Roman letters, everyday friendly tone). Return ONLY the translation."
-        "Tanglish" -> "Translate the following text into natural conversational Tanglish (Tamil written in English/Roman letters, everyday friendly tone). Return ONLY the translation."
-        else -> "Translate the following text accurately into natural $targetLang. Return ONLY the clean translation, no explanations."
+    private fun buildLensTranslatePrompt(targetLang: String): String {
+        val styleRule = when (targetLang) {
+            "Tenglish" -> "natural conversational Tenglish (Telugu written in English letters, friendly everyday tone)"
+            "Hinglish" -> "natural conversational Hinglish (Hindi written in English letters, friendly everyday tone)"
+            "Tanglish" -> "natural conversational Tanglish (Tamil written in English letters, friendly everyday tone)"
+            else -> "natural $targetLang"
+        }
+        return "Translate each numbered line below into $styleRule. Keep the EXACT same `N|||translation` format with one line per item, no extra commentary."
+    }
+
+    private fun parseBatchTranslations(
+        selectedBlocks: List<ScreenTextBlock>,
+        responseText: String
+    ): List<Pair<ScreenTextBlock, String>> {
+        val parsed = HashMap<Int, String>()
+        val nonEmptyLines = responseText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        nonEmptyLines.forEach { clean ->
+            val sep = clean.indexOf("|||")
+            if (sep > 0) {
+                val idx = clean.substring(0, sep).filter { it.isDigit() }.toIntOrNull()
+                val value = clean.substring(sep + 3).trim()
+                if (idx != null && value.isNotBlank()) parsed[idx] = value
+            }
+        }
+        return selectedBlocks.mapIndexed { idx, b ->
+            val fallbackLine = nonEmptyLines.getOrNull(idx)
+                ?.replace(Regex("""^\d+\s*(?:\|\|\||[.):-])\s*"""), "")
+                ?.trim()
+                .orEmpty()
+            b to (parsed[idx + 1] ?: fallbackLine.ifBlank { b.text })
+        }
     }
 
     private fun collectVisibleScreenTextBlocks(skipSource: AccessibilityNodeInfo? = null): List<ScreenTextBlock> {
@@ -1823,6 +1890,7 @@ class AssistantService : AccessibilityService() {
             if (root !== skipSource) root.safeRecycle()
             return out
         }
+        val dm = resources.displayMetrics
 
         fun walk(node: AccessibilityNodeInfo, depth: Int) {
             if (depth > 24 || out.size >= 160) return
@@ -1834,14 +1902,14 @@ class AssistantService : AccessibilityService() {
                 }
                 if (isSkipped) return
                 val isVisible = try { node.isVisibleToUser } catch (_: Throwable) { true }
-                if (isVisible && !node.isPassword) {
-                    val txt = node.text?.toString()?.trim().orEmpty()
-                    if (txt.isNotEmpty()) {
-                        val r = Rect()
-                        node.getBoundsInScreen(r)
-                        if (!r.isEmpty && r.width() > 10 && r.height() > 10) {
-                            out.add(ScreenTextBlock(txt, r))
-                        }
+                if (!isVisible) return
+                val txt = node.text?.toString()?.trim().orEmpty()
+                if (txt.isNotEmpty() && !node.isPassword && !node.isEditable && txt.length <= 500) {
+                    val r = Rect()
+                    node.getBoundsInScreen(r)
+                    val onScreen = r.right > 0 && r.bottom > 0 && r.left < dm.widthPixels && r.top < dm.heightPixels
+                    if (!r.isEmpty && onScreen && r.width() > 10 && r.height() > 10 && r.height() < (dm.heightPixels * 0.65f)) {
+                        out.add(ScreenTextBlock(txt, r))
                     }
                 }
                 val count = node.childCount
