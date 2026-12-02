@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -105,6 +106,10 @@ class AssistantService : AccessibilityService() {
     private var vaultPickerOverlay: VaultPickerOverlay? = null
     private var screenTranslateOverlay: ScreenTranslateOverlay? = null
     @Volatile
+    private var lensLaunchSeq = 0L
+    @Volatile
+    private var lensHidKeyboard = false
+    @Volatile
     private var pendingVaultNode: AccessibilityNodeInfo? = null
     @Volatile
     private var lastPowerGatePromptAt = 0L
@@ -157,10 +162,13 @@ class AssistantService : AccessibilityService() {
         const val MAX_SCREEN_TEXT_CHARS = 4000
         val SPINNER_FRAMES = arrayOf("◐", "◓", "◑", "◒")
 
-        val TILDE_TRANSLATE_REGEX = Regex(
-            """(?:^|\s)(~(?:tenglish|hinglish|tanglish|heng|teng|tang|te|en|hi|ta|kn|ml|mr|bn|gu|ur)?)\s*$""",
+        val DOUBLE_TILDE_REGEX = Regex(
+            """(?:^|\s)(~~(?:tenglish|hinglish|tanglish|heng|teng|tang|te|en|hi|ta|kn|ml|mr|bn|gu|ur)?)\s*$""",
             RegexOption.IGNORE_CASE
         )
+
+        val TILDE_PILLS = listOf("文A Lens Translate", "~teng", "~heng", "~te", "~en", "~hi")
+        val TILDE_SHORTCUT_TOKENS = listOf("~teng", "~heng", "~te", "~en", "~hi")
 
         val TILDE_LANG_OVERRIDES = mapOf(
             "~tenglish" to "Tenglish",
@@ -361,7 +369,7 @@ class AssistantService : AccessibilityService() {
         if (isSensitivePackage(eventPkg)) {
             dismissAutocompleteOverlay()
             dismissVaultOverlay()
-            screenTranslateOverlay?.dismiss()
+            cancelPendingLensAndRestoreKeyboard()
             return
         }
         if (!::keyManager.isInitialized) return
@@ -383,7 +391,7 @@ class AssistantService : AccessibilityService() {
             if (isSensitivePackage(source.packageName?.toString())) {
                 dismissAutocompleteOverlay()
                 dismissVaultOverlay()
-                screenTranslateOverlay?.dismiss()
+                cancelPendingLensAndRestoreKeyboard()
                 source.safeRecycle()
                 handedOff = true
                 return
@@ -391,7 +399,7 @@ class AssistantService : AccessibilityService() {
             if (source.isPassword) {
                 dismissAutocompleteOverlay()
                 dismissVaultOverlay()
-                screenTranslateOverlay?.dismiss()
+                cancelPendingLensAndRestoreKeyboard()
                 source.safeRecycle()
                 handedOff = true
                 return
@@ -1555,14 +1563,13 @@ class AssistantService : AccessibilityService() {
         val activeTokenCandidate = if (lastSpace >= 0) text.substring(lastSpace + 1) else text
         val hasPowerSyntax = activeTokenCandidate.startsWith("@") ||
             activeTokenCandidate.startsWith("!") ||
-            activeTokenCandidate.startsWith("~") ||
-            TILDE_TRANSLATE_REGEX.containsMatchIn(text) ||
+            DOUBLE_TILDE_REGEX.containsMatchIn(text) ||
             MystxPowerEngine.tryEvaluateInlineMath(text) != null ||
             (vaultStore != null && MystxPowerEngine.tryExpandInstantAtVariable(text, vaultStore!!) != null) ||
             Regex("""@phone\s+[^\n\r]{1,20}$""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
             (text.endsWith(" ") && Regex("""(?:^|\s)!\s*\S+.* $""").containsMatchIn(text))
 
-        // Enforce 6-Hour Ad Unlock / Pro Gate for ALL ~, @, !, and = triggers!
+        // Enforce 6-Hour Ad Unlock / Pro Gate for @, !, =, and ~~ triggers (single ~ is gated on pill tap so ~500 works freely).
         if (hasPowerSyntax && !AccessGateManager.hasAiAccess(applicationContext)) {
             dismissVaultOverlay()
             val now = System.currentTimeMillis()
@@ -1574,83 +1581,18 @@ class AssistantService : AccessibilityService() {
             return false
         }
 
-        // 0. Google Lens-style `~` On-Screen Region Translator (`~` or `~te` / `~hi` / `~en` / `~ta` etc.)
-        TILDE_TRANSLATE_REGEX.find(text)?.let { m ->
+        // 0. Double tilde `~~` opens Lens Translate directly (single `~` shows non-intrusive pill bar below)
+        DOUBLE_TILDE_REGEX.find(text)?.let { m ->
             val token = m.groupValues[1].lowercase(Locale.ROOT)
-            val langOverride = TILDE_LANG_OVERRIDES[token]
+            val singleForm = token.removePrefix("~")
+            val langOverride = if (singleForm.length > 1) TILDE_LANG_OVERRIDES[singleForm] else null
             val cleanedText = text.removeRange(m.range).trimEnd()
             dismissVaultOverlay()
-            launchPowerReplace(source, cleanedText)
-            val fallbackBlocks = collectVisibleScreenTextBlocks(
-                skipSource = if (cleanedText.isEmpty()) source else null
+            return triggerLensTranslate(
+                targetNode = source,
+                cleanedText = cleanedText,
+                langOverride = langOverride
             )
-            serviceScope.launch {
-                val capturedBitmap = MystxLensOcrEngine.captureScreenBitmap(this@AssistantService)
-                val overlay = screenTranslateOverlay
-                if (overlay == null) {
-                    MystxLensOcrEngine.recycleBitmapSafely(capturedBitmap)
-                    return@launch
-                }
-                overlay.show(
-                    blocks = fallbackBlocks,
-                    initialLangOverride = langOverride,
-                    onDismiss = { MystxLensOcrEngine.recycleBitmapSafely(capturedBitmap) }
-                ) { cropRect, a11yFallback, targetLang, onResult ->
-                    serviceScope.launch {
-                        try {
-                            val ocrBlocks = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
-                                MystxLensOcrEngine.recognizeTextInCrop(capturedBitmap, cropRect)
-                                    .sortedWith(compareBy<ScreenTextBlock> { it.bounds.top / 24 }.thenBy { it.bounds.left })
-                                    .take(24)
-                            } else {
-                                emptyList()
-                            }
-                            val selectedBlocks = if (ocrBlocks.isNotEmpty()) ocrBlocks else a11yFallback
-                            if (selectedBlocks.isEmpty()) {
-                                onResult(emptyList())
-                                return@launch
-                            }
-                            val numberedPayload = selectedBlocks.mapIndexed { idx, b ->
-                                val cleanBlock = b.text
-                                    .replace("\r", " ")
-                                    .replace("\n", " ")
-                                    .replace("|||", "|")
-                                    .trim()
-                                "${idx + 1}|||$cleanBlock"
-                            }.joinToString("\n")
-                            val prompt = buildLensTranslatePrompt(targetLang)
-                            val outcome = withTimeout(60_000) {
-                                runTextCommand(
-                                    applicationContext,
-                                    keyManager,
-                                    client,
-                                    openAIClient,
-                                    prompt,
-                                    numberedPayload
-                                )
-                            }
-                            when (outcome) {
-                                is CommandOutcome.Success -> onResult(parseBatchTranslations(selectedBlocks, outcome.text))
-                                is CommandOutcome.Unavailable -> {
-                                    overlayToast.show(outcome.message)
-                                    onResult(emptyList())
-                                }
-                                is CommandOutcome.Failure -> {
-                                    overlayToast.show(outcome.message)
-                                    onResult(emptyList())
-                                }
-                                is CommandOutcome.Refusal -> {
-                                    overlayToast.show(getString(R.string.error_safety_blocked))
-                                    onResult(emptyList())
-                                }
-                            }
-                        } catch (_: Throwable) {
-                            onResult(emptyList())
-                        }
-                    }
-                }
-            }
-            return true
         }
 
         // 1. 0ms Inline Math Calculator (= or = , supports * / × ÷ + - ^ and % of)
@@ -1680,11 +1622,37 @@ class AssistantService : AccessibilityService() {
             return true
         }
 
-        // Active token detection for Glassmorphism `@` and `!` Popups
+        // Active token detection for Glassmorphism `~`, `@`, and `!` Popups
         val lastSpaceIdx = text.indexOfLast { it.isWhitespace() }
         val activeToken = if (lastSpaceIdx >= 0) text.substring(lastSpaceIdx + 1) else text
         val tokenStart = if (lastSpaceIdx >= 0) lastSpaceIdx + 1 else 0
         val prefixBeforeToken = text.substring(0, tokenStart)
+
+        // 3b. Sleek non-intrusive `~` Lens pill bar (does NOT hijack `~500`; dismisses if user keeps typing normal text)
+        val lowerActiveTok = activeToken.lowercase(Locale.ROOT)
+        val isTildeSuggestion = lowerActiveTok == "~" ||
+            (lowerActiveTok.startsWith("~") && TILDE_SHORTCUT_TOKENS.any { it.startsWith(lowerActiveTok) })
+        if (isTildeSuggestion) {
+            val capturedNode = obtainPendingVaultNode(source) ?: return false
+            vaultPickerOverlay?.showAtTagBar(TILDE_PILLS) { chosenPill ->
+                val node = consumePendingVaultNode(capturedNode) ?: return@showAtTagBar
+                try {
+                    val langOverride = if (chosenPill == "文A Lens Translate") {
+                        null
+                    } else {
+                        TILDE_LANG_OVERRIDES[chosenPill.lowercase(Locale.ROOT)]
+                    }
+                    triggerLensTranslate(
+                        targetNode = node,
+                        cleanedText = prefixBeforeToken.trimEnd(),
+                        langOverride = langOverride
+                    )
+                } finally {
+                    recycleIfUnowned(node)
+                }
+            }
+            return true
+        }
 
         // 4. `@phone <search>` live contact search (e.g. "@phone nava")
         val phoneSearchRegex = Regex("""@phone\s+([^\n\r]{1,20})$""", RegexOption.IGNORE_CASE)
@@ -1849,6 +1817,141 @@ class AssistantService : AccessibilityService() {
         }
     }
 
+    private fun hideSoftKeyboardForLens() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                softKeyboardController.setShowMode(SHOW_MODE_HIDDEN)
+                lensHidKeyboard = true
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun restoreSoftKeyboard() {
+        if (!lensHidKeyboard) return
+        lensHidKeyboard = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                softKeyboardController.setShowMode(SHOW_MODE_AUTO)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun cancelPendingLensAndRestoreKeyboard() {
+        lensLaunchSeq++
+        screenTranslateOverlay?.dismiss()
+        restoreSoftKeyboard()
+    }
+
+    private fun triggerLensTranslate(
+        targetNode: AccessibilityNodeInfo?,
+        cleanedText: String,
+        langOverride: String?
+    ): Boolean {
+        if (!AccessGateManager.hasAiAccess(applicationContext)) {
+            val now = System.currentTimeMillis()
+            if (now - lastPowerGatePromptAt > 8_000L) {
+                lastPowerGatePromptAt = now
+                overlayToast.show("Watch 1 ad to unlock Mystx for 6 hours")
+                AccessGateManager.launchUnlockPrompt(applicationContext)
+            }
+            return false
+        }
+
+        val mySeq = ++lensLaunchSeq
+        launchPowerReplace(targetNode, cleanedText)
+        hideSoftKeyboardForLens()
+
+        serviceScope.launch {
+            var handedBitmapToOverlay = false
+            var capturedBitmap: Bitmap? = null
+            try {
+                // Wait for keyboard hide animation & text cleanup before taking screenshot.
+                delay(360L)
+                if (mySeq != lensLaunchSeq) return@launch
+
+                val fallbackBlocks = withContext(Dispatchers.Main) {
+                    if (mySeq != lensLaunchSeq) emptyList() else collectVisibleScreenTextBlocks()
+                }
+                if (mySeq != lensLaunchSeq) return@launch
+
+                capturedBitmap = MystxLensOcrEngine.captureScreenBitmap(this@AssistantService)
+                val overlay = screenTranslateOverlay
+                if (mySeq != lensLaunchSeq || overlay == null) return@launch
+
+                handedBitmapToOverlay = true
+                overlay.show(
+                    blocks = fallbackBlocks,
+                    initialLangOverride = langOverride,
+                    onDismissed = {
+                        MystxLensOcrEngine.recycleBitmapSafely(capturedBitmap)
+                        restoreSoftKeyboard()
+                    }
+                ) { cropRect, a11yFallback, targetLang, onResult ->
+                    serviceScope.launch {
+                        try {
+                            val ocrBlocks = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
+                                MystxLensOcrEngine.recognizeTextInCrop(capturedBitmap, cropRect)
+                                    .sortedWith(compareBy<ScreenTextBlock> { it.bounds.top / 24 }.thenBy { it.bounds.left })
+                                    .take(24)
+                            } else {
+                                emptyList()
+                            }
+                            val selectedBlocks = if (ocrBlocks.isNotEmpty()) ocrBlocks else a11yFallback
+                            if (selectedBlocks.isEmpty()) {
+                                onResult(emptyList())
+                                return@launch
+                            }
+                            val numberedPayload = selectedBlocks.mapIndexed { idx, b ->
+                                val cleanBlock = b.text
+                                    .replace("\r", " ")
+                                    .replace("\n", " ")
+                                    .replace("|||", "|")
+                                    .trim()
+                                "${idx + 1}|||$cleanBlock"
+                            }.joinToString("\n")
+                            val prompt = buildLensTranslatePrompt(targetLang)
+                            val outcome = withTimeout(60_000) {
+                                runTextCommand(
+                                    applicationContext,
+                                    keyManager,
+                                    client,
+                                    openAIClient,
+                                    prompt,
+                                    numberedPayload
+                                )
+                            }
+                            when (outcome) {
+                                is CommandOutcome.Success -> onResult(parseBatchTranslations(selectedBlocks, outcome.text))
+                                is CommandOutcome.Unavailable -> {
+                                    overlayToast.show(outcome.message)
+                                    onResult(emptyList())
+                                }
+                                is CommandOutcome.Failure -> {
+                                    overlayToast.show(outcome.message)
+                                    onResult(emptyList())
+                                }
+                                is CommandOutcome.Refusal -> {
+                                    overlayToast.show(getString(R.string.error_safety_blocked))
+                                    onResult(emptyList())
+                                }
+                            }
+                        } catch (_: Throwable) {
+                            onResult(emptyList())
+                        }
+                    }
+                }
+            } finally {
+                if (!handedBitmapToOverlay) {
+                    MystxLensOcrEngine.recycleBitmapSafely(capturedBitmap)
+                    restoreSoftKeyboard()
+                }
+            }
+        }
+        return true
+    }
+
     private fun buildLensTranslatePrompt(targetLang: String): String {
         val styleRule = when (targetLang) {
             "Tenglish" -> "natural conversational Tenglish (Telugu written in English letters, friendly everyday tone)"
@@ -1937,7 +2040,7 @@ class AssistantService : AccessibilityService() {
     override fun onDestroy() {
         upiSafeManager?.detachOverlay()
         vaultPickerOverlay?.dismissAll()
-        screenTranslateOverlay?.dismiss()
+        cancelPendingLensAndRestoreKeyboard()
         screenTranslateOverlay = null
         clearPendingVaultNode()
         vaultPickerOverlay = null

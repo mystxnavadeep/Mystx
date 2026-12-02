@@ -53,7 +53,7 @@ class ScreenTranslateOverlay(
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private var rootOverlay: View? = null
-    private var onDismissCallback: (() -> Unit)? = null
+    private var onDismissedCallback: (() -> Unit)? = null
 
     fun getSavedLanguage(): String =
         prefs.getString(KEY_TARGET_LANG, "Tenglish") ?: "Tenglish"
@@ -66,7 +66,7 @@ class ScreenTranslateOverlay(
     fun show(
         blocks: List<ScreenTextBlock>,
         initialLangOverride: String? = null,
-        onDismiss: () -> Unit = {},
+        onDismissed: (() -> Unit)? = null,
         onTranslateCropRequested: (
             cropRect: Rect,
             fallbackBlocks: List<ScreenTextBlock>,
@@ -77,14 +77,14 @@ class ScreenTranslateOverlay(
         mainHandler.post {
             dismiss()
             val manager = wm ?: run {
-                onDismiss()
+                onDismissed?.invoke()
                 return@post
             }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) {
-                onDismiss()
+                onDismissed?.invoke()
                 return@post
             }
-            onDismissCallback = onDismiss
+            onDismissedCallback = onDismissed
 
             var activeLang = initialLangOverride ?: getSavedLanguage()
             if (initialLangOverride != null) saveLanguage(initialLangOverride)
@@ -93,9 +93,9 @@ class ScreenTranslateOverlay(
             val dm = context.resources.displayMetrics
             val initialRect = RectF(
                 dm.widthPixels * 0.08f,
-                dm.heightPixels * 0.20f,
+                dm.heightPixels * 0.18f,
                 dm.widthPixels * 0.92f,
-                dm.heightPixels * 0.56f
+                dm.heightPixels * 0.72f
             )
 
             // Layer 1: Google Lens dimmed canvas + 4-corner crop handles
@@ -378,16 +378,16 @@ class ScreenTranslateOverlay(
                 rootOverlay = root
             } catch (_: Exception) {
                 rootOverlay = null
-                val cb = onDismissCallback
-                onDismissCallback = null
+                val cb = onDismissedCallback
+                onDismissedCallback = null
                 cb?.invoke()
             }
         }
     }
 
     fun dismiss() {
-        val cb = onDismissCallback
-        onDismissCallback = null
+        val cb = onDismissedCallback
+        onDismissedCallback = null
         val v = rootOverlay
         rootOverlay = null
         if (v != null) {
