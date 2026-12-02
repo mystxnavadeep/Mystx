@@ -1,0 +1,1 @@
+- feat(v3.7.1): add Google Lens-style ~ on-screen region translator for all languages
