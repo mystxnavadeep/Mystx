@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -102,6 +103,7 @@ class AssistantService : AccessibilityService() {
     private var upiSafeManager: UpiSafeShortcutManager? = null
     private var vaultStore: MystxVaultStore? = null
     private var vaultPickerOverlay: VaultPickerOverlay? = null
+    private var screenTranslateOverlay: ScreenTranslateOverlay? = null
     @Volatile
     private var pendingVaultNode: AccessibilityNodeInfo? = null
     @Volatile
@@ -154,6 +156,30 @@ class AssistantService : AccessibilityService() {
         const val NODE_BUDGET = 250
         const val MAX_SCREEN_TEXT_CHARS = 4000
         val SPINNER_FRAMES = arrayOf("◐", "◓", "◑", "◒")
+
+        val TILDE_TRANSLATE_REGEX = Regex(
+            """(?:^|\s)(~(?:tenglish|hinglish|tanglish|heng|teng|tang|te|en|hi|ta|kn|ml|mr|bn|gu|ur)?)\s*$""",
+            RegexOption.IGNORE_CASE
+        )
+
+        val TILDE_LANG_OVERRIDES = mapOf(
+            "~tenglish" to "Tenglish",
+            "~teng" to "Tenglish",
+            "~hinglish" to "Hinglish",
+            "~heng" to "Hinglish",
+            "~tanglish" to "Tanglish",
+            "~tang" to "Tanglish",
+            "~te" to "Telugu",
+            "~en" to "English",
+            "~hi" to "Hindi",
+            "~ta" to "Tamil",
+            "~kn" to "Kannada",
+            "~ml" to "Malayalam",
+            "~mr" to "Marathi",
+            "~bn" to "Bengali",
+            "~gu" to "Gujarati",
+            "~ur" to "Urdu"
+        )
 
         val SENSITIVE_PACKAGES = setOf(
             "com.android.systemui",
@@ -238,6 +264,7 @@ class AssistantService : AccessibilityService() {
             upiSafeManager = UpiSafeShortcutManager(this, handler).also { it.onServiceStarted() }
             vaultStore = MystxVaultStore(applicationContext).also { store ->
                 vaultPickerOverlay = VaultPickerOverlay(this, handler, store)
+                screenTranslateOverlay = ScreenTranslateOverlay(this, handler)
                 serviceScope.launch(Dispatchers.IO) { store.refreshInstalledAppsCache(force = true) }
             }
             serviceScope.launch {
@@ -334,6 +361,7 @@ class AssistantService : AccessibilityService() {
         if (isSensitivePackage(eventPkg)) {
             dismissAutocompleteOverlay()
             dismissVaultOverlay()
+            screenTranslateOverlay?.dismiss()
             return
         }
         if (!::keyManager.isInitialized) return
@@ -355,6 +383,7 @@ class AssistantService : AccessibilityService() {
             if (isSensitivePackage(source.packageName?.toString())) {
                 dismissAutocompleteOverlay()
                 dismissVaultOverlay()
+                screenTranslateOverlay?.dismiss()
                 source.safeRecycle()
                 handedOff = true
                 return
@@ -362,6 +391,7 @@ class AssistantService : AccessibilityService() {
             if (source.isPassword) {
                 dismissAutocompleteOverlay()
                 dismissVaultOverlay()
+                screenTranslateOverlay?.dismiss()
                 source.safeRecycle()
                 handedOff = true
                 return
@@ -1525,12 +1555,14 @@ class AssistantService : AccessibilityService() {
         val activeTokenCandidate = if (lastSpace >= 0) text.substring(lastSpace + 1) else text
         val hasPowerSyntax = activeTokenCandidate.startsWith("@") ||
             activeTokenCandidate.startsWith("!") ||
+            activeTokenCandidate.startsWith("~") ||
+            TILDE_TRANSLATE_REGEX.containsMatchIn(text) ||
             MystxPowerEngine.tryEvaluateInlineMath(text) != null ||
             (vaultStore != null && MystxPowerEngine.tryExpandInstantAtVariable(text, vaultStore!!) != null) ||
             Regex("""@phone\s+[^\n\r]{1,20}$""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
             (text.endsWith(" ") && Regex("""(?:^|\s)!\s*\S+.* $""").containsMatchIn(text))
 
-        // Enforce 6-Hour Ad Unlock / Pro Gate for ALL @, !, and = triggers!
+        // Enforce 6-Hour Ad Unlock / Pro Gate for ALL ~, @, !, and = triggers!
         if (hasPowerSyntax && !AccessGateManager.hasAiAccess(applicationContext)) {
             dismissVaultOverlay()
             val now = System.currentTimeMillis()
@@ -1540,6 +1572,44 @@ class AssistantService : AccessibilityService() {
                 AccessGateManager.launchUnlockPrompt(applicationContext)
             }
             return false
+        }
+
+        // 0. Google Lens-style `~` On-Screen Region Translator (`~` or `~te` / `~hi` / `~en` / `~ta` etc.)
+        TILDE_TRANSLATE_REGEX.find(text)?.let { m ->
+            val token = m.groupValues[1].lowercase(Locale.ROOT)
+            val langOverride = TILDE_LANG_OVERRIDES[token]
+            val cleanedText = text.removeRange(m.range).trimEnd()
+            dismissVaultOverlay()
+            launchPowerReplace(source, cleanedText)
+            val blocks = collectVisibleScreenTextBlocks(
+                skipSource = if (cleanedText.isEmpty()) source else null
+            )
+            screenTranslateOverlay?.show(blocks, langOverride) { selectedText, targetLang, onResult ->
+                serviceScope.launch {
+                    try {
+                        val prompt = buildLensTranslatePrompt(targetLang)
+                        val outcome = withTimeout(60_000) {
+                            runTextCommand(
+                                applicationContext,
+                                keyManager,
+                                client,
+                                openAIClient,
+                                prompt,
+                                selectedText
+                            )
+                        }
+                        when (outcome) {
+                            is CommandOutcome.Success -> onResult(outcome.text)
+                            is CommandOutcome.Failure -> onResult("Error: ${outcome.message}")
+                            is CommandOutcome.Unavailable -> onResult(outcome.message)
+                            is CommandOutcome.Refusal -> onResult("Could not translate this text.")
+                        }
+                    } catch (e: Throwable) {
+                        onResult("Translation failed: ${e.message ?: "error"}")
+                    }
+                }
+            }
+            return true
         }
 
         // 1. 0ms Inline Math Calculator (= or = , supports * / × ÷ + - ^ and % of)
@@ -1738,9 +1808,69 @@ class AssistantService : AccessibilityService() {
         }
     }
 
+    private fun buildLensTranslatePrompt(targetLang: String): String = when (targetLang) {
+        "Tenglish" -> "Translate the following text into natural conversational Tenglish (Telugu written in English/Roman letters, everyday friendly tone). Return ONLY the translation."
+        "Hinglish" -> "Translate the following text into natural conversational Hinglish (Hindi written in English/Roman letters, everyday friendly tone). Return ONLY the translation."
+        "Tanglish" -> "Translate the following text into natural conversational Tanglish (Tamil written in English/Roman letters, everyday friendly tone). Return ONLY the translation."
+        else -> "Translate the following text accurately into natural $targetLang. Return ONLY the clean translation, no explanations."
+    }
+
+    private fun collectVisibleScreenTextBlocks(skipSource: AccessibilityNodeInfo? = null): List<ScreenTextBlock> {
+        val out = ArrayList<ScreenTextBlock>()
+        val root = try { rootInActiveWindow } catch (_: Throwable) { null } ?: return out
+        val rootPkg = try { root.packageName?.toString() } catch (_: Throwable) { null }
+        if (isSensitivePackage(rootPkg)) {
+            if (root !== skipSource) root.safeRecycle()
+            return out
+        }
+
+        fun walk(node: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 24 || out.size >= 160) return
+            try {
+                val isSkipped = try {
+                    skipSource != null && (node === skipSource || node == skipSource)
+                } catch (_: Throwable) {
+                    false
+                }
+                if (isSkipped) return
+                val isVisible = try { node.isVisibleToUser } catch (_: Throwable) { true }
+                if (isVisible && !node.isPassword) {
+                    val txt = node.text?.toString()?.trim().orEmpty()
+                    if (txt.isNotEmpty()) {
+                        val r = Rect()
+                        node.getBoundsInScreen(r)
+                        if (!r.isEmpty && r.width() > 10 && r.height() > 10) {
+                            out.add(ScreenTextBlock(txt, r))
+                        }
+                    }
+                }
+                val count = node.childCount
+                for (i in 0 until count) {
+                    if (out.size >= 160) break
+                    val child = try { node.getChild(i) } catch (_: Throwable) { null } ?: continue
+                    try {
+                        walk(child, depth + 1)
+                    } finally {
+                        child.safeRecycle()
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        try {
+            walk(root, 0)
+        } finally {
+            if (root !== skipSource) root.safeRecycle()
+        }
+        return out
+    }
+
     override fun onDestroy() {
         upiSafeManager?.detachOverlay()
         vaultPickerOverlay?.dismissAll()
+        screenTranslateOverlay?.dismiss()
+        screenTranslateOverlay = null
         clearPendingVaultNode()
         vaultPickerOverlay = null
         vaultStore = null
