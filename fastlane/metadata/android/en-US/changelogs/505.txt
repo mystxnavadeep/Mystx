@@ -1,0 +1,1 @@
+- feat(v3.9.1): non-intrusive ~ Lens pill bar, ~~ double-tilde trigger & keyboard auto-hide
