@@ -10,6 +10,7 @@ import android.provider.ContactsContract
 import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.mystx.app.manager.AndroidKeystoreCipher
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -50,13 +51,30 @@ class MystxVaultStore(private val context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val vaultDir = File(context.filesDir, "vault_files").apply { mkdirs() }
+    private val cipher by lazy { AndroidKeystoreCipher() }
+    @Volatile private var cachedEmails: List<VaultItem>? = null
+    @Volatile private var cachedEmailsAtMs: Long = 0L
+    @Volatile private var cachedAllContacts: List<VaultItem>? = null
+    @Volatile private var cachedContactsAtMs: Long = 0L
 
     // =========================================================================
     // 1. Vault `@` Items (Manual + Auto-Detected Device Emails & Contacts)
     // =========================================================================
 
     fun getAllItems(): List<VaultItem> {
-        val raw = prefs.getString(KEY_ITEMS, null) ?: return emptyList()
+        val stored = prefs.getString(KEY_ITEMS, null) ?: return emptyList()
+        val raw = if (stored.trimStart().startsWith("[")) {
+            // One-time transparent migration from legacy plaintext JSON to AES-256-GCM
+            if (cipher.available) {
+                try {
+                    prefs.edit().putString(KEY_ITEMS, cipher.encrypt(stored)).apply()
+                } catch (_: Exception) {
+                }
+            }
+            stored
+        } else {
+            cipher.decrypt(stored) ?: return emptyList()
+        }
         return try {
             val arr = JSONArray(raw)
             val list = ArrayList<VaultItem>(arr.length())
@@ -115,6 +133,8 @@ class MystxVaultStore(private val context: Context) {
     }
 
     fun getDeviceEmails(): List<VaultItem> {
+        val now = System.currentTimeMillis()
+        cachedEmails?.let { if (now - cachedEmailsAtMs < 60_000L) return it }
         val found = LinkedHashSet<String>()
         // 1. AccountManager (Google / device accounts when permitted)
         try {
@@ -151,7 +171,7 @@ class MystxVaultStore(private val context: Context) {
             } catch (_: Exception) {
             }
         }
-        return found.mapIndexed { idx, email ->
+        val result = found.mapIndexed { idx, email ->
             VaultItem(
                 id = "auto_mail_$idx",
                 tag = "@mail",
@@ -161,6 +181,9 @@ class MystxVaultStore(private val context: Context) {
                 isAutoDetected = true
             )
         }
+        cachedEmails = result
+        cachedEmailsAtMs = System.currentTimeMillis()
+        return result
     }
 
     fun hasContactsPermission(): Boolean =
@@ -168,9 +191,18 @@ class MystxVaultStore(private val context: Context) {
 
     fun getDeviceContacts(query: String = ""): List<VaultItem> {
         if (!hasContactsPermission()) return emptyList()
+        val q = query.trim().lowercase(Locale.ROOT)
+        val now = System.currentTimeMillis()
+        cachedAllContacts?.let { cached ->
+            if (now - cachedContactsAtMs < 60_000L) {
+                return if (q.isBlank()) cached
+                else cached.filter {
+                    it.label.lowercase(Locale.ROOT).contains(q) || it.value.contains(q)
+                }
+            }
+        }
         val results = ArrayList<VaultItem>()
         val seenNumbers = HashSet<String>()
-        val q = query.trim().lowercase(Locale.ROOT)
         try {
             val selection = if (q.isNotBlank()) {
                 "LOWER(${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME}) LIKE ? OR ${ContactsContract.CommonDataKinds.Phone.NUMBER} LIKE ?"
@@ -206,6 +238,10 @@ class MystxVaultStore(private val context: Context) {
                 }
             }
         } catch (_: Exception) {
+        }
+        if (q.isBlank()) {
+            cachedAllContacts = results
+            cachedContactsAtMs = System.currentTimeMillis()
         }
         return results
     }
@@ -396,7 +432,13 @@ class MystxVaultStore(private val context: Context) {
                 }
             )
         }
-        prefs.edit().putString(KEY_ITEMS, arr.toString()).apply()
+        val json = arr.toString()
+        val payload = if (cipher.available) {
+            try { cipher.encrypt(json) } catch (_: Exception) { json }
+        } else {
+            json
+        }
+        prefs.edit().putString(KEY_ITEMS, payload).apply()
     }
 
     companion object {

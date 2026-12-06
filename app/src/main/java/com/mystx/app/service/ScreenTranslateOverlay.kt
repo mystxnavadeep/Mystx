@@ -498,6 +498,16 @@ class ScreenTranslateOverlay(
                                 lastCopyText = result.items.firstOrNull()?.rawValue.orEmpty()
                                 renderCompactSheet("Scanned QR / Links (${result.items.size})") { col ->
                                     result.items.forEach { qr ->
+                                        val parsedUri = runCatching { Uri.parse(qr.rawValue) }.getOrNull()
+                                        val isCleartextHttp = qr.rawValue.startsWith("http://", ignoreCase = true)
+                                        val isUpi = qr.rawValue.startsWith("upi://", ignoreCase = true)
+                                        val detailHint = when {
+                                            isUpi -> parsedUri?.getQueryParameter("pa")?.let { "Payee: $it" } ?: "UPI Payment Intent"
+                                            isCleartextHttp -> "Unencrypted http:// link (copy recommended)"
+                                            qr.isUrl -> parsedUri?.host?.let { "Host: $it" } ?: qr.displayLabel
+                                            else -> qr.displayLabel
+                                        }
+
                                         val row = LinearLayout(context).apply {
                                             orientation = LinearLayout.VERTICAL
                                             background = pillBg("#1C2538", 12, "#4034D399")
@@ -506,29 +516,11 @@ class ScreenTranslateOverlay(
                                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                                 ViewGroup.LayoutParams.WRAP_CONTENT
                                             ).apply { bottomMargin = dp(8) }
-                                            setOnClickListener {
-                                                if (qr.isUrl) {
-                                                    try {
-                                                        val i = Intent(Intent.ACTION_VIEW, Uri.parse(qr.rawValue)).apply {
-                                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                        }
-                                                        if (i.resolveActivity(context.packageManager) != null &&
-                                                            MystxPowerEngine.startActivitySafely(context, i)
-                                                        ) {
-                                                            dismiss()
-                                                            return@setOnClickListener
-                                                        }
-                                                    } catch (_: Exception) {}
-                                                }
-                                                copyToClipboard(qr.rawValue)
-                                                Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
-                                                dismiss()
-                                            }
                                         }
                                         row.addView(
                                             TextView(context).apply {
-                                                text = if (qr.isUrl) "${qr.displayLabel} · Tap to Open" else "${qr.displayLabel} · Tap to Copy"
-                                                setTextColor(Color.parseColor("#34D399"))
+                                                text = "${qr.displayLabel} · $detailHint"
+                                                setTextColor(if (isCleartextHttp) Color.parseColor("#FBBF24") else Color.parseColor("#34D399"))
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                                                 typeface = Typeface.DEFAULT_BOLD
                                             }
@@ -540,6 +532,58 @@ class ScreenTranslateOverlay(
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                                             }
                                         )
+                                        val actions = LinearLayout(context).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            setPadding(0, dp(8), 0, 0)
+                                        }
+                                        actions.addView(
+                                            TextView(context).apply {
+                                                text = "Copy"
+                                                setTextColor(Color.WHITE)
+                                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                                                typeface = Typeface.DEFAULT_BOLD
+                                                background = pillBg("#2B364E", 10, "#40FFFFFF")
+                                                setPadding(dp(12), dp(6), dp(12), dp(6))
+                                                setOnClickListener {
+                                                    copyToClipboard(qr.rawValue)
+                                                    Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
+                                                    dismiss()
+                                                }
+                                            }
+                                        )
+                                        if (qr.isUrl && !isCleartextHttp) {
+                                            actions.addView(
+                                                TextView(context).apply {
+                                                    text = if (isUpi) "Open UPI App" else "Open Link"
+                                                    setTextColor(Color.parseColor("#06130E"))
+                                                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                                                    typeface = Typeface.DEFAULT_BOLD
+                                                    background = pillBg("#34D399", 10, "#80FFFFFF")
+                                                    setPadding(dp(12), dp(6), dp(12), dp(6))
+                                                    layoutParams = LinearLayout.LayoutParams(
+                                                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                                                        ViewGroup.LayoutParams.WRAP_CONTENT
+                                                    ).apply { marginStart = dp(8) }
+                                                    setOnClickListener {
+                                                        try {
+                                                            val i = Intent(Intent.ACTION_VIEW, Uri.parse(qr.rawValue)).apply {
+                                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                            }
+                                                            if (i.resolveActivity(context.packageManager) != null &&
+                                                                MystxPowerEngine.startActivitySafely(context, i)
+                                                            ) {
+                                                                dismiss()
+                                                                return@setOnClickListener
+                                                            }
+                                                            Toast.makeText(context, "No app available to open link", Toast.LENGTH_SHORT).show()
+                                                        } catch (_: Exception) {
+                                                            Toast.makeText(context, "No app available to open link", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        row.addView(actions)
                                         col.addView(row)
                                     }
                                 }

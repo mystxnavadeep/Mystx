@@ -47,7 +47,7 @@ object GeminiModels {
      * users off retired ids (e.g. gemini-2.5-flash-lite, which is no longer
      * available to new users) to [DEFAULT].
      */
-    fun sanitize(value: String?): String = if (value in ALL) value!! else DEFAULT
+    fun sanitize(value: String?): String = value?.takeIf { it in ALL } ?: DEFAULT
 
     /**
      * Thinking level to request for [model] via generationConfig.thinkingConfig,

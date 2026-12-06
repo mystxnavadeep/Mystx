@@ -21,6 +21,7 @@ class OpenAICompatibleClient {
 
     companion object {
         private val HTTP_PREFIX_REGEX = Regex("^HTTP_\\d+:\\s*")
+        private val SAFE_MODEL_REGEX = Regex("[^a-zA-Z0-9._\\-/: ]")
         private val CLOUD_KEY_PREFIXES = listOf("sk-", "gsk_", "AIza", "xai-", "sk-ant-")
         private const val MAX_STREAM_BYTES = 512 * 1024
     }
@@ -321,7 +322,7 @@ class OpenAICompatibleClient {
             val systemContent = ApiClientUtils.buildSystemPromptPrefix(boundaryTag) + prompt
 
             val jsonBody = JSONObject().apply {
-                val safeModel = model.replace(Regex("[^a-zA-Z0-9._\\-/: ]"), "")
+                val safeModel = model.replace(SAFE_MODEL_REGEX, "")
                 put("model", safeModel)
                 put("messages", JSONArray().apply {
                     put(JSONObject().apply {
@@ -582,7 +583,7 @@ class OpenAICompatibleClient {
             }
 
             val jsonBody = JSONObject().apply {
-                val safeModel = model.replace(Regex("[^a-zA-Z0-9._\\-/: ]"), "")
+                val safeModel = model.replace(SAFE_MODEL_REGEX, "")
                 put("model", safeModel)
                 put("messages", JSONArray().apply {
                     put(JSONObject().apply {

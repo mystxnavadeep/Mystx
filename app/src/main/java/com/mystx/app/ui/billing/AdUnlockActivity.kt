@@ -107,6 +107,7 @@ class AdUnlockActivity : ComponentActivity() {
                     object : IUnityAdsLoadListener {
                         override fun onUnityAdsAdLoaded(id: String?) {
                             runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
                                 showUnityRewarded(placementId, onStateUpdate)
                             }
                         }
@@ -117,6 +118,7 @@ class AdUnlockActivity : ComponentActivity() {
                             message: String?
                         ) {
                             runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
                                 onStateUpdate(
                                     false,
                                     "Could not load video ad right now (${message ?: error?.name ?: "unavailable"}). Try again or Go Pro.",
@@ -143,7 +145,10 @@ class AdUnlockActivity : ComponentActivity() {
                     BuildConfig.UNITY_TEST_MODE,
                     object : IUnityAdsInitializationListener {
                         override fun onInitializationComplete() {
-                            runOnUiThread { loadAndShow() }
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                loadAndShow()
+                            }
                         }
 
                         override fun onInitializationFailed(
@@ -151,6 +156,7 @@ class AdUnlockActivity : ComponentActivity() {
                             message: String?
                         ) {
                             runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
                                 onStateUpdate(
                                     false,
                                     "Ad network init failed (${message ?: error?.name ?: "error"}). Check internet or Go Pro.",
@@ -170,6 +176,7 @@ class AdUnlockActivity : ComponentActivity() {
         placementId: String,
         onStateUpdate: (loading: Boolean, message: String?, isError: Boolean) -> Unit
     ) {
+        if (isFinishing || isDestroyed) return
         onStateUpdate(false, null, false)
         try {
             UnityAds.show(
@@ -201,7 +208,7 @@ class AdUnlockActivity : ComponentActivity() {
                         runOnUiThread {
                             if (state == UnityAds.UnityAdsShowCompletionState.COMPLETED) {
                                 AccessGateManager.grantAdPass(applicationContext)
-                                finish()
+                                if (!isFinishing && !isDestroyed) finish()
                             } else {
                                 onStateUpdate(
                                     false,

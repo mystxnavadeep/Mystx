@@ -67,7 +67,7 @@ object GroqModels {
     fun label(model: String): String = SPECS.firstOrNull { it.id == model }?.label ?: model
 
     /** Coerce a stored/selected model to a currently-supported one. */
-    fun sanitize(value: String?): String = if (value in ALL) value!! else DEFAULT
+    fun sanitize(value: String?): String = value?.takeIf { it in ALL } ?: DEFAULT
 
     /**
      * Reasoning parameters to merge into a Groq chat-completions request body for

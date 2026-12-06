@@ -116,6 +116,8 @@ class AssistantService : AccessibilityService() {
     @Volatile
     private var pendingVaultNode: AccessibilityNodeInfo? = null
     @Volatile
+    private var vaultLookupJob: Job? = null
+    @Volatile
     private var lastPowerGatePromptAt = 0L
     @Volatile
     private var lastBgUpdateCheckElapsed = 0L
@@ -172,6 +174,7 @@ class AssistantService : AccessibilityService() {
         }
 
         private const val TAG = "MystxService"
+        private val PHONE_SEARCH_REGEX = Regex("""@phone\s+([^\n\r]{1,20})$""", RegexOption.IGNORE_CASE)
         const val TRIGGER_REFRESH_INTERVAL_MS = 5_000L
         const val PROCESSING_WATCHDOG_MS = 120_000L
         const val WATCHDOG_FORCE_RESET_DELAY_MS = 1_500L
@@ -1529,6 +1532,8 @@ class AssistantService : AccessibilityService() {
     }
 
     private fun clearPendingVaultNode() {
+        vaultLookupJob?.cancel()
+        vaultLookupJob = null
         val old = pendingVaultNode
         pendingVaultNode = null
         old?.let { recycleIfUnowned(it) }
@@ -1592,7 +1597,7 @@ class AssistantService : AccessibilityService() {
             DOUBLE_TILDE_REGEX.containsMatchIn(text) ||
             MystxPowerEngine.tryEvaluateInlineMath(text) != null ||
             (vaultStore != null && MystxPowerEngine.tryExpandInstantAtVariable(text, vaultStore!!) != null) ||
-            Regex("""@phone\s+[^\n\r]{1,20}$""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
+            PHONE_SEARCH_REGEX.containsMatchIn(text) ||
             (text.endsWith(" ") && Regex("""(?:^|\s)!\s*\S+.* $""").containsMatchIn(text))
 
         // Enforce 6-Hour Ad Unlock / Pro Gate for @, !, =, and ~~ triggers (single ~ is gated on pill tap so ~500 works freely).
@@ -1688,54 +1693,104 @@ class AssistantService : AccessibilityService() {
             return true
         }
 
-        // 4. `@phone <search>` live contact search (e.g. "@phone nava")
-        val phoneSearchRegex = Regex("""@phone\s+([^\n\r]{1,20})$""", RegexOption.IGNORE_CASE)
-        phoneSearchRegex.find(text)?.let { m ->
+        // 4. `@phone <search>` live contact search (async on Dispatchers.IO — zero main-thread IPC!)
+        PHONE_SEARCH_REGEX.find(text)?.let { m ->
             val query = m.groupValues[1].trim()
-            val contacts = store.getItemsForTag("@phone", query)
-            if (contacts.isNotEmpty()) {
-                val beforePhone = text.substring(0, m.range.first)
-                val capturedNode = obtainPendingVaultNode(source) ?: return false
-                vaultPickerOverlay?.showVaultPicker(
-                    tag = "@phone · $query",
-                    items = contacts,
-                    targetPackage = eventPkg,
-                    onSelectText = { selected ->
-                        consumePendingVaultNode(capturedNode)?.let { node ->
-                            launchPowerReplace(node, beforePhone + selected.value)
-                            recycleIfUnowned(node)
-                        }
-                    },
-                    onShareFile = {
-                        consumePendingVaultNode(capturedNode)?.let { recycleIfUnowned(it) }
+            val beforePhone = text.substring(0, m.range.first)
+            val capturedNode = obtainPendingVaultNode(source) ?: return false
+            vaultLookupJob = serviceScope.launch(Dispatchers.IO) {
+                val contacts = store.getItemsForTag("@phone", query)
+                if (!isActive) return@launch
+                handler.post {
+                    if (pendingVaultNode !== capturedNode) return@post
+                    if (contacts.isNotEmpty()) {
+                        vaultPickerOverlay?.showVaultPicker(
+                            tag = "@phone · $query",
+                            items = contacts,
+                            targetPackage = eventPkg,
+                            onSelectText = { selected ->
+                                consumePendingVaultNode(capturedNode)?.let { node ->
+                                    launchPowerReplace(node, beforePhone + selected.value)
+                                    recycleIfUnowned(node)
+                                }
+                            },
+                            onShareFile = {
+                                consumePendingVaultNode(capturedNode)?.let { recycleIfUnowned(it) }
+                            }
+                        )
+                    } else {
+                        dismissVaultOverlay()
                     }
-                )
-                return true
+                }
             }
+            return true
         }
 
         // 5. `@` Frosted Glass Popup (typing `@` shows all categories; exact `@mail`/`@phone`/`@resume`/`@upiqr` opens item list!)
         if (activeToken.startsWith("@")) {
-            val exactItems = if (activeToken.length >= 2) store.getItemsForTag(activeToken) else emptyList()
-            if (exactItems.isNotEmpty()) {
+            val isExactKnownTag = activeToken.length >= 2 && (
+                activeToken.equals("@phone", ignoreCase = true) ||
+                activeToken.equals("@mail", ignoreCase = true) ||
+                store.getAvailableAtTags().any { it.equals(activeToken, ignoreCase = true) }
+            )
+            if (isExactKnownTag) {
                 val capturedNode = obtainPendingVaultNode(source) ?: return false
-                vaultPickerOverlay?.showVaultPicker(
-                    tag = activeToken.lowercase(Locale.ROOT),
-                    items = exactItems,
-                    targetPackage = eventPkg,
-                    onSelectText = { selected ->
-                        consumePendingVaultNode(capturedNode)?.let { node ->
-                            launchPowerReplace(node, prefixBeforeToken + selected.value)
-                            recycleIfUnowned(node)
-                        }
-                    },
-                    onShareFile = {
-                        consumePendingVaultNode(capturedNode)?.let { node ->
-                            launchPowerReplace(node, prefixBeforeToken.trimEnd())
-                            recycleIfUnowned(node)
+                val tokLower = activeToken.lowercase(Locale.ROOT)
+                vaultLookupJob = serviceScope.launch(Dispatchers.IO) {
+                    val exactItems = store.getItemsForTag(activeToken)
+                    if (!isActive) return@launch
+                    handler.post {
+                        if (pendingVaultNode !== capturedNode) return@post
+                        if (exactItems.isNotEmpty()) {
+                            vaultPickerOverlay?.showVaultPicker(
+                                tag = tokLower,
+                                items = exactItems,
+                                targetPackage = eventPkg,
+                                onSelectText = { selected ->
+                                    consumePendingVaultNode(capturedNode)?.let { node ->
+                                        launchPowerReplace(node, prefixBeforeToken + selected.value)
+                                        recycleIfUnowned(node)
+                                    }
+                                },
+                                onShareFile = {
+                                    consumePendingVaultNode(capturedNode)?.let { node ->
+                                        launchPowerReplace(node, prefixBeforeToken.trimEnd())
+                                        recycleIfUnowned(node)
+                                    }
+                                }
+                            )
+                        } else {
+                            val matchingTags = store.getAvailableAtTags().filter {
+                                it.startsWith(activeToken, ignoreCase = true)
+                            }
+                            if (matchingTags.isNotEmpty()) {
+                                vaultPickerOverlay?.showAtTagBar(matchingTags) { chosenTag ->
+                                    if (pendingVaultNode !== capturedNode) return@showAtTagBar
+                                    val instant = MystxPowerEngine.tryExpandInstantAtVariable("$chosenTag ", store)
+                                    if (instant != null) {
+                                        consumePendingVaultNode(capturedNode)?.let { node ->
+                                            launchPowerReplace(node, prefixBeforeToken + instant.replacement)
+                                            recycleIfUnowned(node)
+                                        }
+                                        return@showAtTagBar
+                                    }
+                                    consumePendingVaultNode(capturedNode)?.let { node ->
+                                        launchPowerReplace(node, "$prefixBeforeToken$chosenTag ")
+                                        recycleIfUnowned(node)
+                                    }
+                                    val tip = if (chosenTag == "@split") {
+                                        "Type @split 2400/4 then Space"
+                                    } else {
+                                        "Add items under $chosenTag in Mystx Vault"
+                                    }
+                                    overlayToast.show(tip)
+                                }
+                            } else {
+                                dismissVaultOverlay()
+                            }
                         }
                     }
-                )
+                }
                 return true
             }
 
@@ -1756,37 +1811,44 @@ class AssistantService : AccessibilityService() {
                         }
                         return@showAtTagBar
                     }
-                    // Otherwise immediately drill into that tag's glass item list!
-                    val tagItems = store.getItemsForTag(chosenTag)
-                    if (tagItems.isNotEmpty()) {
-                        vaultPickerOverlay?.showVaultPicker(
-                            tag = chosenTag,
-                            items = tagItems,
-                            targetPackage = eventPkg,
-                            onSelectText = { selected ->
-                                consumePendingVaultNode(capturedNode)?.let { liveNode ->
-                                    launchPowerReplace(liveNode, prefixBeforeToken + selected.value)
-                                    recycleIfUnowned(liveNode)
+                    // Load tag items off the main thread before showing glass item list
+                    vaultLookupJob?.cancel()
+                    vaultLookupJob = serviceScope.launch(Dispatchers.IO) {
+                        val tagItems = store.getItemsForTag(chosenTag)
+                        if (!isActive) return@launch
+                        handler.post {
+                            if (pendingVaultNode !== capturedNode) return@post
+                            if (tagItems.isNotEmpty()) {
+                                vaultPickerOverlay?.showVaultPicker(
+                                    tag = chosenTag,
+                                    items = tagItems,
+                                    targetPackage = eventPkg,
+                                    onSelectText = { selected ->
+                                        consumePendingVaultNode(capturedNode)?.let { liveNode ->
+                                            launchPowerReplace(liveNode, prefixBeforeToken + selected.value)
+                                            recycleIfUnowned(liveNode)
+                                        }
+                                    },
+                                    onShareFile = {
+                                        consumePendingVaultNode(capturedNode)?.let { liveNode ->
+                                            launchPowerReplace(liveNode, prefixBeforeToken.trimEnd())
+                                            recycleIfUnowned(liveNode)
+                                        }
+                                    }
+                                )
+                            } else {
+                                consumePendingVaultNode(capturedNode)?.let { node ->
+                                    launchPowerReplace(node, "$prefixBeforeToken$chosenTag ")
+                                    recycleIfUnowned(node)
                                 }
-                            },
-                            onShareFile = {
-                                consumePendingVaultNode(capturedNode)?.let { liveNode ->
-                                    launchPowerReplace(liveNode, prefixBeforeToken.trimEnd())
-                                    recycleIfUnowned(liveNode)
+                                val tip = if (chosenTag == "@split") {
+                                    "Type @split 2400/4 then Space"
+                                } else {
+                                    "Add items under $chosenTag in Mystx Vault"
                                 }
+                                overlayToast.show(tip)
                             }
-                        )
-                    } else {
-                        consumePendingVaultNode(capturedNode)?.let { node ->
-                            launchPowerReplace(node, "$prefixBeforeToken$chosenTag ")
-                            recycleIfUnowned(node)
                         }
-                        val tip = if (chosenTag == "@split") {
-                            "Type @split 2400/4 then Space"
-                        } else {
-                            "Add items under $chosenTag in Mystx Vault"
-                        }
-                        overlayToast.show(tip)
                     }
                 }
                 return true

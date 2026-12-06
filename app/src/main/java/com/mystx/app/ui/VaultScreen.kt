@@ -469,7 +469,7 @@ fun VaultScreen(onBack: () -> Unit) {
                             Triple("Direct WhatsApp / Timer / Torch", "!wa 9876543210   ·   !timer 10m   ·   !flash ", "Works from any chat followed by Space."),
                             Triple("Live Date, Time & Split Bill", "@date   ·   @time   ·   @split 2400/4 ", "Auto-expands live date/time or bill split with your saved @upi ID.")
                         )
-                        items(cards) { (title, syntax, desc) ->
+                        items(cards, key = { it.first }) { (title, syntax, desc) ->
                             MystCard {
                                 Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                                 Spacer(modifier = Modifier.height(4.dp))

@@ -159,7 +159,7 @@ class KeyManager internal constructor(
         if (isLegacyPlaintext(stored)) {
             return try {
                 val encrypted = cipher.encrypt(stored)
-                prefs.edit().putString(PREF_KEY_ARRAY, encrypted).commit()
+                prefs.edit().putString(PREF_KEY_ARRAY, encrypted).apply()
                 val list = JSONArray(stored).toStringList()
                 cacheKeys(list, encrypted)
                 list

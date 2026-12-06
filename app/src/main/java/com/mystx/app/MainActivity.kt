@@ -79,7 +79,10 @@ class MainActivity : ComponentActivity() {
     private var pendingOpenPro by mutableStateOf(false)
 
     private fun extractPdfUri(intent: Intent?): Uri? =
-        if (intent?.action == Intent.ACTION_VIEW && intent.type == "application/pdf") {
+        if (intent?.action == Intent.ACTION_VIEW &&
+            intent.type == "application/pdf" &&
+            intent.data?.scheme == android.content.ContentResolver.SCHEME_CONTENT
+        ) {
             intent.data
         } else {
             null

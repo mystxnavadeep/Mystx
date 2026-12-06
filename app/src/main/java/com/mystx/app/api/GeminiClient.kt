@@ -23,6 +23,7 @@ class GeminiClient {
 
     companion object {
         private val HTTP_PREFIX_REGEX = Regex("^HTTP_\\d+:\\s*")
+        private val SAFE_MODEL_REGEX = Regex("[^a-zA-Z0-9._-]")
         private const val MAX_STREAM_BYTES = 512 * 1024
         private val SAFETY_CATEGORIES = arrayOf(
             "HARM_CATEGORY_HARASSMENT",
@@ -118,7 +119,7 @@ class GeminiClient {
         maxOutputTokens: Int = 2048,
         onChunk: (String) -> Unit
     ): Result<ApiResult> = withContext(Dispatchers.IO) {
-        val safeModel = model.replace(Regex("[^a-zA-Z0-9._-]"), "")
+        val safeModel = model.replace(SAFE_MODEL_REGEX, "")
         if (safeModel.isBlank() || safeModel.contains("..")) {
             return@withContext Result.failure(ApiException(ApiError.Other("Invalid model name"), "Invalid model name"))
         }
@@ -260,7 +261,7 @@ class GeminiClient {
         temperature: Float = 0.5f,
         maxOutputTokens: Int = 2048
     ): Result<ApiResult> = withContext(Dispatchers.IO) {
-        val safeModel = model.replace(Regex("[^a-zA-Z0-9._-]"), "")
+        val safeModel = model.replace(SAFE_MODEL_REGEX, "")
         if (safeModel.isBlank() || safeModel.contains("..")) {
             return@withContext Result.failure(ApiException(ApiError.Other("Invalid model name"), "Invalid model name"))
         }
@@ -472,7 +473,7 @@ class GeminiClient {
         withStructured: Boolean,
         thinkingLevel: String? = null
     ): Result<GenerateResult> {
-        val safeModel = model.replace(Regex("[^a-zA-Z0-9._-]"), "")
+        val safeModel = model.replace(SAFE_MODEL_REGEX, "")
         if (safeModel.isBlank() || safeModel.contains("..")) {
             return Result.failure(ApiException(ApiError.Other("Invalid model name"), "Invalid model name"))
         }

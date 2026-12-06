@@ -742,7 +742,6 @@ private fun createWebViewClient(context: Context, viewModel: PdfViewModel): WebV
             val url = request.url
             if (url.scheme != "https" || url.host != "localhost") return null
             val path = url.path ?: return null
-            Log.d(TAG, "path $path")
 
             if (path == "/placeholder.pdf") {
                 synchronized(viewModel.streamLock) {
@@ -1484,7 +1483,7 @@ private fun PasswordPromptDialog(
                             } else {
                                 Icons.Filled.Visibility
                             },
-                            contentDescription = null
+                            contentDescription = if (passwordVisible) "Hide password" else "Show password"
                         )
                     }
                 },

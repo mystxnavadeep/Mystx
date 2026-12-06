@@ -17,6 +17,7 @@ import com.mystx.app.BuildConfig
 import com.mystx.app.MainActivity
 import com.mystx.app.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -147,6 +148,21 @@ object ForceUpdateManager {
         return fetchUpdatePolicy(context, notifyIfBackground = true)
     }
 
+    fun isTrustedApkUrl(apkUrl: String): Boolean {
+        val trimmed = apkUrl.trim()
+        if (!trimmed.startsWith("https://", ignoreCase = true)) return false
+        return try {
+            val uri = java.net.URI(trimmed)
+            val host = uri.host?.lowercase().orEmpty()
+            val path = uri.path.orEmpty()
+            (host == "github.com" && path.startsWith("/mystxnavadeep/", ignoreCase = true)) ||
+                host == "objects.githubusercontent.com" ||
+                host == "release-assets.githubusercontent.com"
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun fetchUpdatePolicy(
         context: Context,
         notifyIfBackground: Boolean = false
@@ -265,6 +281,9 @@ object ForceUpdateManager {
         apkUrl: String,
         onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
+        if (!isTrustedApkUrl(apkUrl)) {
+            return@withContext Result.failure(SecurityException("Untrusted update URL blocked"))
+        }
         var conn: HttpURLConnection? = null
         try {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -282,28 +301,45 @@ object ForceUpdateManager {
 
             val totalBytes = conn.contentLengthLong
             var downloaded = 0L
-            var lastPct = -1
+            var lastReportedPct = -1
+            var lastReportMs = 0L
             val buffer = ByteArray(16 * 1024)
 
             conn.inputStream.use { input ->
                 destFile.outputStream().use { output ->
                     var read: Int
                     while (input.read(buffer).also { read = it } != -1) {
+                        coroutineContext.ensureActive()
                         output.write(buffer, 0, read)
                         downloaded += read
                         val pct = if (totalBytes > 0L) ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
-                        if (pct != lastPct) {
-                            lastPct = pct
-                            onProgress(pct, downloaded, totalBytes)
+                        val now = System.currentTimeMillis()
+                        if (pct != lastReportedPct || (now - lastReportMs) >= 120L) {
+                            lastReportedPct = pct
+                            lastReportMs = now
+                            withContext(Dispatchers.Main.immediate) {
+                                onProgress(pct, downloaded, totalBytes)
+                            }
                         }
                     }
                 }
             }
 
             if (destFile.length() < 100_000L) {
+                destFile.delete()
                 return@withContext Result.failure(IllegalStateException("Downloaded APK appears incomplete"))
             }
-            onProgress(100, downloaded, totalBytes.coerceAtLeast(downloaded))
+
+            // Verify downloaded APK package name matches this app
+            val pkgInfo = context.packageManager.getPackageArchiveInfo(destFile.absolutePath, 0)
+            if (pkgInfo != null && pkgInfo.packageName != context.packageName) {
+                destFile.delete()
+                return@withContext Result.failure(SecurityException("APK package mismatch"))
+            }
+
+            withContext(Dispatchers.Main.immediate) {
+                onProgress(100, downloaded, totalBytes.coerceAtLeast(downloaded))
+            }
             Result.success(destFile)
         } catch (e: Exception) {
             Result.failure(e)

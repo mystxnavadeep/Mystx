@@ -9,5 +9,5 @@ object ProviderType {
     const val CUSTOM = "custom"
 
     private val VALID = setOf(GEMINI, SARVAM, OPENCODE, GROQ, BAI, CUSTOM)
-    fun sanitize(value: String?): String = if (value in VALID) value!! else GEMINI
+    fun sanitize(value: String?): String = value?.takeIf { it in VALID } ?: GEMINI
 }
