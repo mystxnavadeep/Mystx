@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -50,6 +51,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -120,9 +124,12 @@ class AssistantService : AccessibilityService() {
     private var studioPrefs: SharedPreferences? = null
     private var settingsPrefs: SharedPreferences? = null
     private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        if (::commandManager.isInitialized) {
-            lastTriggerRefresh = 0L
-            updateTriggers()
+        try {
+            if (::commandManager.isInitialized) {
+                lastTriggerRefresh = 0L
+                updateTriggers()
+            }
+        } catch (_: Throwable) {
         }
     }
     private var overlayToastInitialized = false
@@ -151,8 +158,20 @@ class AssistantService : AccessibilityService() {
      */
     private fun sourceId(source: AccessibilityNodeInfo): String = source.hashCode().toString()
 
-    private companion object {
-        const val TAG = "MystxService"
+    companion object {
+        private val _connectedFlow = MutableStateFlow(false)
+        val connectedFlow: StateFlow<Boolean> = _connectedFlow.asStateFlow()
+
+        @Volatile
+        var isConnectedLive: Boolean = false
+            private set
+
+        private fun setConnectedLive(connected: Boolean) {
+            isConnectedLive = connected
+            _connectedFlow.value = connected
+        }
+
+        private const val TAG = "MystxService"
         const val TRIGGER_REFRESH_INTERVAL_MS = 5_000L
         const val PROCESSING_WATCHDOG_MS = 120_000L
         const val WATCHDOG_FORCE_RESET_DELAY_MS = 1_500L
@@ -254,6 +273,7 @@ class AssistantService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        setConnectedLive(true)
         try {
             keyManager = (applicationContext as MystxApp).keyManager
             commandManager = CommandManager(applicationContext)
@@ -269,16 +289,22 @@ class AssistantService : AccessibilityService() {
                 it.registerOnSharedPreferenceChangeListener(prefChangeListener)
             }
             updateTriggers()
+            upiSafeManager?.detachOverlay()
             upiSafeManager = UpiSafeShortcutManager(this, handler).also { it.onServiceStarted() }
             vaultStore = MystxVaultStore(applicationContext).also { store ->
+                vaultPickerOverlay?.dismissAll()
+                cancelPendingLensAndRestoreKeyboard()
                 vaultPickerOverlay = VaultPickerOverlay(this, handler, store)
                 screenTranslateOverlay = ScreenTranslateOverlay(this, handler)
-                serviceScope.launch(Dispatchers.IO) { store.refreshInstalledAppsCache(force = true) }
+                serviceScope.launch(Dispatchers.IO) {
+                    try { store.refreshInstalledAppsCache(force = true) } catch (_: Throwable) {}
+                }
             }
             serviceScope.launch {
                 ForceUpdateManager.checkInBackgroundIfDue(applicationContext)
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            setConnectedLive(false)
             // This callback runs on the binder thread with no framework guard: an exception
             // here propagates to AccessibilityManagerService, which drops the service into the
             // "crashed services" limbo with the toggle still on. Log and degrade instead — the
@@ -336,7 +362,7 @@ class AssistantService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         try {
             handleAccessibilityEvent(event)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             // AccessibilityNodeInfo methods throw IllegalStateException when the underlying
             // view is gone or the node was already recycled by the time we call into it — a
             // real race in the Accessibility API, not something we can fully prevent by
@@ -347,7 +373,7 @@ class AssistantService : AccessibilityService() {
             // user sees the Dashboard go inactive with no error and no way to tell why. See
             // #125 — swallow and drop the event instead of taking the service down with it.
             Log.w(TAG, "dropping accessibility event", e)
-            try { event?.source?.safeRecycle() } catch (_: Exception) {}
+            try { event?.source?.safeRecycle() } catch (_: Throwable) {}
         }
     }
 
@@ -2094,36 +2120,52 @@ class AssistantService : AccessibilityService() {
         return out
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep AccessibilityService alive when user swipes Mystx away from Recents on HyperOS/MIUI
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        setConnectedLive(false)
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
-        upiSafeManager?.detachOverlay()
-        vaultPickerOverlay?.dismissAll()
-        cancelPendingLensAndRestoreKeyboard()
-        screenTranslateOverlay = null
-        clearPendingVaultNode()
-        vaultPickerOverlay = null
-        vaultStore = null
-        upiSafeManager = null
+        setConnectedLive(false)
+        try {
+            upiSafeManager?.detachOverlay()
+            vaultPickerOverlay?.dismissAll()
+            cancelPendingLensAndRestoreKeyboard()
+            screenTranslateOverlay = null
+            clearPendingVaultNode()
+            vaultPickerOverlay = null
+            vaultStore = null
+            upiSafeManager = null
+        } catch (_: Throwable) {
+        }
         super.onDestroy()
-        commandsPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
-        studioPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
-        settingsPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
-        commandsPrefs = null
-        studioPrefs = null
-        settingsPrefs = null
-        flushPendingClipRestore()
-        isProcessing.set(false)
-        lastReplacedText = null
-        lastReplacedAt = 0L
-        lastReplacedSource?.safeRecycle()
-        lastReplacedSource = null
-        handler.removeCallbacksAndMessages(null)
-        if (overlayToastInitialized) {
-            overlayToast.dismiss()
+        try {
+            commandsPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
+            studioPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
+            settingsPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
+            commandsPrefs = null
+            studioPrefs = null
+            settingsPrefs = null
+            flushPendingClipRestore()
+            isProcessing.set(false)
+            lastReplacedText = null
+            lastReplacedAt = 0L
+            lastReplacedSource?.safeRecycle()
+            lastReplacedSource = null
+            handler.removeCallbacksAndMessages(null)
+            if (overlayToastInitialized) {
+                overlayToast.dismiss()
+            }
+            if (autocompleteOverlayInitialized) {
+                autocompleteOverlay.dismiss()
+            }
+            serviceScope.cancel()
+        } catch (_: Throwable) {
         }
-        if (autocompleteOverlayInitialized) {
-            autocompleteOverlay.dismiss()
-        }
-        serviceScope.cancel()
     }
 
     private fun extractScreenText(root: AccessibilityNodeInfo?, skipNode: AccessibilityNodeInfo?): String {

@@ -82,7 +82,7 @@
 
         <activity android:name=".ui.billing.AdUnlockActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/Theme.Mystx.Dialog" />
 
-        <service android:name=".service.AssistantService" android:exported="true" android:label="@string/accessibility_service_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+        <service android:name=".service.AssistantService" android:exported="true" android:stopWithTask="false" android:label="@string/accessibility_service_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>

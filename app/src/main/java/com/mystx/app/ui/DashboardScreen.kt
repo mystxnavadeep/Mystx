@@ -52,6 +52,7 @@ import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
 import com.mystx.app.manager.UpdatePolicy
+import com.mystx.app.service.AssistantService
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystCardShape
 import com.mystx.app.ui.components.MystDialog
@@ -150,6 +151,30 @@ private fun clearCrashMarker(context: Context) {
     }
 }
 
+private fun openXiaomiAutostartSettings(context: Context) {
+    val intents = listOf(
+        Intent().setClassName(
+            "com.miui.securitycenter",
+            "com.miui.permcenter.autostart.AutoStartManagementActivity"
+        ),
+        Intent().setClassName(
+            "com.miui.securitycenter",
+            "com.miui.permcenter.autostart.AutoStartManagementActivity"
+        ).putExtra("package_name", context.packageName),
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null)
+        )
+    )
+    for (intent in intents) {
+        try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        } catch (_: Throwable) {
+        }
+    }
+}
+
 @Composable
 fun DashboardScreen(
     keyManager: KeyManager,
@@ -167,6 +192,7 @@ fun DashboardScreen(
     var keyCount by remember { mutableIntStateOf(0) }
     var showKilledBanner by remember { mutableStateOf(false) }
     var batteryUnrestricted by remember { mutableStateOf(isBatteryUnrestricted(context)) }
+    val isServiceLive by AssistantService.connectedFlow.collectAsState()
 
     var monthlyRequests by remember { mutableIntStateOf(statsManager.monthlyRequests) }
     var favoriteCommand by remember { mutableStateOf(statsManager.favoriteCommand) }
@@ -424,43 +450,88 @@ fun DashboardScreen(
             }
         }
 
-        // Battery / HyperOS Keep-Alive Card (auto-hides once unrestricted)
-        if (!batteryUnrestricted) {
+        // HyperOS / MIUI / POCO Anti-Malfunction Protection + Battery Keep-Alive
+        val isZombieMalfunction = isServiceEnabled && !isServiceLive
+        if (isZombieMalfunction) {
             MystCard {
+                Text(
+                    text = "Accessibility Malfunctioning (HyperOS / MIUI)",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "System killed Mystx in the background. Tap Fix Now → turn Use Mystx Assistant OFF, wait 2 seconds, then turn it ON again.",
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text(
-                            text = if (isXiaomiOrPoco()) "HyperOS / Poco Keep-Alive" else "Prevent Background Stop",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (isXiaomiOrPoco()) {
-                                "Set Battery to No restrictions so HyperOS doesn't stop Mystx Accessibility."
-                            } else {
-                                "Disable battery restriction so Mystx stays active in the background."
-                            },
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    MystTonalButton(
-                        text = "Allow",
-                        onClick = { openBatteryUnrestrictedSettings(context) }
+                    MystGradientButton(
+                        text = "Fix Now (Toggle OFF → ON)",
+                        onClick = {
+                            clearCrashMarker(context)
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            } catch (_: Throwable) {}
+                        },
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
         }
 
-        // Killed service warning banner (only when needed)
-        if (showKilledBanner) {
+        if (!batteryUnrestricted || isXiaomiOrPoco()) {
+            MystCard {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = if (isXiaomiOrPoco()) "Xiaomi / POCO HyperOS Keep-Alive" else "Prevent Background Stop",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = if (isXiaomiOrPoco()) {
+                            "Enable Autostart, set Battery to No restrictions, and Lock Mystx in Recents so HyperOS/MIUI never shows 'This service is malfunctioning'."
+                        } else {
+                            "Disable battery restriction so Mystx stays active in the background."
+                        },
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (isXiaomiOrPoco()) {
+                            MystTonalButton(
+                                text = "Autostart",
+                                onClick = { openXiaomiAutostartSettings(context) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (!batteryUnrestricted || isXiaomiOrPoco()) {
+                            MystTonalButton(
+                                text = if (batteryUnrestricted) "Battery ✓" else "No Restrictions",
+                                onClick = { openBatteryUnrestrictedSettings(context) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Killed service warning banner (only when needed and not already covered by malfunction card)
+        if (showKilledBanner && !isZombieMalfunction) {
             MystCard {
                 Text(
                     text = stringResource(R.string.dashboard_service_killed_title),
