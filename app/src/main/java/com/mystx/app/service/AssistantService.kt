@@ -1302,7 +1302,7 @@ class AssistantService : AccessibilityService() {
                     return@withContext false
                 }
                 val currentText = currentSource.text?.toString()
-                if (currentText == newText) {
+                if (currentText == newText || currentText?.trim() == newText.trim()) {
                     scheduleTextVerification(currentSource, newText)
                     return@withContext true // Text persisted
                 }
@@ -1312,7 +1312,7 @@ class AssistantService : AccessibilityService() {
                 delay(400)
                 if (!refreshOrFallback()) return@withContext false
                 val settledText = currentSource.text?.toString()
-                if (settledText == newText) {
+                if (settledText == newText || settledText?.trim() == newText.trim()) {
                     scheduleTextVerification(currentSource, newText)
                     return@withContext true // Text persisted late
                 }
@@ -1337,34 +1337,30 @@ class AssistantService : AccessibilityService() {
                 if (!callerOwnsClipboard) restoreClipboard(clipboard, oldClip, clipLabel)
                 return@withContext false
             }
-            // Re-acquire focused node for apps like Instagram DM that recreate EditText nodes mid-edit
-            refreshOrFallback(forceReacquire = true)
-            currentSource.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            // Only re-acquire if currentSource went stale; otherwise keep the live node
+            if (!currentSource.refresh()) {
+                refreshOrFallback(forceReacquire = true)
+            }
             val currentLen = currentSource.text?.length ?: 0
             val selectAllArgs = Bundle().apply {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, currentLen)
             }
             currentSource.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectAllArgs)
-            delay(60)
+            delay(50)
 
             var pasted = currentSource.performAction(AccessibilityNodeInfo.ACTION_PASTE)
             delay(100)
             val afterPaste = if (refreshOrFallback()) currentSource.text?.toString().orEmpty() else ""
             if (!pasted || SPINNER_FRAMES.any { afterPaste.contains(it) }) {
-                // Retry: clear via ACTION_SET_TEXT("") then paste into clean field (Instagram/Litho fix)
-                val clearBundle = Bundle().apply {
-                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                // Direct SET_TEXT retry if paste didn't clear the spinner
+                val retrySet = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText)
                 }
-                currentSource.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clearBundle)
-                delay(50)
-                refreshOrFallback(forceReacquire = true)
-                pasted = currentSource.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-                if (!pasted) {
-                    val retrySet = Bundle().apply {
-                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText)
-                    }
-                    pasted = currentSource.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, retrySet)
+                if (currentSource.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, retrySet)) {
+                    delay(80)
+                    val retriedText = if (refreshOrFallback()) currentSource.text?.toString().orEmpty() else ""
+                    pasted = retriedText.trim() == newText.trim() || !SPINNER_FRAMES.any { retriedText.contains(it) }
                 }
             }
 
@@ -1488,7 +1484,7 @@ class AssistantService : AccessibilityService() {
                 while (isActive) {
                     if (!setFieldText(source, "$baseText ${SPINNER_FRAMES[frameIndex]}")) break
                     frameIndex = (frameIndex + 1) % SPINNER_FRAMES.size
-                    delay(450)
+                    delay(250)
                 }
             } catch (e: CancellationException) {
                 throw e
