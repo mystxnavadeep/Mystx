@@ -1,0 +1,588 @@
+package com.mystx.app.api
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import com.mystx.app.manager.AccessGateManager
+import com.mystx.app.manager.AndroidKeystoreCipher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+data class CloudSession(
+    val accessToken: String,
+    val refreshToken: String,
+    val userId: String,
+    val email: String,
+    val displayName: String,
+    val isPaid: Boolean = false,
+    val plan: String = "free",
+    val paidUntil: String? = null,
+    val dailyAiLimit: Int = 500,
+    val referralCode: String = ""
+)
+
+data class CloudAnnouncement(
+    val id: String,
+    val kind: String,
+    val title: String,
+    val body: String,
+    val minVersionCode: Int,
+    val apkUrl: String?
+)
+
+data class CommunityCommandPack(
+    val id: String,
+    val authorName: String,
+    val title: String,
+    val category: String,
+    val commandJson: String,
+    val downloads: Int
+)
+
+data class CommunityChatMessage(
+    val id: Long,
+    val userName: String,
+    val message: String,
+    val createdAt: String
+)
+
+/**
+ * Mystx V3 Cloud Client — zero external SDK dependencies.
+ * Connects directly to Supabase Auth/Postgres (Mumbai) and Cloudflare Worker Edge (api.mystx.in).
+ */
+object MystxCloudClient {
+    const val SUPABASE_URL = "https://xzcryjliiohoklupopqw.supabase.co"
+    const val SUPABASE_PUBLISHABLE_KEY = "sb_publishable_zKTkewhhmIIdymmG-BCETg_6ctOp4KI"
+    const val API_BASE_URL = "https://api.mystx.in"
+
+    private const val PREFS_NAME = "mystx_cloud_session"
+    private const val KEY_SESSION = "session_blob"
+
+    private val cipher by lazy { AndroidKeystoreCipher() }
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun getSession(context: Context): CloudSession? {
+        val raw = prefs(context).getString(KEY_SESSION, null) ?: return null
+        val jsonStr = if (raw.trimStart().startsWith("{")) raw else (cipher.decrypt(raw) ?: return null)
+        return try {
+            val o = JSONObject(jsonStr)
+            val token = o.optString("accessToken")
+            val uid = o.optString("userId")
+            if (token.isBlank() || uid.isBlank()) return null
+            CloudSession(
+                accessToken = token,
+                refreshToken = o.optString("refreshToken"),
+                userId = uid,
+                email = o.optString("email"),
+                displayName = o.optString("displayName"),
+                isPaid = o.optBoolean("isPaid", false),
+                plan = o.optString("plan", "free"),
+                paidUntil = o.optString("paidUntil").ifBlank { null },
+                dailyAiLimit = o.optInt("dailyAiLimit", 500),
+                referralCode = o.optString("referralCode")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveSession(context: Context, session: CloudSession) {
+        val o = JSONObject().apply {
+            put("accessToken", session.accessToken)
+            put("refreshToken", session.refreshToken)
+            put("userId", session.userId)
+            put("email", session.email)
+            put("displayName", session.displayName)
+            put("isPaid", session.isPaid)
+            put("plan", session.plan)
+            put("paidUntil", session.paidUntil ?: "")
+            put("dailyAiLimit", session.dailyAiLimit)
+            put("referralCode", session.referralCode)
+        }.toString()
+        val payload = if (cipher.available) {
+            try { cipher.encrypt(o) } catch (_: Exception) { o }
+        } else o
+        prefs(context).edit().putString(KEY_SESSION, payload).apply()
+    }
+
+    fun clearSession(context: Context) {
+        prefs(context).edit().remove(KEY_SESSION).apply()
+    }
+
+    fun hasActivePaidCloudAi(context: Context): Boolean {
+        val s = getSession(context) ?: return false
+        return s.isPaid && s.accessToken.isNotBlank()
+    }
+
+    /** Compute release APK signing certificate SHA-256 for anti-crack header verification. */
+    private fun getApkCertSha256(context: Context): String {
+        return try {
+            val pm = context.packageManager
+            val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val pi = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                pi.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            } else {
+                @Suppress("DEPRECATION")
+                val pi = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+                @Suppress("DEPRECATION")
+                pi.signatures?.firstOrNull()?.toByteArray()
+            } ?: return ""
+            MessageDigest.getInstance("SHA-256").digest(sigBytes)
+                .joinToString("") { "%02X".format(it) }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun httpJson(
+        urlStr: String,
+        method: String = "GET",
+        headers: Map<String, String> = emptyMap(),
+        body: String? = null
+    ): Pair<Int, String> {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 12_000
+                readTimeout = 25_000
+                setRequestProperty("Content-Type", "application/json")
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                if (body != null) {
+                    doOutput = true
+                    outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            code to text
+        } catch (e: Exception) {
+            0 to (e.message ?: "Network error")
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
+        }
+    }
+
+    // 1. Send 6-Digit Email OTP (delivered via Zoho ZeptoMail noreply@mystx.in)
+    suspend fun sendEmailOtp(email: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("email", email.trim())
+            put("create_user", true)
+        }.toString()
+        val (code, resp) = httpJson(
+            urlStr = "$SUPABASE_URL/auth/v1/otp",
+            method = "POST",
+            headers = mapOf("apikey" to SUPABASE_PUBLISHABLE_KEY),
+            body = payload
+        )
+        if (code in 200..299) Result.success(Unit)
+        else Result.failure(Exception(parseError(resp, "Could not send OTP (HTTP $code)")))
+    }
+
+    // 2. Verify 6-Digit Email OTP
+    suspend fun verifyEmailOtp(context: Context, email: String, otp: String): Result<CloudSession> =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject().apply {
+                put("email", email.trim())
+                put("token", otp.trim())
+                put("type", "email")
+            }.toString()
+            val (code, resp) = httpJson(
+                urlStr = "$SUPABASE_URL/auth/v1/verify",
+                method = "POST",
+                headers = mapOf("apikey" to SUPABASE_PUBLISHABLE_KEY),
+                body = payload
+            )
+            if (code !in 200..299) {
+                return@withContext Result.failure(Exception(parseError(resp, "Invalid or expired OTP")))
+            }
+            val parsed = parseAuthResponse(resp)
+                ?: return@withContext Result.failure(Exception("Could not read login session"))
+            saveSession(context, parsed)
+            val synced = syncProfile(context) ?: parsed
+            Result.success(synced)
+        }
+
+    // 3. Google Sign-In via ID Token
+    suspend fun signInWithGoogleIdToken(context: Context, idToken: String): Result<CloudSession> =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject().apply {
+                put("provider", "google")
+                put("id_token", idToken)
+            }.toString()
+            val (code, resp) = httpJson(
+                urlStr = "$SUPABASE_URL/auth/v1/token?grant_type=id_token",
+                method = "POST",
+                headers = mapOf("apikey" to SUPABASE_PUBLISHABLE_KEY),
+                body = payload
+            )
+            if (code !in 200..299) {
+                return@withContext Result.failure(Exception(parseError(resp, "Google sign-in failed")))
+            }
+            val parsed = parseAuthResponse(resp)
+                ?: return@withContext Result.failure(Exception("Invalid Google auth response"))
+            saveSession(context, parsed)
+            val synced = syncProfile(context) ?: parsed
+            Result.success(synced)
+        }
+
+
+    // 3b. Email + Password Sign-In via Supabase Auth
+    suspend fun signInWithEmailPassword(context: Context, email: String, password: String): Result<CloudSession> =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject().apply {
+                put("email", email.trim())
+                put("password", password)
+            }.toString()
+            val (code, resp) = httpJson(
+                urlStr = "$SUPABASE_URL/auth/v1/token?grant_type=password",
+                method = "POST",
+                headers = mapOf("apikey" to SUPABASE_PUBLISHABLE_KEY),
+                body = payload
+            )
+            if (code !in 200..299) {
+                return@withContext Result.failure(Exception(parseError(resp, "Invalid email or password")))
+            }
+            val parsed = parseAuthResponse(resp)
+                ?: return@withContext Result.failure(Exception("Could not read login session"))
+            saveSession(context, parsed)
+            val synced = syncProfile(context) ?: parsed
+            Result.success(synced)
+        }
+
+    // 3c. Email + Password Sign-Up via Supabase Auth
+    suspend fun signUpWithEmailPassword(
+        context: Context,
+        displayName: String,
+        email: String,
+        password: String
+    ): Result<CloudSession> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("email", email.trim())
+            put("password", password)
+            if (displayName.isNotBlank()) {
+                put("data", JSONObject().apply { put("full_name", displayName.trim()) })
+            }
+        }.toString()
+        val (code, resp) = httpJson(
+            urlStr = "$SUPABASE_URL/auth/v1/signup",
+            method = "POST",
+            headers = mapOf("apikey" to SUPABASE_PUBLISHABLE_KEY),
+            body = payload
+        )
+        if (code !in 200..299) {
+            return@withContext Result.failure(Exception(parseError(resp, "Could not create account")))
+        }
+        val parsed = parseAuthResponse(resp)
+        if (parsed != null) {
+            saveSession(context, parsed)
+            val synced = syncProfile(context) ?: parsed
+            Result.success(synced)
+        } else {
+            Result.failure(Exception("Verification email sent! Please verify your email or sign in using Email OTP."))
+        }
+    }
+
+    // 3d. Send Password Reset Email via Supabase Auth (Zoho ZeptoMail SMTP)
+    suspend fun sendPasswordReset(email: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("email", email.trim())
+        }.toString()
+        val (code, resp) = httpJson(
+            urlStr = "$SUPABASE_URL/auth/v1/recover",
+            method = "POST",
+            headers = mapOf("apikey" to SUPABASE_PUBLISHABLE_KEY),
+            body = payload
+        )
+        if (code in 200..299) Result.success(Unit)
+        else Result.failure(Exception(parseError(resp, "Could not send password reset email")))
+    }
+
+    // 3e. Submit Direct UPI UTR Payment Proof to Supabase `subscriptions` table
+    suspend fun submitUpiPaymentRequest(
+        context: Context,
+        plan: String,
+        amountInr: Int,
+        utr: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val session = getSession(context)
+            ?: return@withContext Result.failure(Exception("Please sign in first."))
+        val days = if (plan.contains("6", ignoreCase = true) || amountInr >= 500) 180L else 30L
+        val expMs = System.currentTimeMillis() + days * 24L * 60L * 60L * 1000L
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val payload = JSONObject().apply {
+            put("user_id", session.userId)
+            put("gateway", "upi")
+            put("gateway_payment_id", utr.trim())
+            put("plan", plan)
+            put("amount_inr", amountInr)
+            put("status", "pending")
+            put("expires_at", sdf.format(java.util.Date(expMs)))
+        }.toString()
+        val (code, resp) = httpJson(
+            urlStr = "$SUPABASE_URL/rest/v1/subscriptions",
+            method = "POST",
+            headers = mapOf(
+                "apikey" to SUPABASE_PUBLISHABLE_KEY,
+                "Authorization" to "Bearer ${session.accessToken}",
+                "Prefer" to "return=minimal"
+            ),
+            body = payload
+        )
+        if (code in 200..299) Result.success(Unit)
+        else Result.failure(Exception(parseError(resp, "Could not submit UTR (HTTP $code)")))
+    }
+
+    // 4. Sync Profile (is_paid, plan, referral_code, daily_ai_limit)
+    suspend fun syncProfile(context: Context): CloudSession? = withContext(Dispatchers.IO) {
+        val current = getSession(context) ?: return@withContext null
+        val (code, resp) = httpJson(
+            urlStr = "$SUPABASE_URL/rest/v1/profiles?id=eq.${current.userId}&select=id,email,display_name,is_paid,plan,paid_until,daily_ai_limit,referral_code",
+            method = "GET",
+            headers = mapOf(
+                "apikey" to SUPABASE_PUBLISHABLE_KEY,
+                "Authorization" to "Bearer ${current.accessToken}"
+            )
+        )
+        if (code !in 200..299) return@withContext current
+        val arr = try { JSONArray(resp) } catch (_: Exception) { return@withContext current }
+        val row = arr.optJSONObject(0) ?: return@withContext current
+        val updated = current.copy(
+            displayName = row.optString("display_name").ifBlank { current.displayName },
+            isPaid = row.optBoolean("is_paid", false),
+            plan = row.optString("plan", "free"),
+            paidUntil = row.optString("paid_until").ifBlank { null },
+            dailyAiLimit = row.optInt("daily_ai_limit", 500),
+            referralCode = row.optString("referral_code")
+        )
+        saveSession(context, updated)
+        AccessGateManager.setProStatus(context, updated.isPaid, 0L)
+        updated
+    }
+
+    // 5. Built-In Paid AI Proxy (https://api.mystx.in/ai)
+    suspend fun runCloudAi(
+        context: Context,
+        prompt: String,
+        text: String,
+        model: String = "gemini-2.5-flash-lite"
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val session = getSession(context)
+            ?: return@withContext Result.failure(Exception("Sign in to use Mystx Built-in AI"))
+        val payload = JSONObject().apply {
+            put("prompt", prompt)
+            put("text", text)
+            put("model", model)
+        }.toString()
+        val (code, resp) = httpJson(
+            urlStr = "$API_BASE_URL/ai",
+            method = "POST",
+            headers = mapOf(
+                "Authorization" to "Bearer ${session.accessToken}",
+                "X-Mystx-Sig" to getApkCertSha256(context)
+            ),
+            body = payload
+        )
+        if (code in 200..299) {
+            val out = try { JSONObject(resp).optString("text") } catch (_: Exception) { "" }
+            if (out.isNotBlank()) Result.success(out)
+            else Result.failure(Exception("Empty AI response"))
+        } else {
+            Result.failure(Exception(parseError(resp, "Mystx AI error (HTTP $code)")))
+        }
+    }
+
+    // 6. Live Announcements & Update News (edge-cached at api.mystx.in)
+    suspend fun fetchAnnouncements(): List<CloudAnnouncement> = withContext(Dispatchers.IO) {
+        val (code, resp) = httpJson("$API_BASE_URL/announcements")
+        if (code !in 200..299) return@withContext emptyList()
+        try {
+            val obj = JSONObject(resp)
+            val arr = obj.optJSONArray("announcements") ?: obj.optJSONArray("items") ?: return@withContext emptyList()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val a = arr.optJSONObject(i) ?: continue
+                    add(
+                        CloudAnnouncement(
+                            id = a.optString("id"),
+                            kind = a.optString("kind", "news"),
+                            title = a.optString("title"),
+                            body = a.optString("body"),
+                            minVersionCode = a.optInt("min_version_code", 0),
+                            apkUrl = a.optString("apk_url").ifBlank { null }
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    // 7. Mystx Community Command Packs
+    suspend fun fetchCommunityCommands(): List<CommunityCommandPack> = withContext(Dispatchers.IO) {
+        val (code, resp) = httpJson(
+            urlStr = "$SUPABASE_URL/rest/v1/community_commands?select=id,author_name,title,category,command_json,downloads&order=created_at.desc&limit=40",
+            headers = mapOf("apikey" to SUPABASE_PUBLISHABLE_KEY)
+        )
+        if (code !in 200..299) return@withContext emptyList()
+        try {
+            val arr = JSONArray(resp)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val c = arr.optJSONObject(i) ?: continue
+                    add(
+                        CommunityCommandPack(
+                            id = c.optString("id"),
+                            authorName = c.optString("author_name", "Mystx User"),
+                            title = c.optString("title"),
+                            category = c.optString("category", "General"),
+                            commandJson = c.opt("command_json")?.toString().orEmpty(),
+                            downloads = c.optInt("downloads", 0)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun publishCommunityCommand(
+        context: Context,
+        title: String,
+        category: String,
+        commandJson: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val session = getSession(context)
+            ?: return@withContext Result.failure(Exception("Sign in to share commands"))
+        val payload = JSONObject().apply {
+            put("author_id", session.userId)
+            put("author_name", session.displayName.ifBlank { session.email.substringBefore("@") })
+            put("title", title.trim().take(80))
+            put("category", category.trim().ifBlank { "General" })
+            put("command_json", JSONArray(commandJson))
+        }.toString()
+        val (code, resp) = httpJson(
+            urlStr = "$SUPABASE_URL/rest/v1/community_commands",
+            method = "POST",
+            headers = mapOf(
+                "apikey" to SUPABASE_PUBLISHABLE_KEY,
+                "Authorization" to "Bearer ${session.accessToken}"
+            ),
+            body = payload
+        )
+        if (code in 200..299) Result.success(Unit)
+        else Result.failure(Exception(parseError(resp, "Could not publish pack")))
+    }
+
+    // 8. Mystx Community Live Chat
+    suspend fun fetchCommunityChat(): List<CommunityChatMessage> = withContext(Dispatchers.IO) {
+        val (code, resp) = httpJson(
+            urlStr = "$SUPABASE_URL/rest/v1/community_chat?select=id,user_name,message,created_at&order=created_at.desc&limit=50",
+            headers = mapOf("apikey" to SUPABASE_PUBLISHABLE_KEY)
+        )
+        if (code !in 200..299) return@withContext emptyList()
+        try {
+            val arr = JSONArray(resp)
+            buildList {
+                for (i in arr.length() - 1 downTo 0) {
+                    val m = arr.optJSONObject(i) ?: continue
+                    add(
+                        CommunityChatMessage(
+                            id = m.optLong("id"),
+                            userName = m.optString("user_name", "User"),
+                            message = m.optString("message"),
+                            createdAt = m.optString("created_at")
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun sendCommunityMessage(context: Context, message: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val session = getSession(context)
+                ?: return@withContext Result.failure(Exception("Sign in to chat"))
+            val payload = JSONObject().apply {
+                put("user_id", session.userId)
+                put("user_name", session.displayName.ifBlank { session.email.substringBefore("@") })
+                put("message", message.trim().take(500))
+            }.toString()
+            val (code, resp) = httpJson(
+                urlStr = "$SUPABASE_URL/rest/v1/community_chat",
+                method = "POST",
+                headers = mapOf(
+                    "apikey" to SUPABASE_PUBLISHABLE_KEY,
+                    "Authorization" to "Bearer ${session.accessToken}"
+                ),
+                body = payload
+            )
+            if (code in 200..299) Result.success(Unit)
+            else Result.failure(Exception(parseError(resp, "Could not send message")))
+        }
+
+    // 9. Claim Referral Code
+    suspend fun claimReferralCode(context: Context, referralCode: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            val session = getSession(context)
+                ?: return@withContext Result.failure(Exception("Sign in first to claim a referral code"))
+            val payload = JSONObject().apply {
+                put("code", referralCode.trim().uppercase())
+            }.toString()
+            val (code, resp) = httpJson(
+                urlStr = "$API_BASE_URL/referrals/claim",
+                method = "POST",
+                headers = mapOf("Authorization" to "Bearer ${session.accessToken}"),
+                body = payload
+            )
+            if (code in 200..299) {
+                Result.success(try { JSONObject(resp).optString("message", "Referral applied!") } catch (_: Exception) { "Referral applied!" })
+            } else {
+                Result.failure(Exception(parseError(resp, "Could not apply referral code")))
+            }
+        }
+
+    private fun parseAuthResponse(resp: String): CloudSession? {
+        return try {
+            val o = JSONObject(resp)
+            val access = o.optString("access_token")
+            val refresh = o.optString("refresh_token")
+            val user = o.optJSONObject("user") ?: return null
+            val uid = user.optString("id")
+            val email = user.optString("email")
+            val meta = user.optJSONObject("user_metadata")
+            val name = meta?.optString("full_name").orEmpty().ifBlank { email.substringBefore("@") }
+            if (access.isBlank() || uid.isBlank()) return null
+            CloudSession(access, refresh, uid, email, name)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseError(resp: String, fallback: String): String {
+        return try {
+            val o = JSONObject(resp)
+            o.optString("error_description")
+                .ifBlank { o.optString("msg") }
+                .ifBlank { o.optString("error") }
+                .ifBlank { o.optString("message") }
+                .ifBlank { fallback }
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+}

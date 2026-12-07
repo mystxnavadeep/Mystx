@@ -43,8 +43,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
+import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.manager.AuthManager
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystDivider
@@ -61,7 +60,7 @@ import kotlin.coroutines.resumeWithException
 private const val MYSTX_UPI_ID = "8106379443@fam"
 private const val MYSTX_UPI_NAME = "Mystx"
 private const val PLAN_MONTHLY = "monthly"
-private const val PLAN_YEARLY = "yearly"
+private const val PLAN_YEARLY = "6months"
 
 @Composable
 fun ProUpgradeScreen(
@@ -87,8 +86,8 @@ fun ProUpgradeScreen(
     }
 
     val isYearly = selectedPlan == PLAN_YEARLY
-    val amountText = if (isYearly) "200.00" else "40.00"
-    val amountInt = if (isYearly) 200 else 40
+    val amountText = if (isYearly) "550.00" else "100.00"
+    val amountInt = if (isYearly) 550 else 100
 
     Column(
         modifier = Modifier
@@ -137,7 +136,7 @@ fun ProUpgradeScreen(
                         text = if (isPro) {
                             "Plan: ${account?.plan?.uppercase()} · All features unlocked"
                         } else {
-                            "No ads, no 6-hour timers, all 5 themes & vision explain."
+                            "No ads · 500 Built-in AI requests/day · Super Lens & Community Pro."
                         },
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -153,10 +152,10 @@ fun ProUpgradeScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             PlanOptionCard(
-                title = "Yearly",
-                price = "₹200",
-                cadence = "/ year",
-                subtitle = "₹16.6/mo · Save 58%",
+                title = "6 Months",
+                price = "₹550",
+                cadence = "/ 6 months",
+                subtitle = "Save ₹50 · 500 AI/day",
                 badge = "BEST",
                 selected = isYearly,
                 onClick = { selectedPlan = PLAN_YEARLY },
@@ -164,9 +163,9 @@ fun ProUpgradeScreen(
             )
             PlanOptionCard(
                 title = "Monthly",
-                price = "₹40",
+                price = "₹100",
                 cadence = "/ month",
-                subtitle = "Flexible · No ads",
+                subtitle = "500 AI/day · No ads",
                 badge = null,
                 selected = !isYearly,
                 onClick = { selectedPlan = PLAN_MONTHLY },
@@ -183,11 +182,11 @@ fun ProUpgradeScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             val perks = listOf(
+                "500 Built-in AI requests per day (no API key required)",
                 "Zero ads & no 6-hour video unlock waiting",
-                "All 5 UI themes (Obsidian, Warm Paper, Carbon Amber, OLED Mono, Material You)",
-                "Unlimited custom commands & studio backup sync",
-                "Screenshot / Image Vision Explain & Follow-up Mini-Chat",
-                "Automatic cross-provider failover (Gemini -> Groq -> Custom)"
+                "Full Mystx Super Lens OCR, Solve, Summary & 13-language Translate",
+                "Unlimited custom commands & Mystx Community pack sharing",
+                "Priority Cloudflare edge speed & instant Pro sync"
             )
             perks.forEach { perk ->
                 Text(
@@ -308,35 +307,25 @@ fun ProUpgradeScreen(
                                 statusMessage = "Please enter a valid UPI UTR / Transaction ID (at least 8 characters)."
                                 return@MystGradientButton
                             }
-                            if (!AuthManager.isFirebaseConfigured(context)) {
-                                isError = true
-                                statusMessage = "Firebase is not configured yet."
-                                return@MystGradientButton
-                            }
                             scope.launch {
                                 isSubmitting = true
                                 statusMessage = null
                                 try {
-                                    val receipt = hashMapOf(
-                                        "uid" to acc.uid,
-                                        "email" to acc.email,
-                                        "plan" to selectedPlan,
-                                        "amountInr" to amountInt,
-                                        "upiId" to MYSTX_UPI_ID,
-                                        "utr" to cleanUtr,
-                                        "status" to "pending_verification",
-                                        "createdAt" to FieldValue.serverTimestamp()
+                                    val submitRes = MystxCloudClient.submitUpiPaymentRequest(
+                                        context = context,
+                                        plan = selectedPlan,
+                                        amountInr = amountInt,
+                                        utr = cleanUtr
                                     )
-                                    suspendCancellableCoroutine<Unit> { cont ->
-                                        FirebaseFirestore.getInstance()
-                                            .collection("payments")
-                                            .add(receipt)
-                                            .addOnSuccessListener { if (cont.isActive) cont.resume(Unit) }
-                                            .addOnFailureListener { e -> if (cont.isActive) cont.resumeWithException(e) }
+                                    if (submitRes.isSuccess) {
+                                        utrInput = ""
+                                        isError = false
+                                        statusMessage = "UTR $cleanUtr submitted! Your Mystx Pro ($selectedPlan) will activate right after verification."
+                                    } else {
+                                        isError = true
+                                        statusMessage = submitRes.exceptionOrNull()?.message
+                                            ?: "Could not submit UTR. Please check your internet connection."
                                     }
-                                    utrInput = ""
-                                    isError = false
-                                    statusMessage = "UTR $cleanUtr submitted! Your Mystx Pro ($selectedPlan) will activate right after verification."
                                 } catch (e: Exception) {
                                     isError = true
                                     statusMessage = e.message ?: "Could not submit UTR. Please check your internet connection."

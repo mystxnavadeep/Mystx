@@ -16,7 +16,7 @@ object PrefKeys {
     const val FAILOVER_ORDER = "failover_order"
     const val DEFAULT_FAILOVER_ORDER = "gemini,sarvam,opencode,custom"
     const val APP_UI_STYLE = "app_ui_style"
-    const val DEFAULT_UI_STYLE = "liquid_glass"
+    const val DEFAULT_UI_STYLE = "warm_editorial"
     const val AUTH_SKIPPED_GUEST = "auth_skipped_guest"
     const val QUICK_START_COMPLETED = "quick_start_completed"
     const val WALKTHROUGH_COMPLETED = "walkthrough_completed"

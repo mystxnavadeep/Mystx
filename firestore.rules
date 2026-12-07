@@ -36,8 +36,8 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.status == 'pending_verification'
-        && request.resource.data.plan in ['monthly', 'yearly']
-        && request.resource.data.amountInr in [40, 200];
+        && request.resource.data.plan in ['monthly', '6months', 'yearly']
+        && request.resource.data.amountInr in [100, 550];
       allow update, delete: if isAdmin();
     }
 

@@ -7,6 +7,7 @@ import com.mystx.app.api.ApiClientUtils
 import com.mystx.app.api.ApiError
 import com.mystx.app.api.ApiException
 import com.mystx.app.api.GeminiClient
+import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.api.OpenAICompatibleClient
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.KeyManager
@@ -159,6 +160,15 @@ suspend fun runTextCommand(
 ): CommandOutcome {
     // keys_keystore_error rather than a "reinstall" message: the usual cause is the Keystore key
     // being invalidated by a lock-screen change, where re-adding the keys is enough.
+    // Mystx V3 Built-In Paid AI via api.mystx.in (no user API key needed for paid users!)
+    if (MystxCloudClient.hasActivePaidCloudAi(context)) {
+        onFirstAttempt()
+        val cloudRes = MystxCloudClient.runCloudAi(context, prompt, text)
+        if (cloudRes.isSuccess) {
+            return CommandOutcome.Success(cloudRes.getOrThrow())
+        }
+    }
+
     if (!AccessGateManager.hasAiAccess(context)) {
         AccessGateManager.launchUnlockPrompt(context)
         return CommandOutcome.Unavailable("Watch a short video to unlock 6 hours of AI (or Go Pro).")
@@ -331,6 +341,14 @@ suspend fun runTextCommandStream(
     maxOutputTokens: Int = 2048,
     onChunk: (String) -> Unit
 ): CommandOutcome {
+    if (MystxCloudClient.hasActivePaidCloudAi(context)) {
+        val cloudRes = MystxCloudClient.runCloudAi(context, prompt, text)
+        if (cloudRes.isSuccess) {
+            val out = cloudRes.getOrThrow()
+            onChunk(out)
+            return CommandOutcome.Success(out)
+        }
+    }
     if (!AccessGateManager.hasAiAccess(context)) {
         AccessGateManager.launchUnlockPrompt(context)
         return CommandOutcome.Unavailable("Watch a short video to unlock 6 hours of AI (or Go Pro).")

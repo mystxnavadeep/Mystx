@@ -48,6 +48,7 @@ import com.mystx.app.model.PrefKeys
 import com.mystx.app.service.MystxMessagingService
 import com.mystx.app.ui.AppGuideScreen
 import com.mystx.app.ui.AuthScreen
+import com.mystx.app.ui.CommunityHubScreen
 import com.mystx.app.ui.ForceUpdateScreen
 import com.mystx.app.ui.QuickStartScreen
 import com.mystx.app.ui.billing.AdUnlockActivity
@@ -296,6 +297,7 @@ fun MystxMainScreen(
     var showProScreen by rememberSaveable { mutableStateOf(false) }
     var showGuideScreen by rememberSaveable { mutableStateOf(false) }
     var showVaultScreen by rememberSaveable { mutableStateOf(false) }
+    var showCommunityScreen by rememberSaveable { mutableStateOf(false) }
     var optionalUpdatePolicy by remember { mutableStateOf<UpdatePolicy?>(null) }
     var pdfUriString by rememberSaveable { mutableStateOf<String?>(null) }
     val pdfUri = remember(pdfUriString) { pdfUriString?.let { Uri.parse(it) } }
@@ -325,12 +327,14 @@ fun MystxMainScreen(
         }
     }
 
-    BackHandler(enabled = tourStep >= 0 || optionalUpdatePolicy != null || showVaultScreen || showGuideScreen || showProScreen || pdfUri != null || studioSubScreen != null || (selectedTab == Tab.Commands && isEditing)) {
+    BackHandler(enabled = tourStep >= 0 || optionalUpdatePolicy != null || showCommunityScreen || showVaultScreen || showGuideScreen || showProScreen || pdfUri != null || studioSubScreen != null || (selectedTab == Tab.Commands && isEditing)) {
         if (tourStep >= 0) {
             vm.prefs.edit().putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true).apply()
             tourStep = -1
         } else if (optionalUpdatePolicy != null) {
             optionalUpdatePolicy = null
+        } else if (showCommunityScreen) {
+            showCommunityScreen = false
         } else if (showVaultScreen) {
             showVaultScreen = false
         } else if (showGuideScreen) {
@@ -379,7 +383,7 @@ fun MystxMainScreen(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0.dp),
             bottomBar = {
-                if (!isEditing && pdfUri == null && !showProScreen && !showGuideScreen && !showVaultScreen && optionalUpdatePolicy == null) {
+                if (!isEditing && pdfUri == null && !showProScreen && !showGuideScreen && !showVaultScreen && !showCommunityScreen && optionalUpdatePolicy == null) {
                     MystDock(
                         items = Tab.entries.map { MystDockItem(icon = it.icon, labelRes = it.titleRes) },
                         selected = selectedTab.ordinal,
@@ -404,6 +408,8 @@ fun MystxMainScreen(
                         policy = activeOptionalUpdate,
                         onDismissOptional = { optionalUpdatePolicy = null }
                     )
+                } else if (showCommunityScreen) {
+                    CommunityHubScreen(commandManager = vm.commandManager, onBack = { showCommunityScreen = false })
                 } else if (showVaultScreen) {
                     VaultScreen(onBack = { showVaultScreen = false })
                 } else if (showGuideScreen) {
@@ -480,6 +486,7 @@ fun MystxMainScreen(
                             onOpenPro = { showProScreen = true },
                             onOpenGuide = { showGuideScreen = true },
                             onOpenVault = { showVaultScreen = true },
+                            onOpenCommunity = { showCommunityScreen = true },
                             onOpenOptionalUpdate = { optionalUpdatePolicy = it }
                         )
                     }
@@ -509,7 +516,7 @@ fun MystxMainScreen(
             }
         }
 
-        if (tourStep in tourSteps.indices && !isEditing && pdfUri == null && !showProScreen && !showGuideScreen && !showVaultScreen && optionalUpdatePolicy == null) {
+        if (tourStep in tourSteps.indices && !isEditing && pdfUri == null && !showProScreen && !showGuideScreen && !showVaultScreen && !showCommunityScreen && optionalUpdatePolicy == null) {
             InteractiveTourOverlay(
                 stepIndex = tourStep,
                 steps = tourSteps,

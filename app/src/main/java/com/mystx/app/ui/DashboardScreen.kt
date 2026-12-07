@@ -46,6 +46,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.mystx.app.BuildConfig
 import com.mystx.app.MystxApp
 import com.mystx.app.R
+import com.mystx.app.api.CloudAnnouncement
+import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.api.UpdateChecker
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.CommandManager
@@ -184,6 +186,7 @@ fun DashboardScreen(
     onOpenPro: () -> Unit = {},
     onOpenGuide: () -> Unit = {},
     onOpenVault: () -> Unit = {},
+    onOpenCommunity: () -> Unit = {},
     onOpenOptionalUpdate: (UpdatePolicy) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -212,7 +215,12 @@ fun DashboardScreen(
         }
     )
 
+    var latestAnnouncement by remember { mutableStateOf<CloudAnnouncement?>(null) }
+
     LaunchedEffect(Unit) {
+        try {
+            latestAnnouncement = MystxCloudClient.fetchAnnouncements().firstOrNull()
+        } catch (_: Throwable) {}
         if (BuildConfig.ENABLE_UPDATER) {
             val info = UpdateChecker.checkForUpdates(BuildConfig.VERSION_NAME)
             if (info != null) {
@@ -588,7 +596,7 @@ fun DashboardScreen(
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = when {
-                            isProUser -> "Unlimited ad-free access active"
+                            isProUser -> "No ads · 500 Built-in AI requests/day active"
                             passRemaining != null -> "6h free pass active · $passRemaining"
                             else -> "Watch 1 video for 6h free, or unlock Pro"
                         },
@@ -616,11 +624,71 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                     MystGradientButton(
-                        text = "Go Pro · ₹40",
+                        text = "Go Pro · ₹100",
                         onClick = onOpenPro,
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+        }
+
+        // Live Announcement / News Banner from api.mystx.in
+        latestAnnouncement?.let { ann ->
+            MystCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(ann.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    MystPill(text = ann.kind.uppercase())
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(ann.body, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        // Mystx V3 Community, Command Packs, Referrals & Rating Row
+        MystCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = "Community & Referrals",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Share .json command packs, chat & earn free Pro days",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                MystTonalButton(text = "Open", onClick = onOpenCommunity)
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MystTonalButton(
+                    text = "Rate Mystx ★",
+                    onClick = {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://mystx.in/contact.html")))
+                        } catch (_: Throwable) {}
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                MystTonalButton(
+                    text = "Vault (@)",
+                    onClick = onOpenVault,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 

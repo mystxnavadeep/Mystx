@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.manager.AuthManager
 import com.mystx.app.ui.components.MystAuroraBackdrop
 import com.mystx.app.ui.components.MystCard
@@ -63,6 +64,8 @@ fun AuthScreen(
     var showPassword by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var otpSent by remember { mutableStateOf(false) }
+    var otpCode by remember { mutableStateOf("") }
     var isError by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -254,6 +257,78 @@ fun AuthScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (otpSent) {
+                        OutlinedTextField(
+                            value = otpCode,
+                            onValueChange = { otpCode = it.filter { ch -> ch.isDigit() }.take(6) },
+                            label = { Text("6-Digit Email OTP") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        MystGradientButton(
+                            text = "Verify Email OTP",
+                            onClick = {
+                                scope.launch {
+                                    isLoading = true
+                                    statusMessage = null
+                                    val res = MystxCloudClient.verifyEmailOtp(context, email, otpCode)
+                                    isLoading = false
+                                    res.fold(
+                                        onSuccess = { session ->
+                                            onAuthSuccess(
+                                                AuthManager.UserAccount(
+                                                    uid = session.userId,
+                                                    email = session.email,
+                                                    displayName = session.displayName,
+                                                    isPro = session.isPaid,
+                                                    plan = session.plan,
+                                                    proExpiresAtMillis = 0L
+                                                )
+                                            )
+                                        },
+                                        onFailure = { err ->
+                                            isError = true
+                                            statusMessage = err.message ?: "Invalid OTP"
+                                        }
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        MystTonalButton(
+                            text = "Sign In / Create Account with Email OTP",
+                            onClick = {
+                                if (email.isBlank() || !email.contains("@")) {
+                                    isError = true
+                                    statusMessage = "Enter your email above first."
+                                } else {
+                                    scope.launch {
+                                        isLoading = true
+                                        statusMessage = null
+                                        val res = MystxCloudClient.sendEmailOtp(email)
+                                        isLoading = false
+                                        res.fold(
+                                            onSuccess = {
+                                                otpSent = true
+                                                isError = false
+                                                statusMessage = "6-digit OTP sent from noreply@mystx.in — check your inbox!"
+                                            },
+                                            onFailure = { err ->
+                                                isError = true
+                                                statusMessage = err.message ?: "Could not send OTP"
+                                            }
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     MystTonalButton(
                         text = "Continue with Google",

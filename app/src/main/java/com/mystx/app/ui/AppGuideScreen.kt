@@ -1,6 +1,11 @@
 package com.mystx.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,10 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.CenterFocusWeak
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,14 +47,25 @@ import com.mystx.app.ui.components.MystDivider
 import com.mystx.app.ui.components.MystGradientButton
 
 /**
- * Clean, distraction-free in-app guide designed with flat Compose hierarchy,
- * Material vector icons (no emojis), and clear step-by-step instructions.
+ * Mystx V3 in-app guide covering the 5-Symbol OS (/, @, !, =, ~),
+ * inbuilt translations (/en, /te, /hi, /teng, /heng), Super Lens, and Pro 500 AI/day.
  */
 @Composable
 fun AppGuideScreen(
     onBack: () -> Unit,
     onStartTour: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+
+    fun copySample(sample: String) {
+        try {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("Mystx Trigger", sample))
+            Toast.makeText(context, "Copied \"$sample\" — try pasting in any chat!", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -70,96 +87,90 @@ fun AppGuideScreen(
             }
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = "How to Use Mystx",
+                text = "How to Use Mystx V3",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
             )
         }
 
-        GuideSectionLabel("GETTING STARTED")
-
-        GuideStepCard(
-            icon = Icons.Outlined.Key,
-            step = "Step 1",
-            title = "Add a Free AI API Key",
-            body = "Open the Keys tab and paste a free Google Gemini or Groq API key. Your keys stay encrypted on your device in Android Keystore and are never uploaded to our servers."
-        )
-
-        GuideStepCard(
-            icon = Icons.Outlined.AccessibilityNew,
-            step = "Step 2",
-            title = "Enable Typing Assistant (Optional)",
-            body = "Tap Enable on the Home screen to use inline commands like ?fix in any app. On Android 13+, if you see 'Restricted setting', tap App Info -> Allow restricted settings first."
-        )
-
-        GuideSectionLabel("4 WAYS TO USE MYSTX")
+        GuideSectionLabel("THE 5 MYSTX SYMBOLS (TAP TO COPY EXAMPLE)")
 
         MystCard {
-            Text(
-                text = "Interactive Quick Guide",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Highlight each button step-by-step — learn how to enable Mystx, add API keys, and create custom slash commands.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            MystGradientButton(
-                text = "Start Interactive Tour",
-                onClick = onStartTour,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        MystCard {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                FeatureGuideRow(
-                    icon = Icons.Outlined.AutoAwesome,
-                    title = "Type Commands Anywhere",
-                    description = "Type a sentence followed by ?fix, ?improve, ?formal, or ?reply in WhatsApp, Instagram, or Gmail. Type ? alone to open the draggable command bar."
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val symbols = listOf(
+                    Triple("/", "AI Commands & Translations", "/te Good morning bro"),
+                    Triple("@", "Encrypted Vault (Emails, UPI, Links)", "@email"),
+                    Triple("!", "Instant App Launcher & Actions", "!whatsapp"),
+                    Triple("=", "0ms Math, Currency & Unit Converter", "=2500*12"),
+                    Triple("~", "Super Lens (Translate · Solve · QR · Reply)", "~")
                 )
-                MystDivider()
-                FeatureGuideRow(
-                    icon = Icons.Outlined.TextFields,
-                    title = "Highlight Text in Any App",
-                    description = "Select any text and tap Mystx Commands or Mystx Explain from the Android text menu — works even without Accessibility permission."
-                )
-                MystDivider()
-                FeatureGuideRow(
-                    icon = Icons.Outlined.Image,
-                    title = "Explain Screenshots & Photos",
-                    description = "Share any screenshot, note, or diagram from your gallery to Mystx Explain to get instant AI explanations and ask follow-up questions."
-                )
-                MystDivider()
-                FeatureGuideRow(
-                    icon = Icons.Outlined.PictureAsPdf,
-                    title = "Study with Built-in PDF Reader",
-                    description = "Tap Read PDF on Home, highlight any paragraph, and tap Mystx Explain for live-streamed explanations and follow-up mini-chat."
-                )
+                symbols.forEachIndexed { idx, (sym, desc, sample) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { copySample(sample) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = sym,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = desc,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Try: $sample",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    if (idx < symbols.lastIndex) {
+                        MystDivider()
+                    }
+                }
             }
         }
 
-        GuideSectionLabel("QUICK COMMANDS")
+        GuideSectionLabel("INBUILT SLASH COMMANDS")
 
         MystCard {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val shortcuts = listOf(
-                    "?fix" to "Fix grammar & spelling",
-                    "?improve" to "Make text clearer & smoother",
-                    "?shorten" to "Summarize into fewer words",
-                    "?expand" to "Add helpful detail",
-                    "?formal" to "Rewrite in professional tone",
-                    "?reply" to "Draft a smart reply from screen context",
-                    "?tr" to "Translate into your chosen language"
+                    "/en" to "Translate any text to clean English",
+                    "/te" to "Translate to natural Telugu",
+                    "/hi" to "Translate to natural Hindi",
+                    "/teng" to "Translate to Tenglish (Telugu in English letters)",
+                    "/heng" to "Translate to Hinglish (Hindi in English letters)",
+                    "/fix" to "Fix grammar & spelling instantly",
+                    "/reply" to "Draft a smart reply from screen context",
+                    "/formal" to "Rewrite in polished professional tone"
                 )
                 shortcuts.forEachIndexed { idx, (trigger, desc) ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { copySample(trigger) },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -191,13 +202,80 @@ fun AppGuideScreen(
             }
         }
 
-        GuideSectionLabel("FREE ACCESS & PRO")
+        GuideSectionLabel("GETTING STARTED")
+
+        GuideStepCard(
+            icon = Icons.Outlined.AccessibilityNew,
+            step = "Step 1",
+            title = "Enable Typing Assistant & UPI Safe Mode",
+            body = "Tap Enable on Home to use /, @, !, =, and ~ in any app. Passwords and banking screens are automatically protected with UPI Safe Mode."
+        )
+
+        GuideStepCard(
+            icon = Icons.Outlined.Key,
+            step = "Step 2",
+            title = "Use Built-in Pro AI or Your Own Free Keys",
+            body = "Mystx Pro includes 500 Built-in AI requests/day with zero setup. Free users can also add free Gemini, Sarvam, or OpenCode keys in the Keys tab — encrypted on-device in Android Keystore."
+        )
+
+        MystCard {
+            Text(
+                text = "Interactive Quick Tour",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Walk through each tab step-by-step — learn how to trigger AI commands, use Super Lens, and import Community command packs.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            MystGradientButton(
+                text = "Start Interactive Tour",
+                onClick = onStartTour,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        GuideSectionLabel("SUPER POWERS")
+
+        MystCard {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                FeatureGuideRow(
+                    icon = Icons.Outlined.CenterFocusWeak,
+                    title = "Super Lens (~)",
+                    description = "Type ~ anywhere to open the 5-mode on-screen overlay: Translate in-place (13 languages), Solve math/MCQs, Summarize, Smart Reply, or Scan QR/UPI links."
+                )
+                MystDivider()
+                FeatureGuideRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "Community Command Packs",
+                    description = "Browse and import one-tap .json command packs shared by other Mystx users right from the Community Hub."
+                )
+                MystDivider()
+                FeatureGuideRow(
+                    icon = Icons.Outlined.PictureAsPdf,
+                    title = "Built-in PDF Study Reader",
+                    description = "Tap Read PDF on Home, highlight any paragraph, and get instant AI explanations and follow-up Q&A."
+                )
+                MystDivider()
+                FeatureGuideRow(
+                    icon = Icons.Outlined.Shield,
+                    title = "AES-256 Encrypted Vault (@)",
+                    description = "Save emails, addresses, UPI IDs, and links securely on-device and paste them anywhere by typing @alias."
+                )
+            }
+        }
+
+        GuideSectionLabel("FREE ACCESS & MYSTX PRO")
 
         GuideStepCard(
             icon = Icons.Outlined.WorkspacePremium,
-            step = "Access",
-            title = "6-Hour Free Pass or Mystx Pro",
-            body = "Free users can watch 1 short video ad to unlock 6 hours of unlimited AI commands. Upgrade to Mystx Pro (₹40/month or ₹200/year via UPI) for zero ads forever."
+            step = "Mystx Pro",
+            title = "500 Built-in AI/day · Zero Ads",
+            body = "Upgrade to Mystx Pro for ₹100/month or ₹550/6 months via UPI to unlock 500 Built-in AI requests/day with multi-provider failover and completely ad-free usage. Free users can watch 1 short ad to unlock 6 hours of access."
         )
     }
 }

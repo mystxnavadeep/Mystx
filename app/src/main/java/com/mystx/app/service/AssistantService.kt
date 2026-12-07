@@ -320,7 +320,7 @@ class AssistantService : AccessibilityService() {
         cachedPrefix = commandManager.getTriggerPrefix()
         cachedTranslatePrefix = "${cachedPrefix}translate:"
         val cmds = commandManager.getCommands()
-        triggerLastChars = cmds.mapNotNull { it.trigger.lastOrNull() }.toSet()
+        triggerLastChars = (cmds.mapNotNull { it.trigger.lastOrNull() } + CommandManager.QUICK_TRANSLATE_LAST_CHARS).toSet()
         lastTriggerRefresh = System.currentTimeMillis()
     }
 

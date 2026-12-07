@@ -87,12 +87,11 @@ enum class MystUiStyle(
     );
 
     companion object {
-        fun fromKey(key: String?): MystUiStyle =
-            entries.firstOrNull { it.key == key } ?: LIQUID_GLASS
+        fun fromKey(key: String?): MystUiStyle = WARM_EDITORIAL
     }
 }
 
-val LocalMystUiStyle = staticCompositionLocalOf { MystUiStyle.LIQUID_GLASS }
+val LocalMystUiStyle = staticCompositionLocalOf { MystUiStyle.WARM_EDITORIAL }
 
 val Poppins = FontFamily(
     Font(R.font.poppins_regular, FontWeight.Normal),

@@ -199,12 +199,12 @@ fun QuickStartScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Step $step of 2 · Ready in 30 seconds",
+                        text = "Step $step of 3 · Ready in 30 seconds",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (allRequiredPermissionsGranted && step == 2) {
+                if (allRequiredPermissionsGranted && step >= 2) {
                     TextButton(onClick = onComplete) {
                         Text(
                             text = "Skip",
@@ -231,10 +231,18 @@ fun QuickStartScreen(
                 )
                 StepIndicatorChip(
                     number = "2",
-                    label = "API Keys",
+                    label = "AI Setup",
                     active = step == 2,
-                    done = keys.isNotEmpty(),
+                    done = keys.isNotEmpty() || step == 3,
                     onClick = { if (allRequiredPermissionsGranted) step = 2 },
+                    modifier = Modifier.weight(1f)
+                )
+                StepIndicatorChip(
+                    number = "3",
+                    label = "5 Symbols",
+                    active = step == 3,
+                    done = false,
+                    onClick = { if (allRequiredPermissionsGranted) step = 3 },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -435,7 +443,7 @@ fun QuickStartScreen(
 
                 MystGradientButton(
                     text = if (allRequiredPermissionsGranted) {
-                        "Next: Add API Keys →"
+                        "Next: AI Setup →"
                     } else if (!serviceEnabled) {
                         "Enable Accessibility to Continue"
                     } else if (!shortcutReady) {
@@ -459,8 +467,30 @@ fun QuickStartScreen(
                     enabled = allRequiredPermissionsGranted,
                     modifier = Modifier.fillMaxWidth()
                 )
-            } else {
-                // STEP 2: ADD API KEYS (MULTI-KEY LOAD BALANCING + GROQ FAILOVER)
+            } else if (step == 2) {
+                // STEP 2: BUILT-IN PRO AI OR OPTIONAL FREE API KEYS
+                MystCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Built-in Pro AI (Zero Keys Needed)",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        MystPill(text = "500/DAY")
+                    }
+                    Spacer(modifier = Modifier.height(5.dp))
+                    Text(
+                        text = "Mystx Pro (₹100/mo or ₹550/6mo) includes 500 Built-in AI requests/day with auto-failover and zero ads. Using the free plan? Add your own free Gemini or Sarvam key below.",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 MystCard {
                     Text(
                         text = "Add Your API Keys",
@@ -662,7 +692,169 @@ fun QuickStartScreen(
                         modifier = Modifier.weight(0.4f)
                     )
                     MystGradientButton(
-                        text = if (keys.isNotEmpty()) "Finish Setup →" else "Continue Without Key",
+                        text = "Next: 5 Symbols →",
+                        onClick = { step = 3 },
+                        modifier = Modifier.weight(0.6f)
+                    )
+                }
+            } else {
+                // STEP 3: INTERACTIVE 5-SYMBOL CHEAT SHEET (/, @, !, =, ~)
+                MystCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Master the 5 Mystx Symbols",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        MystPill(text = "WORKS ANYWHERE")
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Type any of these 5 triggers inside WhatsApp, Instagram, Gmail, or Notes. Tap any row to copy a ready-to-try example.",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    val triggers = listOf(
+                        Triple("/", "AI Commands & Translations", "/te Good morning bro"),
+                        Triple("@", "Encrypted Vault (Email, UPI, Links)", "@email"),
+                        Triple("!", "Instant App Launcher", "!whatsapp"),
+                        Triple("=", "0ms Math & Currency Converter", "=2500*12"),
+                        Triple("~", "Super Lens (Translate · Solve · QR)", "~")
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        triggers.forEachIndexed { idx, (sym, desc, sample) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        try {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("Mystx Sample", sample))
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            statusIsError = false
+                                            statusMessage = "Copied \"$sample\" — try pasting in any app!"
+                                        } catch (_: Exception) {}
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = sym,
+                                        fontSize = 17.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = desc,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Try: $sample",
+                                        fontSize = 12.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            if (idx < triggers.lastIndex) MystDivider()
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    MystDivider()
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text(
+                        text = "Inbuilt 1-Word Translations",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("/en", "/te", "/hi", "/teng", "/heng").forEach { cmd ->
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        try {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("Mystx Command", "$cmd "))
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            statusIsError = false
+                                            statusMessage = "Copied \"$cmd \" — type text after it in any app!"
+                                        } catch (_: Exception) {}
+                                    },
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = cmd,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    statusMessage?.let { msg ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = msg,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MystTonalButton(
+                        text = "← Back",
+                        onClick = { step = 2 },
+                        modifier = Modifier.weight(0.4f)
+                    )
+                    MystGradientButton(
+                        text = "Start Using Mystx →",
                         onClick = onComplete,
                         modifier = Modifier.weight(0.6f)
                     )

@@ -10,12 +10,10 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ListenerRegistration
 import com.mystx.app.BuildConfig
 import com.mystx.app.MainActivity
 import com.mystx.app.R
+import com.mystx.app.api.MystxCloudClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -52,8 +50,11 @@ object ForceUpdateManager {
     private const val CHANNEL_ID = "mystx_mandatory_updates"
     private const val NOTIF_ID_UPDATE = 9401
     private const val BG_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours
-    private const val FIRESTORE_UPDATE_DOC_URL =
-        "https://firestore.googleapis.com/v1/projects/mystx-by-navadeep/databases/(default)/documents/app_config/update"
+    private const val API_ANNOUNCEMENTS_URL = "${MystxCloudClient.API_BASE_URL}/announcements"
+
+    interface PolicyObserver {
+        fun remove()
+    }
 
     @Volatile
     var isAppInForeground: Boolean = false
@@ -95,45 +96,33 @@ object ForceUpdateManager {
     }
 
     /**
-     * Real-time Firestore listener — attach in MainActivity (foreground only) and remove in onDispose.
+     * Checks live update announcements from api.mystx.in/announcements on foreground open.
      */
     fun observeUpdatePolicy(
         context: Context,
         onPolicyChanged: (UpdatePolicy?) -> Unit
-    ): ListenerRegistration? {
+    ): PolicyObserver? {
         if (!BuildConfig.ENABLE_UPDATER) return null
         val appCtx = context.applicationContext
-        return try {
-            FirebaseFirestore.getInstance()
-                .collection("app_config")
-                .document("update")
-                .addSnapshotListener { snap, err ->
-                    if (err != null || snap == null || !snap.exists()) return@addSnapshotListener
-                    val policy = parseSnapshot(snap) ?: return@addSnapshotListener
-                    savePolicy(appCtx, policy)
-                    onPolicyChanged(policy)
-                    if (policy.isUpdateRequired && !isAppInForeground) {
-                        postUpdateAvailableNotification(appCtx, policy)
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val worker = Thread {
+            try {
+                val policy = fetchUpdatePolicyBlocking(appCtx, notifyIfBackground = false)
+                if (!cancelled.get() && policy != null) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        if (!cancelled.get()) onPolicyChanged(policy)
                     }
                 }
-        } catch (_: Exception) {
-            null
+            } catch (_: Exception) {
+            }
         }
-    }
-
-    private fun parseSnapshot(snap: DocumentSnapshot): UpdatePolicy? {
-        val minCode = (snap.getLong("min_version_code") ?: 0L).toInt()
-        val apkUrl = snap.getString("apk_url")?.trim().orEmpty()
-        if (minCode <= 0 || apkUrl.isBlank()) return null
-        return UpdatePolicy(
-            minVersionCode = minCode,
-            latestVersionName = snap.getString("latest_version_name")?.trim().orEmpty().ifBlank { "Latest" },
-            apkUrl = apkUrl,
-            changelog = snap.getString("changelog")?.trim().orEmpty()
-                .ifBlank { "Important improvements and new features." },
-            forceUpdate = snap.getBoolean("force_update") ?: true,
-            donateUpi = snap.getString("donate_upi")?.trim().orEmpty().ifBlank { "8106379443@fam" }
-        )
+        worker.isDaemon = true
+        worker.start()
+        return object : PolicyObserver {
+            override fun remove() {
+                cancelled.set(true)
+            }
+        }
     }
 
     /**
@@ -167,38 +156,58 @@ object ForceUpdateManager {
         context: Context,
         notifyIfBackground: Boolean = false
     ): UpdatePolicy? = withContext(Dispatchers.IO) {
-        if (!BuildConfig.ENABLE_UPDATER) return@withContext null
+        fetchUpdatePolicyBlocking(context, notifyIfBackground)
+    }
+
+    private fun fetchUpdatePolicyBlocking(
+        context: Context,
+        notifyIfBackground: Boolean
+    ): UpdatePolicy? {
+        if (!BuildConfig.ENABLE_UPDATER) return null
         var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(FIRESTORE_UPDATE_DOC_URL).openConnection() as HttpURLConnection).apply {
+        return try {
+            conn = (URL(API_ANNOUNCEMENTS_URL).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 8_000
                 readTimeout = 8_000
             }
-            if (conn.responseCode != 200) return@withContext getCachedPolicy(context)
+            if (conn.responseCode != 200) return getCachedPolicy(context)
 
             val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val fields = JSONObject(body).optJSONObject("fields") ?: return@withContext getCachedPolicy(context)
-
-            val minCode = fields.optJSONObject("min_version_code")?.optString("integerValue")?.toIntOrNull() ?: 0
-            val latestName = fields.optJSONObject("latest_version_name")?.optString("stringValue").orEmpty().ifBlank { "Latest" }
-            val apkUrl = fields.optJSONObject("apk_url")?.optString("stringValue").orEmpty().trim()
-            val changelog = fields.optJSONObject("changelog")?.optString("stringValue").orEmpty()
-                .ifBlank { "Important improvements and security updates." }
-            val force = fields.optJSONObject("force_update")?.optBoolean("booleanValue", true) ?: true
-            val donateUpi = fields.optJSONObject("donate_upi")?.optString("stringValue").orEmpty().ifBlank { DEFAULT_DONATE_UPI }
-
-            val policy = UpdatePolicy(minCode, latestName, apkUrl, changelog, force, donateUpi)
-            savePolicy(context, policy)
-
-            if (notifyIfBackground && policy.isUpdateRequired && !isAppInForeground) {
-                postUpdateAvailableNotification(context, policy)
+            val arr = JSONObject(body).optJSONArray("announcements") ?: return getCachedPolicy(context)
+            var matched: UpdatePolicy? = null
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val minCode = o.optInt("min_version_code", 0)
+                val apkUrl = o.optString("apk_url", "").trim()
+                val kind = o.optString("kind", "").lowercase()
+                if (minCode > 0 && apkUrl.startsWith("https://")) {
+                    val donateUpi = o.optString("donate_upi", "").trim().ifBlank { DEFAULT_DONATE_UPI }
+                    matched = UpdatePolicy(
+                        minVersionCode = minCode,
+                        latestVersionName = o.optString("title", "Latest").ifBlank { "Latest" },
+                        apkUrl = apkUrl,
+                        changelog = o.optString("body", "Important improvements and new features.")
+                            .ifBlank { "Important improvements and new features." },
+                        forceUpdate = kind == "force_update" || kind == "update",
+                        donateUpi = donateUpi
+                    )
+                    break
+                }
             }
-            policy
+            if (matched != null) {
+                savePolicy(context, matched)
+                if (notifyIfBackground && matched.isUpdateRequired && !isAppInForeground) {
+                    postUpdateAvailableNotification(context, matched)
+                }
+                matched
+            } else {
+                getCachedPolicy(context)
+            }
         } catch (_: Exception) {
             getCachedPolicy(context)
         } finally {
-            conn?.disconnect()
+            try { conn?.disconnect() } catch (_: Exception) {}
         }
     }
 

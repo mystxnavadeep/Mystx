@@ -109,6 +109,7 @@ class ScreenTranslateOverlay(
             }
 
             dismissCallback = onDismissed
+            MystxLensOcrEngine.warmUp()
             var activeMode = initialMode
             var activeLang = initialLangOverride ?: getSavedLanguage()
             if (initialLangOverride != null) saveLanguage(initialLangOverride)
@@ -146,7 +147,7 @@ class ScreenTranslateOverlay(
             val resultSheetContainer = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 visibility = View.GONE
-                background = pillBg("#F50B101B", 18, "#6634D399")
+                background = pillBg("#F7FAF8F3", 18, "#B30F766E")
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 elevation = dp(12).toFloat()
             }
@@ -178,21 +179,38 @@ class ScreenTranslateOverlay(
                 val safeBottom = dm.heightPixels - dp(92)
                 lastCopyText = pairs.joinToString("\n") { it.second }
 
-                pairs.forEach { (block, translated) ->
+                val minLeft = dp(8)
+                val maxLeft = (screenW - dp(112)).coerceAtLeast(minLeft)
+                val maxTop = (safeBottom - dp(36)).coerceAtLeast(safeTop)
+
+                val placedBottoms = ArrayList<Pair<Int, Int>>() // (leftX, bottomY) to prevent overlap
+                val minGapY = dp(34)
+
+                pairs.take(28).forEachIndexed { idx, (block, translated) ->
+                    if (translated.isBlank()) return@forEachIndexed
                     val b = block.bounds
-                    val clampedLeft = b.left.coerceIn(dp(8), (screenW - dp(96)).coerceAtLeast(dp(8)))
-                    val clampedTop = b.top.coerceIn(safeTop, (safeBottom - dp(36)).coerceAtLeast(safeTop))
-                    val availW = (screenW - clampedLeft - dp(8)).coerceAtLeast(dp(88))
-                    val targetW = b.width().coerceIn(dp(96), availW)
+                    val clampedLeft = if (maxLeft <= minLeft) minLeft else b.left.coerceIn(minLeft, maxLeft)
+                    var clampedTop = if (maxTop <= safeTop) safeTop else b.top.coerceIn(safeTop, maxTop)
+                    for ((prevX, prevBottom) in placedBottoms) {
+                        if (kotlin.math.abs(prevX - clampedLeft) < dp(110) && clampedTop < prevBottom) {
+                            clampedTop = prevBottom.coerceAtMost(maxTop)
+                        }
+                    }
+                    placedBottoms.add(clampedLeft to (clampedTop + minGapY))
+
+                    val availW = (screenW - clampedLeft - dp(8)).coerceAtLeast(dp(64))
+                    val minW = dp(88).coerceAtMost(availW)
+                    val targetW = b.width().coerceIn(minW, availW)
 
                     val bubble = TextView(context).apply {
                         text = translated
-                        setTextColor(Color.parseColor("#F8FAFC"))
+                        setTextColor(Color.parseColor("#1C1917"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         typeface = Typeface.DEFAULT_BOLD
-                        background = pillBg("#F20B1220", 12, "#8034D399")
+                        background = pillBg("#F5FAF8F3", 12, "#CC0F766E")
                         setPadding(dp(10), dp(6), dp(10), dp(6))
                         elevation = dp(6).toFloat()
+                        alpha = 0f
                         setOnClickListener {
                             copyToClipboard(translated)
                             Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
@@ -207,6 +225,7 @@ class ScreenTranslateOverlay(
                         topMargin = clampedTop
                     }
                     inPlaceLayer.addView(bubble, lp)
+                    bubble.animate().alpha(1f).setStartDelay((idx * 18L).coerceAtMost(180L)).setDuration(140L).start()
                 }
                 hasActiveResult = true
             }
@@ -221,18 +240,35 @@ class ScreenTranslateOverlay(
                 header.addView(
                     TextView(context).apply {
                         text = title
-                        setTextColor(Color.parseColor("#34D399"))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setTextColor(Color.parseColor("#0F766E"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         typeface = Typeface.DEFAULT_BOLD
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     }
                 )
+                if (lastCopyText.isNotBlank()) {
+                    header.addView(
+                        TextView(context).apply {
+                            text = "Copy All"
+                            setTextColor(Color.parseColor("#0F766E"))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                            typeface = Typeface.DEFAULT_BOLD
+                            background = pillBg("#E6F4F1", 10, "#4D0F766E")
+                            setPadding(dp(10), dp(4), dp(10), dp(4))
+                            setOnClickListener {
+                                copyToClipboard(lastCopyText)
+                                Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                }
                 header.addView(
                     TextView(context).apply {
                         text = "Hide"
-                        setTextColor(Color.parseColor("#CBD5E1"))
+                        setTextColor(Color.parseColor("#57534E"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                        setPadding(dp(10), dp(3), dp(4), dp(3))
+                        typeface = Typeface.DEFAULT_BOLD
+                        setPadding(dp(12), dp(3), dp(4), dp(3))
                         setOnClickListener { clearResults() }
                     }
                 )
@@ -261,7 +297,9 @@ class ScreenTranslateOverlay(
                         )
                     }
                 }
+                resultSheetContainer.alpha = 0f
                 resultSheetContainer.visibility = View.VISIBLE
+                resultSheetContainer.animate().alpha(1f).setDuration(140L).start()
                 hasActiveResult = true
             }
 
@@ -278,10 +316,10 @@ class ScreenTranslateOverlay(
             }
             val titlePill = TextView(context).apply {
                 text = "Mystx Super Lens"
-                setTextColor(Color.WHITE)
+                setTextColor(Color.parseColor("#1C1917"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = pillBg("#E80B101B", 20, "#6634D399")
+                background = pillBg("#F2FAF8F3", 20, "#990F766E")
                 setPadding(dp(14), dp(7), dp(14), dp(7))
             }
             titleRow.addView(titlePill)
@@ -325,10 +363,10 @@ class ScreenTranslateOverlay(
             val primaryBtn = TextView(context).apply {
                 text = activeMode.actionLabel
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#042F2E"))
+                setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = pillBg("#10B981", 24, "#6EE7B7")
+                background = pillBg("#0F766E", 24, "#99F6E4")
                 setPadding(dp(16), dp(12), dp(16), dp(12))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = dp(8)
@@ -339,11 +377,11 @@ class ScreenTranslateOverlay(
                 modeButtons.forEach { (m, tv) ->
                     val sel = m == activeMode
                     tv.background = pillBg(
-                        if (sel) "#34D399" else "#E0141B29",
+                        if (sel) "#0F766E" else "#F0FAF8F3",
                         16,
-                        if (sel) "#A7F3D0" else "#40FFFFFF"
+                        if (sel) "#0F766E" else "#590F766E"
                     )
-                    tv.setTextColor(if (sel) Color.parseColor("#042F2E") else Color.WHITE)
+                    tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#1C1917"))
                 }
                 langScroll.visibility = if (activeMode == LensMode.TRANSLATE || activeMode == LensMode.REPLY) {
                     View.VISIBLE
@@ -380,11 +418,11 @@ class ScreenTranslateOverlay(
                 langButtons.forEach { (lang, tv) ->
                     val selected = lang == activeLang
                     tv.background = pillBg(
-                        if (selected) "#10B981" else "#D9141B29",
+                        if (selected) "#0F766E" else "#EBFAF8F3",
                         14,
-                        if (selected) "#6EE7B7" else "#33FFFFFF"
+                        if (selected) "#0F766E" else "#4D0F766E"
                     )
-                    tv.setTextColor(if (selected) Color.parseColor("#042F2E") else Color.WHITE)
+                    tv.setTextColor(if (selected) Color.WHITE else Color.parseColor("#1C1917"))
                 }
             }
 
@@ -458,7 +496,7 @@ class ScreenTranslateOverlay(
                                     col.addView(
                                         TextView(context).apply {
                                             text = result.body
-                                            setTextColor(Color.parseColor("#F8FAFC"))
+                                            setTextColor(Color.parseColor("#1C1917"))
                                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                                             setLineSpacing(dp(3).toFloat(), 1f)
                                         }
@@ -474,9 +512,9 @@ class ScreenTranslateOverlay(
                                         col.addView(
                                             TextView(context).apply {
                                                 text = "💬  $reply"
-                                                setTextColor(Color.WHITE)
+                                                setTextColor(Color.parseColor("#1C1917"))
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                                                background = pillBg("#1C2538", 12, "#4034D399")
+                                                background = pillBg("#FFFFFF", 12, "#660F766E")
                                                 setPadding(dp(12), dp(10), dp(12), dp(10))
                                                 layoutParams = LinearLayout.LayoutParams(
                                                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -510,7 +548,7 @@ class ScreenTranslateOverlay(
 
                                         val row = LinearLayout(context).apply {
                                             orientation = LinearLayout.VERTICAL
-                                            background = pillBg("#1C2538", 12, "#4034D399")
+                                            background = pillBg("#FFFFFF", 12, "#660F766E")
                                             setPadding(dp(12), dp(10), dp(12), dp(10))
                                             layoutParams = LinearLayout.LayoutParams(
                                                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -520,7 +558,7 @@ class ScreenTranslateOverlay(
                                         row.addView(
                                             TextView(context).apply {
                                                 text = "${qr.displayLabel} · $detailHint"
-                                                setTextColor(if (isCleartextHttp) Color.parseColor("#FBBF24") else Color.parseColor("#34D399"))
+                                                setTextColor(if (isCleartextHttp) Color.parseColor("#B45309") else Color.parseColor("#0F766E"))
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                                                 typeface = Typeface.DEFAULT_BOLD
                                             }
@@ -528,7 +566,7 @@ class ScreenTranslateOverlay(
                                         row.addView(
                                             TextView(context).apply {
                                                 text = qr.rawValue
-                                                setTextColor(Color.WHITE)
+                                                setTextColor(Color.parseColor("#1C1917"))
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                                             }
                                         )
@@ -539,10 +577,10 @@ class ScreenTranslateOverlay(
                                         actions.addView(
                                             TextView(context).apply {
                                                 text = "Copy"
-                                                setTextColor(Color.WHITE)
+                                                setTextColor(Color.parseColor("#1C1917"))
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                                                 typeface = Typeface.DEFAULT_BOLD
-                                                background = pillBg("#2B364E", 10, "#40FFFFFF")
+                                                background = pillBg("#F2EFE9", 10, "#4D0F766E")
                                                 setPadding(dp(12), dp(6), dp(12), dp(6))
                                                 setOnClickListener {
                                                     copyToClipboard(qr.rawValue)
@@ -555,10 +593,10 @@ class ScreenTranslateOverlay(
                                             actions.addView(
                                                 TextView(context).apply {
                                                     text = if (isUpi) "Open UPI App" else "Open Link"
-                                                    setTextColor(Color.parseColor("#06130E"))
+                                                    setTextColor(Color.WHITE)
                                                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                                                     typeface = Typeface.DEFAULT_BOLD
-                                                    background = pillBg("#34D399", 10, "#80FFFFFF")
+                                                    background = pillBg("#0F766E", 10, "#80FFFFFF")
                                                     setPadding(dp(12), dp(6), dp(12), dp(6))
                                                     layoutParams = LinearLayout.LayoutParams(
                                                         ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -603,10 +641,10 @@ class ScreenTranslateOverlay(
             val copyBtn = TextView(context).apply {
                 text = "Copy"
                 gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
+                setTextColor(Color.parseColor("#1C1917"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = pillBg("#E6141B29", 24, "#40FFFFFF")
+                background = pillBg("#F2FAF8F3", 24, "#800F766E")
                 setPadding(dp(15), dp(12), dp(15), dp(12))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -631,10 +669,10 @@ class ScreenTranslateOverlay(
             val closeBtn = TextView(context).apply {
                 text = "Close"
                 gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
+                setTextColor(Color.parseColor("#57534E"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = pillBg("#E61E293B", 24, "#40FFFFFF")
+                background = pillBg("#F2EFE9", 24, "#6657534E")
                 setPadding(dp(15), dp(12), dp(15), dp(12))
                 setOnClickListener { dismiss() }
             }
