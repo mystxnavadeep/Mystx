@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -216,6 +217,7 @@ fun DashboardScreen(
     )
 
     var latestAnnouncement by remember { mutableStateOf<CloudAnnouncement?>(null) }
+    var mystxAiUsage by remember { mutableStateOf(MystxCloudClient.getDailyUsage(context)) }
 
     LaunchedEffect(Unit) {
         try {
@@ -257,6 +259,8 @@ fun DashboardScreen(
             dailyCounts = statsManager.dailyCounts()
             showKilledBanner = killed
             batteryUnrestricted = isBatteryUnrestricted(context)
+            withContext(Dispatchers.IO) { MystxCloudClient.syncProfile(context) }
+            mystxAiUsage = MystxCloudClient.getDailyUsage(context)
         }
     }
 
@@ -629,6 +633,62 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+        }
+
+        // Mystx AI Daily Usage & Mode Card (Pro: Mystx AI vs BYOK · Expired: Renew CTA)
+        if (mystxAiUsage.isProActive || mystxAiUsage.isExpired || mystxAiUsage.usedToday > 0) {
+            MystCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when {
+                                mystxAiUsage.isProActive && mystxAiUsage.usingMystxAi -> "Mystx AI Active"
+                                mystxAiUsage.isProActive -> "Pro Active · Using BYOK"
+                                else -> "Pro Expired · Using BYOK"
+                            },
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${mystxAiUsage.usedToday} / ${mystxAiUsage.dailyLimit} Mystx AI requests today · ${mystxAiUsage.remaining} left",
+                            fontSize = 11.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (mystxAiUsage.isProActive) {
+                        MystTonalButton(
+                            text = if (mystxAiUsage.usingMystxAi) "Use BYOK" else "Use Mystx AI",
+                            onClick = {
+                                val next = !mystxAiUsage.usingMystxAi
+                                MystxCloudClient.setPreferMystxAi(context, next)
+                                mystxAiUsage = MystxCloudClient.getDailyUsage(context)
+                            }
+                        )
+                    } else {
+                        MystTonalButton(
+                            text = "Renew Pro",
+                            onClick = onOpenPro
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                val pct = (mystxAiUsage.usedToday.toFloat() / mystxAiUsage.dailyLimit.toFloat()).coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { pct },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = if (mystxAiUsage.isExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
             }
         }
 

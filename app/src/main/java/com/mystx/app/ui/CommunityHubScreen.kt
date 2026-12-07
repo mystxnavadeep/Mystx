@@ -2,6 +2,7 @@ package com.mystx.app.ui
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,11 +10,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -21,10 +25,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,6 +51,7 @@ import com.mystx.app.ui.components.MystPill
 import com.mystx.app.ui.components.MystTonalButton
 import kotlinx.coroutines.launch
 import org.json.JSONArray
+import org.json.JSONObject
 
 @Composable
 fun CommunityHubScreen(
@@ -105,26 +112,119 @@ fun CommunityHubScreen(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
+                    var showShareDialog by remember { mutableStateOf(false) }
+                    var shareTitle by remember { mutableStateOf("") }
+                    val shareCategory = "Productivity"
+                    val allMyCommands = remember(showShareDialog) { commandManager.getCommands() }
+                    val selectedTriggers = remember(showShareDialog) { mutableStateListOf<String>() }
+
                     MystTonalButton(
-                        text = "Share My Pack",
-                        onClick = {
-                            scope.launch {
-                                val exported = commandManager.exportCommands()
-                                val res = MystxCloudClient.publishCommunityCommand(
-                                    context,
-                                    title = "My Mystx Command Pack",
-                                    category = "Productivity",
-                                    commandJson = exported
-                                )
-                                Toast.makeText(
-                                    context,
-                                    res.fold({ "Pack shared to Community!" }, { it.message ?: "Sign in first" }),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                packs = MystxCloudClient.fetchCommunityCommands()
-                            }
-                        }
+                        text = "Share Pack",
+                        onClick = { showShareDialog = true }
                     )
+
+                    if (showShareDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showShareDialog = false },
+                            title = { Text("Share Selected Commands", fontWeight = FontWeight.Bold) },
+                            text = {
+                                Column(
+                                    modifier = Modifier.heightIn(max = 380.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = shareTitle,
+                                        onValueChange = { shareTitle = it },
+                                        label = { Text("Pack Name (e.g. Telugu Chat Pack)") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Text(
+                                        text = "Select ONLY the commands you want to share (${selectedTriggers.size} selected):",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    LazyColumn(
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        items(allMyCommands, key = { it.trigger }) { cmd ->
+                                            val checked = selectedTriggers.contains(cmd.trigger)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        if (checked) selectedTriggers.remove(cmd.trigger)
+                                                        else selectedTriggers.add(cmd.trigger)
+                                                    }
+                                                    .padding(vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Checkbox(
+                                                    checked = checked,
+                                                    onCheckedChange = {
+                                                        if (it) {
+                                                            if (!selectedTriggers.contains(cmd.trigger)) selectedTriggers.add(cmd.trigger)
+                                                        } else {
+                                                            selectedTriggers.remove(cmd.trigger)
+                                                        }
+                                                    }
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(cmd.trigger, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                                    Text(
+                                                        cmd.prompt.take(55),
+                                                        fontSize = 11.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        val chosen = allMyCommands.filter { selectedTriggers.contains(it.trigger) }
+                                        if (chosen.isEmpty()) {
+                                            Toast.makeText(context, "Select at least 1 command to share", Toast.LENGTH_SHORT).show()
+                                            return@TextButton
+                                        }
+                                        val arr = JSONArray()
+                                        chosen.forEach { c ->
+                                            arr.put(JSONObject().apply {
+                                                put("trigger", c.trigger)
+                                                put("prompt", c.prompt)
+                                                put("promptTemplate", c.prompt)
+                                                put("type", c.type.name)
+                                            })
+                                        }
+                                        val packName = shareTitle.trim().ifBlank { "${chosen.first().trigger} Pack (${chosen.size})" }
+                                        showShareDialog = false
+                                        scope.launch {
+                                            val res = MystxCloudClient.publishCommunityCommand(
+                                                context,
+                                                title = packName,
+                                                category = shareCategory,
+                                                commandJson = arr.toString()
+                                            )
+                                            Toast.makeText(
+                                                context,
+                                                res.fold({ "Shared ${chosen.size} command(s)!" }, { it.message ?: "Sign in first" }),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            packs = MystxCloudClient.fetchCommunityCommands()
+                                        }
+                                    }
+                                ) { Text("Share") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showShareDialog = false }) { Text("Cancel") }
+                            }
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
@@ -135,13 +235,32 @@ fun CommunityHubScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                val previewItems = remember(pack.commandJson) { extractCommandPreviews(pack.commandJson) }
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                     Text(pack.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                     Text(
-                                        text = "by ${pack.authorName} · ${pack.category}",
+                                        text = "by ${pack.authorName} · ${previewItems.size} cmd(s) · ${pack.category}",
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    if (previewItems.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        previewItems.take(4).forEach { (trig, desc) ->
+                                            Text(
+                                                text = "$trig — $desc",
+                                                fontSize = 11.5.sp,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 2
+                                            )
+                                        }
+                                        if (previewItems.size > 4) {
+                                            Text(
+                                                text = "+${previewItems.size - 4} more commands inside",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 }
                                 MystTonalButton(
                                     text = "Import",
@@ -271,4 +390,30 @@ fun CommunityHubScreen(
             }
         }
     }
+}
+
+private fun extractCommandPreviews(commandJson: String): List<Pair<String, String>> {
+    val out = ArrayList<Pair<String, String>>()
+    try {
+        val trimmed = commandJson.trim()
+        val arr = when {
+            trimmed.startsWith("[") -> JSONArray(trimmed)
+            trimmed.startsWith("{") -> {
+                val obj = JSONObject(trimmed)
+                obj.optJSONArray("commands") ?: JSONArray()
+            }
+            else -> JSONArray()
+        }
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val trig = item.optString("trigger", item.optString("name", "")).trim()
+            val desc = item.optString("promptTemplate", item.optString("prompt", item.optString("description", ""))).trim()
+            if (trig.isNotBlank()) {
+                val shortDesc = if (desc.length > 72) desc.take(69) + "..." else desc
+                out.add(trig to shortDesc)
+            }
+        }
+    } catch (_: Exception) {
+    }
+    return out
 }

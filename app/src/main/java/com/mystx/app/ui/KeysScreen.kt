@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.mystx.app.R
 import com.mystx.app.api.ApiClientUtils
 import com.mystx.app.api.GeminiClient
+import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.api.OpenAICompatibleClient
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.model.PrefKeys
@@ -94,8 +96,14 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
     val geminiClient = remember { GeminiClient() }
     val openAIClient = remember { OpenAICompatibleClient() }
 
+    var aiUsage by remember { mutableStateOf(MystxCloudClient.getDailyUsage(context)) }
+    var preferMystxAi by remember { mutableStateOf(MystxCloudClient.getPreferMystxAi(context)) }
+
     LaunchedEffect(Unit) {
         keys = withContext(Dispatchers.IO) { keyManager.getKeys() }
+        withContext(Dispatchers.IO) { MystxCloudClient.syncProfile(context) }
+        aiUsage = MystxCloudClient.getDailyUsage(context)
+        preferMystxAi = MystxCloudClient.getPreferMystxAi(context)
     }
 
     val alreadyAddedMsg = stringResource(R.string.keys_already_added)
@@ -117,12 +125,145 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .graphicsLayer { }
             .padding(horizontal = 16.dp)
             .padding(top = 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         ScreenTitle(stringResource(R.string.keys_title))
+
+        // Mystx AI vs BYOK Mode Selector + 500/day Usage Meter
+        MystCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            aiUsage.isProActive -> "Mystx AI · Pro Engine"
+                            aiUsage.isExpired -> "Mystx Pro Expired"
+                            else -> "AI Engine · BYOK (Free)"
+                        },
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = when {
+                            aiUsage.isProActive && aiUsage.paidUntilLabel.isNotBlank() ->
+                                "Active till ${aiUsage.paidUntilLabel} · Switch anytime"
+                            aiUsage.isProActive -> "500 Built-in AI requests/day · Switch anytime"
+                            aiUsage.isExpired -> "Switched to BYOK automatically · Renew to restore Mystx AI"
+                            else -> "Free plan uses your own API keys · Pro unlocks 500 Mystx AI/day"
+                        },
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = when {
+                        aiUsage.isProActive -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        aiUsage.isExpired -> MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    }
+                ) {
+                    Text(
+                        text = when {
+                            aiUsage.isProActive -> if (preferMystxAi) "MYSTX AI" else "BYOK"
+                            aiUsage.isExpired -> "EXPIRED"
+                            else -> "BYOK"
+                        },
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            aiUsage.isProActive -> MaterialTheme.colorScheme.primary
+                            aiUsage.isExpired -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            if (aiUsage.isProActive) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(true to "Mystx AI (500/day)", false to "BYOK (My Keys)").forEach { (useCloud, label) ->
+                        val selected = preferMystxAi == useCloud
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    preferMystxAi = useCloud
+                                    MystxCloudClient.setPreferMystxAi(context, useCloud)
+                                    aiUsage = MystxCloudClient.getDailyUsage(context)
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            )
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (aiUsage.isProActive || aiUsage.usedToday > 0) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val progress = (aiUsage.usedToday.toFloat() / aiUsage.dailyLimit.toFloat()).coerceIn(0f, 1f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Mystx AI Used Today: ${aiUsage.usedToday} / ${aiUsage.dailyLimit}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${aiUsage.remaining} left",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            }
+        }
 
         if (!keyManager.keystoreAvailable) {
             MystCard {
@@ -151,7 +292,7 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
 
         MystCard {
             Text(
-                text = "Key Provider",
+                text = "🔑 1. Select Provider (Add Key)",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -317,33 +458,119 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
                     modifier = Modifier.padding(top = 8.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "🔗 Get Free API Key (Opens Official Website)",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 MystTonalButton(
-                    text = "Gemini",
+                    text = "🔗 Gemini ↗",
                     onClick = { try { uriHandler.openUri("https://aistudio.google.com/api-keys") } catch (_: Exception) {} },
                     modifier = Modifier.weight(1f)
                 )
                 MystTonalButton(
-                    text = "Sarvam",
+                    text = "🔗 Sarvam ↗",
                     onClick = { try { uriHandler.openUri("https://dashboard.sarvam.ai") } catch (_: Exception) {} },
                     modifier = Modifier.weight(1f)
                 )
                 MystTonalButton(
-                    text = "OpenCode",
+                    text = "🔗 OpenCode ↗",
                     onClick = { try { uriHandler.openUri("https://opencode.ai/zen") } catch (_: Exception) {} },
                     modifier = Modifier.weight(1f)
                 )
             }
         }
 
+        // Expandable Roman-Script Multi-Language Guide (visible even with 0 keys)
+        var showKeyGuide by remember { mutableStateOf(false) }
+        var guideLang by remember { mutableStateOf("Tenglish") }
+        MystCard {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showKeyGuide = !showKeyGuide },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "📖 How to Get Free API Keys & Base URLs",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Guide in Tenglish, Hinglish, English, Tanglish, Kanglish & Manglish",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = if (showKeyGuide) "Hide ▲" else "Open ▼",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (showKeyGuide) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("Tenglish", "Hinglish", "English", "Tanglish", "Kanglish", "Manglish").forEach { lang ->
+                        val active = guideLang == lang
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { guideLang = lang },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                text = lang,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                val guideText = when (guideLang) {
+                    "Tenglish" -> "1. Gemini Free Key: Paina '🔗 Gemini ↗' nokku -> Google tho login avvu -> 'Create API Key' nokki copy chey -> ikkada '🔑 Gemini' select chesi paste chey.\n2. Sarvam AI Free Key: '🔗 Sarvam ↗' nokku -> Sign up avvu -> API Keys lo key copy chesi '🔑 Sarvam' lo paste chey.\n3. Custom Base URL (OpenRouter / Groq / 9Router): '🔑 Custom' select chey -> Base URL box lo 'https://openrouter.ai/api/v1' or 'https://api.groq.com/openai/v1' petti key paste chey!"
+                    "Hinglish" -> "1. Gemini Free Key: Upar '🔗 Gemini ↗' dabao -> Google se login karo -> 'Create API Key' click karke copy karo -> yahan '🔑 Gemini' select karke paste karo.\n2. Sarvam AI Free Key: '🔗 Sarvam ↗' dabao -> Sign up karo -> API Keys se key copy karke '🔑 Sarvam' me paste karo.\n3. Custom Base URL (OpenRouter / Groq / 9Router): '🔑 Custom' select karo -> Base URL me 'https://openrouter.ai/api/v1' ya 'https://api.groq.com/openai/v1' dalkar key paste karo!"
+                    "Tanglish" -> "1. Gemini Free Key: Mela '🔗 Gemini ↗' press pannunga -> Google login pannunga -> 'Create API Key' copy pannunga -> inga '🔑 Gemini' select panni paste pannunga.\n2. Sarvam AI Free Key: '🔗 Sarvam ↗' open panni sign up aagunga -> API key copy panni '🔑 Sarvam' la paste pannunga.\n3. Custom Base URL: '🔑 Custom' select panni 'https://openrouter.ai/api/v1' illana 'https://api.groq.com/openai/v1' potu key paste pannunga!"
+                    "Kanglish" -> "1. Gemini Free Key: Mele '🔗 Gemini ↗' click madi -> Google login aagi -> 'Create API Key' copy madi -> illi '🔑 Gemini' select madi paste madi.\n2. Sarvam AI Free Key: '🔗 Sarvam ↗' open madi sign up aagi -> key copy madi '🔑 Sarvam' alli paste madi.\n3. Custom Base URL: '🔑 Custom' select madi 'https://openrouter.ai/api/v1' athava 'https://api.groq.com/openai/v1' haki key paste madi!"
+                    "Manglish" -> "1. Gemini Free Key: Mukalilulla '🔗 Gemini ↗' tap cheyyu -> Google login cheyyu -> 'Create API Key' copy cheythu ivide '🔑 Gemini' select cheythu paste cheyyu.\n2. Sarvam AI Free Key: '🔗 Sarvam ↗' open cheythu sign up aavu -> API key copy cheythu '🔑 Sarvam' il paste cheyyu.\n3. Custom Base URL: '🔑 Custom' select cheythu 'https://openrouter.ai/api/v1' allengil 'https://api.groq.com/openai/v1' Base URL ittu key paste cheyyu!"
+                    else -> "1. Free Gemini Key: Tap '🔗 Gemini ↗' above -> sign in with Google -> tap 'Create API Key' -> select '🔑 Gemini' and paste.\n2. Free Sarvam AI Key: Tap '🔗 Sarvam ↗' -> sign up -> copy your API key -> select '🔑 Sarvam' and paste.\n3. Custom Base URL (OpenRouter / Groq / 9Router): Select '🔑 Custom' -> enter Base URL (e.g. https://openrouter.ai/api/v1 or https://api.groq.com/openai/v1) and paste your key."
+                }
+                Text(
+                    text = guideText,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         if (keys.isNotEmpty()) {
-            MystCard(modifier = Modifier.weight(1f)) {
+            MystCard {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .clip(RoundedCornerShape(8.dp)),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 4.dp)
                 ) {
@@ -409,9 +636,11 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
                 }
             }
         } else {
-            MystCard(modifier = Modifier.weight(1f)) {
+            MystCard {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     MystEmptyState(

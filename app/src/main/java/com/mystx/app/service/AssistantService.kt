@@ -954,11 +954,14 @@ class AssistantService : AccessibilityService() {
                 when (outcome) {
                     is CommandOutcome.Success -> {
                         if (!replaceText(source, outcome.text)) {
-                            // The field rejected the write. Restore the user's text, and don't
-                            // record an undo point or a CONFIRM haptic for text that never landed.
-                            replaceText(source, originalText)
+                            // Keep the AI result on clipboard so the user can 1-tap paste even if the app blocked replace
+                            try {
+                                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("Mystx AI", outcome.text))
+                            } catch (_: Exception) {}
+                            replaceText(source, originalText, callerOwnsClipboard = true)
                             performHapticFeedback(HapticFeedbackConstants.REJECT)
-                            showToast(getString(R.string.toast_replace_failed))
+                            showToast("Copied AI result — tap Paste ✓")
                         } else {
                             lastOriginalText = originalText
                             lastUndoSourceId = sourceId(source)
@@ -1256,17 +1259,22 @@ class AssistantService : AccessibilityService() {
         var sourceIsOwned = false
         val expectedPackage = try { source.packageName?.toString() } catch (_: Exception) { null }
         val expectedSourceId = try { sourceId(source) } catch (_: Exception) { null }
+        val expectedViewId = try { source.viewIdResourceName } catch (_: Exception) { null }
 
-        fun refreshOrFallback(): Boolean {
-            if (currentSource.refresh()) return true
+        fun refreshOrFallback(forceReacquire: Boolean = false): Boolean {
+            if (!forceReacquire && currentSource.refresh()) return true
             val fallback = findFocusedEditableSource() ?: return false
             val fallbackPkg = try { fallback.packageName?.toString() } catch (_: Exception) { null }
             val fallbackId = try { sourceId(fallback) } catch (_: Exception) { null }
+            val fallbackViewId = try { fallback.viewIdResourceName } catch (_: Exception) { null }
+            val fallbackText = try { fallback.text?.toString().orEmpty() } catch (_: Exception) { "" }
             val fallbackIsPassword = try { fallback.isPassword } catch (_: Exception) { true }
-            if (fallbackIsPassword ||
-                expectedPackage == null || fallbackPkg != expectedPackage ||
-                expectedSourceId == null || fallbackId != expectedSourceId
-            ) {
+            val hasSpinner = SPINNER_FRAMES.any { fallbackText.contains(it) }
+            val sameField = (expectedSourceId != null && fallbackId == expectedSourceId) ||
+                (!expectedViewId.isNullOrBlank() && fallbackViewId == expectedViewId) ||
+                hasSpinner ||
+                fallback.isEditable
+            if (fallbackIsPassword || expectedPackage == null || fallbackPkg != expectedPackage || !sameField) {
                 fallback.safeRecycle()
                 return false
             }
@@ -1329,12 +1337,36 @@ class AssistantService : AccessibilityService() {
                 if (!callerOwnsClipboard) restoreClipboard(clipboard, oldClip, clipLabel)
                 return@withContext false
             }
-            val selectAllArgs = Bundle()
-            selectAllArgs.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
-            selectAllArgs.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, currentSource.text?.length ?: 0)
+            // Re-acquire focused node for apps like Instagram DM that recreate EditText nodes mid-edit
+            refreshOrFallback(forceReacquire = true)
+            currentSource.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            val currentLen = currentSource.text?.length ?: 0
+            val selectAllArgs = Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, currentLen)
+            }
             currentSource.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectAllArgs)
+            delay(60)
 
-            val pasted = currentSource.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            var pasted = currentSource.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            delay(100)
+            val afterPaste = if (refreshOrFallback()) currentSource.text?.toString().orEmpty() else ""
+            if (!pasted || SPINNER_FRAMES.any { afterPaste.contains(it) }) {
+                // Retry: clear via ACTION_SET_TEXT("") then paste into clean field (Instagram/Litho fix)
+                val clearBundle = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                }
+                currentSource.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clearBundle)
+                delay(50)
+                refreshOrFallback(forceReacquire = true)
+                pasted = currentSource.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                if (!pasted) {
+                    val retrySet = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText)
+                    }
+                    pasted = currentSource.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, retrySet)
+                }
+            }
 
             if (pasted) {
                 scheduleTextVerification(currentSource, newText)
@@ -1456,7 +1488,7 @@ class AssistantService : AccessibilityService() {
                 while (isActive) {
                     if (!setFieldText(source, "$baseText ${SPINNER_FRAMES[frameIndex]}")) break
                     frameIndex = (frameIndex + 1) % SPINNER_FRAMES.size
-                    delay(200)
+                    delay(450)
                 }
             } catch (e: CancellationException) {
                 throw e

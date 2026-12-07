@@ -167,6 +167,11 @@ suspend fun runTextCommand(
         if (cloudRes.isSuccess) {
             return CommandOutcome.Success(cloudRes.getOrThrow())
         }
+        val localKeys = try { keyManager.getKeys() } catch (_: Exception) { emptyList() }
+        if (localKeys.isEmpty()) {
+            val errMsg = cloudRes.exceptionOrNull()?.message.orEmpty().ifBlank { "Mystx Cloud AI failed. Please try again." }
+            return CommandOutcome.Failure(errMsg)
+        }
     }
 
     if (!AccessGateManager.hasAiAccess(context)) {
@@ -347,6 +352,11 @@ suspend fun runTextCommandStream(
             val out = cloudRes.getOrThrow()
             onChunk(out)
             return CommandOutcome.Success(out)
+        }
+        val localKeys = try { keyManager.getKeys() } catch (_: Exception) { emptyList() }
+        if (localKeys.isEmpty()) {
+            val errMsg = cloudRes.exceptionOrNull()?.message.orEmpty().ifBlank { "Mystx Cloud AI failed. Please try again." }
+            return CommandOutcome.Failure(errMsg)
         }
     }
     if (!AccessGateManager.hasAiAccess(context)) {

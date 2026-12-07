@@ -825,9 +825,10 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 val failoverOptions = listOf(
-                    "gemini,groq,custom" to "Gemini → Groq → Custom",
-                    "groq,gemini,custom" to "Groq → Gemini → Custom",
-                    "custom,gemini,groq" to "Custom → Gemini → Groq"
+                    "gemini,sarvam,opencode,custom" to "Gemini → Sarvam → OpenCode → Custom",
+                    "sarvam,gemini,opencode,custom" to "Sarvam → Gemini → OpenCode → Custom",
+                    "opencode,gemini,sarvam,custom" to "OpenCode → Gemini → Sarvam → Custom",
+                    "custom,gemini,sarvam,opencode" to "Custom → Gemini → Sarvam → OpenCode"
                 )
                 Column(
                     modifier = Modifier.fillMaxWidth(),

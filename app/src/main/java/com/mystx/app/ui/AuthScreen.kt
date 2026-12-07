@@ -262,8 +262,8 @@ fun AuthScreen(
                     if (otpSent) {
                         OutlinedTextField(
                             value = otpCode,
-                            onValueChange = { otpCode = it.filter { ch -> ch.isDigit() }.take(6) },
-                            label = { Text("6-Digit Email OTP") },
+                            onValueChange = { otpCode = it.filter { ch -> ch.isDigit() }.take(8) },
+                            label = { Text("Email OTP Code") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()

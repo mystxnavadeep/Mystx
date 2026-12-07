@@ -26,6 +26,16 @@ data class CloudSession(
     val referralCode: String = ""
 )
 
+data class MystxAiUsage(
+    val usedToday: Int,
+    val dailyLimit: Int,
+    val remaining: Int,
+    val isProActive: Boolean,
+    val isExpired: Boolean,
+    val paidUntilLabel: String,
+    val usingMystxAi: Boolean
+)
+
 data class CloudAnnouncement(
     val id: String,
     val kind: String,
@@ -116,9 +126,104 @@ object MystxCloudClient {
         prefs(context).edit().remove(KEY_SESSION).apply()
     }
 
+    private const val PREF_USE_MYSTX_AI = "use_mystx_cloud_ai"
+    private const val PREF_USAGE_DATE = "mystx_ai_usage_date"
+    private const val PREF_USAGE_COUNT = "mystx_ai_usage_count"
+
+    private fun todayUtcKey(): String {
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+        }
+        return sdf.format(java.util.Date())
+    }
+
+    fun parseIsoUtcMillis(iso: String?): Long {
+        if (iso.isNullOrBlank()) return 0L
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        )
+        for (p in patterns) {
+            try {
+                val sdf = java.text.SimpleDateFormat(p, java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                val t = sdf.parse(iso)?.time
+                if (t != null) return t
+            } catch (_: Exception) {}
+        }
+        return 0L
+    }
+
+    fun isProExpired(session: CloudSession?): Boolean {
+        if (session == null) return false
+        val expMs = parseIsoUtcMillis(session.paidUntil)
+        return expMs > 0L && expMs <= System.currentTimeMillis()
+    }
+
+    fun isProActive(session: CloudSession?): Boolean {
+        if (session == null || !session.isPaid) return false
+        return !isProExpired(session)
+    }
+
+    fun getPreferMystxAi(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .getBoolean(PREF_USE_MYSTX_AI, true)
+
+    fun setPreferMystxAi(context: Context, enabled: Boolean) {
+        context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .edit().putBoolean(PREF_USE_MYSTX_AI, enabled).apply()
+    }
+
+    fun recordMystxAiUsage(context: Context, serverUsed: Int? = null, serverLimit: Int? = null) {
+        val p = prefs(context)
+        val today = todayUtcKey()
+        val storedDate = p.getString(PREF_USAGE_DATE, "")
+        val currentCount = if (storedDate == today) p.getInt(PREF_USAGE_COUNT, 0) else 0
+        val nextCount = serverUsed?.coerceAtLeast(0) ?: (currentCount + 1)
+        p.edit()
+            .putString(PREF_USAGE_DATE, today)
+            .putInt(PREF_USAGE_COUNT, nextCount)
+            .apply()
+        if (serverLimit != null && serverLimit > 0) {
+            getSession(context)?.let { s ->
+                if (s.dailyAiLimit != serverLimit) saveSession(context, s.copy(dailyAiLimit = serverLimit))
+            }
+        }
+    }
+
+    fun getDailyUsage(context: Context): MystxAiUsage {
+        val s = getSession(context)
+        val expired = isProExpired(s)
+        val activePro = isProActive(s)
+        val limit = (s?.dailyAiLimit ?: 500).coerceAtLeast(1)
+        val p = prefs(context)
+        val today = todayUtcKey()
+        val used = if (p.getString(PREF_USAGE_DATE, "") == today) p.getInt(PREF_USAGE_COUNT, 0) else 0
+        val rem = (limit - used).coerceAtLeast(0)
+        val expMs = parseIsoUtcMillis(s?.paidUntil)
+        val paidLabel = if (expMs > 0L) {
+            val sdf = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.US)
+            sdf.format(java.util.Date(expMs))
+        } else ""
+        val preferMystx = getPreferMystxAi(context)
+        return MystxAiUsage(
+            usedToday = used,
+            dailyLimit = limit,
+            remaining = rem,
+            isProActive = activePro,
+            isExpired = expired,
+            paidUntilLabel = paidLabel,
+            usingMystxAi = activePro && preferMystx
+        )
+    }
+
+    /** True ONLY when user has active non-expired Pro AND has selected Mystx AI (not BYOK). */
     fun hasActivePaidCloudAi(context: Context): Boolean {
         val s = getSession(context) ?: return false
-        return s.isPaid && s.accessToken.isNotBlank()
+        return isProActive(s) && s.accessToken.isNotBlank() && getPreferMystxAi(context)
     }
 
     /** Compute release APK signing certificate SHA-256 for anti-crack header verification. */
@@ -329,6 +434,24 @@ object MystxCloudClient {
             put("status", "pending")
             put("expires_at", sdf.format(java.util.Date(expMs)))
         }.toString()
+        val workerPayload = JSONObject().apply {
+            put("plan", plan)
+            put("amount_inr", amountInr)
+            put("utr", utr.trim())
+        }.toString()
+        val (wCode, wResp) = httpJson(
+            urlStr = "$API_BASE_URL/payments/submit-utr",
+            method = "POST",
+            headers = mapOf(
+                "Authorization" to "Bearer ${session.accessToken}",
+                "X-Mystx-Sig" to getApkCertSha256(context)
+            ),
+            body = workerPayload
+        )
+        if (wCode in 200..299) return@withContext Result.success(Unit)
+        if (wCode != 404 && wCode != 0) {
+            return@withContext Result.failure(Exception(parseError(wResp, "UTR rejected (HTTP $wCode)")))
+        }
         val (code, resp) = httpJson(
             urlStr = "$SUPABASE_URL/rest/v1/subscriptions",
             method = "POST",
@@ -366,37 +489,92 @@ object MystxCloudClient {
             referralCode = row.optString("referral_code")
         )
         saveSession(context, updated)
-        AccessGateManager.setProStatus(context, updated.isPaid, 0L)
+        AccessGateManager.setProStatus(context, isProActive(updated), parseIsoUtcMillis(updated.paidUntil))
         updated
     }
 
-    // 5. Built-In Paid AI Proxy (https://api.mystx.in/ai)
+    /** Refreshes an expired Supabase access token using the stored refresh_token. */
+    suspend fun refreshSessionIfNeeded(context: Context): CloudSession? = withContext(Dispatchers.IO) {
+        val current = getSession(context) ?: return@withContext null
+        if (current.refreshToken.isBlank()) return@withContext null
+        val payload = JSONObject().apply {
+            put("refresh_token", current.refreshToken)
+        }.toString()
+        val (code, resp) = httpJson(
+            urlStr = "$SUPABASE_URL/auth/v1/token?grant_type=refresh_token",
+            method = "POST",
+            headers = mapOf("apikey" to SUPABASE_PUBLISHABLE_KEY),
+            body = payload
+        )
+        if (code !in 200..299) return@withContext null
+        val parsed = parseAuthResponse(resp) ?: return@withContext null
+        val merged = parsed.copy(
+            isPaid = current.isPaid,
+            plan = current.plan,
+            paidUntil = current.paidUntil,
+            dailyAiLimit = current.dailyAiLimit,
+            referralCode = current.referralCode
+        )
+        saveSession(context, merged)
+        merged
+    }
+
+    // 5. Built-In Paid AI Proxy (https://api.mystx.in/ai) with automatic 401 JWT refresh
     suspend fun runCloudAi(
         context: Context,
         prompt: String,
         text: String,
         model: String = "gemini-2.5-flash-lite"
     ): Result<String> = withContext(Dispatchers.IO) {
-        val session = getSession(context)
+        var session = getSession(context)
             ?: return@withContext Result.failure(Exception("Sign in to use Mystx Built-in AI"))
         val payload = JSONObject().apply {
             put("prompt", prompt)
             put("text", text)
             put("model", model)
         }.toString()
-        val (code, resp) = httpJson(
+        val sig = getApkCertSha256(context)
+        var (code, resp) = httpJson(
             urlStr = "$API_BASE_URL/ai",
             method = "POST",
             headers = mapOf(
                 "Authorization" to "Bearer ${session.accessToken}",
-                "X-Mystx-Sig" to getApkCertSha256(context)
+                "X-Mystx-Sig" to sig
             ),
             body = payload
         )
+        if (code == 401) {
+            val refreshed = refreshSessionIfNeeded(context)
+            if (refreshed != null) {
+                session = refreshed
+                val retry = httpJson(
+                    urlStr = "$API_BASE_URL/ai",
+                    method = "POST",
+                    headers = mapOf(
+                        "Authorization" to "Bearer ${session.accessToken}",
+                        "X-Mystx-Sig" to sig
+                    ),
+                    body = payload
+                )
+                code = retry.first
+                resp = retry.second
+            }
+        }
         if (code in 200..299) {
-            val out = try { JSONObject(resp).optString("text") } catch (_: Exception) { "" }
-            if (out.isNotBlank()) Result.success(out)
-            else Result.failure(Exception("Empty AI response"))
+            val json = try { JSONObject(resp) } catch (_: Exception) { null }
+            val out = json?.optString("text").orEmpty()
+            val usedFromServer = when {
+                json?.has("used_today") == true -> json.optInt("used_today", -1)
+                json?.has("used") == true -> json.optInt("used", -1)
+                else -> -1
+            }.takeIf { it >= 0 }
+            val limitFromServer = json?.optInt("daily_limit", json.optInt("limit", -1))?.takeIf { it > 0 }
+            if (out.isNotBlank()) {
+                recordMystxAiUsage(context, usedFromServer, limitFromServer)
+                Result.success(out)
+            } else {
+                Result.failure(Exception("Empty AI response"))
+            }
         } else {
             Result.failure(Exception(parseError(resp, "Mystx AI error (HTTP $code)")))
         }

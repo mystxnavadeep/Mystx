@@ -302,9 +302,9 @@ fun ProUpgradeScreen(
                         text = "Submit UTR for Activation",
                         onClick = {
                             val cleanUtr = utrInput.trim()
-                            if (cleanUtr.length < 8) {
+                            if (!cleanUtr.matches(Regex("^[0-9]{12}$")) && !cleanUtr.matches(Regex("^[A-Za-z0-9]{12,24}$"))) {
                                 isError = true
-                                statusMessage = "Please enter a valid UPI UTR / Transaction ID (at least 8 characters)."
+                                statusMessage = "Please enter a valid 12-digit UPI UTR number (found in your UPI app receipt)."
                                 return@MystGradientButton
                             }
                             scope.launch {

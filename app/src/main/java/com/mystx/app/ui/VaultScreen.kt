@@ -142,7 +142,7 @@ fun VaultScreen(onBack: () -> Unit) {
         floatingActionButton = {
             if (activeTab == 0) {
                 FloatingActionButton(
-                    onClick = { showAddDialog = true },
+                    onClick = { if (selectedFilterTag != "ALL") addTag = selectedFilterTag; showAddDialog = true },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ) {
