@@ -954,14 +954,11 @@ class AssistantService : AccessibilityService() {
                 when (outcome) {
                     is CommandOutcome.Success -> {
                         if (!replaceText(source, outcome.text)) {
-                            // Keep the AI result on clipboard so the user can 1-tap paste even if the app blocked replace
-                            try {
-                                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("Mystx AI", outcome.text))
-                            } catch (_: Exception) {}
-                            replaceText(source, originalText, callerOwnsClipboard = true)
+                            // The field rejected the write. Restore the user's text, and don't
+                            // record an undo point or a CONFIRM haptic for text that never landed.
+                            replaceText(source, originalText)
                             performHapticFeedback(HapticFeedbackConstants.REJECT)
-                            showToast("Copied AI result — tap Paste ✓")
+                            showToast(getString(R.string.toast_replace_failed))
                         } else {
                             lastOriginalText = originalText
                             lastUndoSourceId = sourceId(source)
@@ -1259,22 +1256,17 @@ class AssistantService : AccessibilityService() {
         var sourceIsOwned = false
         val expectedPackage = try { source.packageName?.toString() } catch (_: Exception) { null }
         val expectedSourceId = try { sourceId(source) } catch (_: Exception) { null }
-        val expectedViewId = try { source.viewIdResourceName } catch (_: Exception) { null }
 
-        fun refreshOrFallback(forceReacquire: Boolean = false): Boolean {
-            if (!forceReacquire && currentSource.refresh()) return true
+        fun refreshOrFallback(): Boolean {
+            if (currentSource.refresh()) return true
             val fallback = findFocusedEditableSource() ?: return false
             val fallbackPkg = try { fallback.packageName?.toString() } catch (_: Exception) { null }
             val fallbackId = try { sourceId(fallback) } catch (_: Exception) { null }
-            val fallbackViewId = try { fallback.viewIdResourceName } catch (_: Exception) { null }
-            val fallbackText = try { fallback.text?.toString().orEmpty() } catch (_: Exception) { "" }
             val fallbackIsPassword = try { fallback.isPassword } catch (_: Exception) { true }
-            val hasSpinner = SPINNER_FRAMES.any { fallbackText.contains(it) }
-            val sameField = (expectedSourceId != null && fallbackId == expectedSourceId) ||
-                (!expectedViewId.isNullOrBlank() && fallbackViewId == expectedViewId) ||
-                hasSpinner ||
-                fallback.isEditable
-            if (fallbackIsPassword || expectedPackage == null || fallbackPkg != expectedPackage || !sameField) {
+            if (fallbackIsPassword ||
+                expectedPackage == null || fallbackPkg != expectedPackage ||
+                expectedSourceId == null || fallbackId != expectedSourceId
+            ) {
                 fallback.safeRecycle()
                 return false
             }
@@ -1302,7 +1294,7 @@ class AssistantService : AccessibilityService() {
                     return@withContext false
                 }
                 val currentText = currentSource.text?.toString()
-                if (currentText == newText || currentText?.trim() == newText.trim()) {
+                if (currentText == newText) {
                     scheduleTextVerification(currentSource, newText)
                     return@withContext true // Text persisted
                 }
@@ -1312,7 +1304,7 @@ class AssistantService : AccessibilityService() {
                 delay(400)
                 if (!refreshOrFallback()) return@withContext false
                 val settledText = currentSource.text?.toString()
-                if (settledText == newText || settledText?.trim() == newText.trim()) {
+                if (settledText == newText) {
                     scheduleTextVerification(currentSource, newText)
                     return@withContext true // Text persisted late
                 }
@@ -1337,32 +1329,12 @@ class AssistantService : AccessibilityService() {
                 if (!callerOwnsClipboard) restoreClipboard(clipboard, oldClip, clipLabel)
                 return@withContext false
             }
-            // Only re-acquire if currentSource went stale; otherwise keep the live node
-            if (!currentSource.refresh()) {
-                refreshOrFallback(forceReacquire = true)
-            }
-            val currentLen = currentSource.text?.length ?: 0
-            val selectAllArgs = Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, currentLen)
-            }
+            val selectAllArgs = Bundle()
+            selectAllArgs.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+            selectAllArgs.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, currentSource.text?.length ?: 0)
             currentSource.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectAllArgs)
-            delay(50)
 
-            var pasted = currentSource.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-            delay(100)
-            val afterPaste = if (refreshOrFallback()) currentSource.text?.toString().orEmpty() else ""
-            if (!pasted || SPINNER_FRAMES.any { afterPaste.contains(it) }) {
-                // Direct SET_TEXT retry if paste didn't clear the spinner
-                val retrySet = Bundle().apply {
-                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText)
-                }
-                if (currentSource.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, retrySet)) {
-                    delay(80)
-                    val retriedText = if (refreshOrFallback()) currentSource.text?.toString().orEmpty() else ""
-                    pasted = retriedText.trim() == newText.trim() || !SPINNER_FRAMES.any { retriedText.contains(it) }
-                }
-            }
+            val pasted = currentSource.performAction(AccessibilityNodeInfo.ACTION_PASTE)
 
             if (pasted) {
                 scheduleTextVerification(currentSource, newText)
@@ -1484,7 +1456,7 @@ class AssistantService : AccessibilityService() {
                 while (isActive) {
                     if (!setFieldText(source, "$baseText ${SPINNER_FRAMES[frameIndex]}")) break
                     frameIndex = (frameIndex + 1) % SPINNER_FRAMES.size
-                    delay(250)
+                    delay(200)
                 }
             } catch (e: CancellationException) {
                 throw e
