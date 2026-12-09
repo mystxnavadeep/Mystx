@@ -65,6 +65,7 @@ fun CommunityHubScreen(
     var messages by remember { mutableStateOf<List<CommunityChatMessage>>(emptyList()) }
     var chatInput by remember { mutableStateOf("") }
     var referralInput by remember { mutableStateOf("") }
+    var referralAlreadyClaimed by remember { mutableStateOf(MystxCloudClient.hasClaimedReferral(context)) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf(MystxCloudClient.getSession(context)) }
 
@@ -377,6 +378,10 @@ fun CommunityHubScreen(
                         onClick = {
                             scope.launch {
                                 val res = MystxCloudClient.claimReferralCode(context, referralInput)
+                                if (res.isSuccess || (res.exceptionOrNull()?.message?.contains("already", true) == true)) {
+                                    MystxCloudClient.markReferralClaimed(context)
+                                    referralAlreadyClaimed = true
+                                }
                                 statusMsg = res.fold({ it }, { it.message ?: "Failed" })
                             }
                         },

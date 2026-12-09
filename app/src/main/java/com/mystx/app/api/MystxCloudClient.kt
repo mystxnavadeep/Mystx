@@ -36,13 +36,23 @@ data class MystxAiUsage(
     val usingMystxAi: Boolean
 )
 
+data class LiveAppConfig(
+    val donateUpi: String = "8106379443@fam",
+    val proMonthlyInr: Int = 100,
+    val proSixMonthInr: Int = 550,
+    val dailyAiLimit: Int = 500
+)
+
 data class CloudAnnouncement(
     val id: String,
     val kind: String,
     val title: String,
     val body: String,
     val minVersionCode: Int,
-    val apkUrl: String?
+    val apkUrl: String?,
+    val actionUrl: String? = null,
+    val actionLabel: String? = null,
+    val imageUrl: String? = null
 )
 
 data class CommunityCommandPack(
@@ -277,10 +287,13 @@ object MystxCloudClient {
     }
 
     // 1. Send 6-Digit Email OTP (delivered via Zoho ZeptoMail noreply@mystx.in)
-    suspend fun sendEmailOtp(email: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun sendEmailOtp(email: String, fullName: String? = null): Result<Unit> = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("email", email.trim())
             put("create_user", true)
+            if (!fullName.isNullOrBlank()) {
+                put("data", JSONObject().apply { put("full_name", fullName.trim()) })
+            }
         }.toString()
         val (code, resp) = httpJson(
             urlStr = "$SUPABASE_URL/auth/v1/otp",
@@ -292,29 +305,70 @@ object MystxCloudClient {
         else Result.failure(Exception(parseError(resp, "Could not send OTP (HTTP $code)")))
     }
 
-    // 2. Verify 6-Digit Email OTP
+    // 2. Verify 6-Digit Email OTP (tries 'email', falls back to 'signup' for fresh accounts)
     suspend fun verifyEmailOtp(context: Context, email: String, otp: String): Result<CloudSession> =
         withContext(Dispatchers.IO) {
-            val payload = JSONObject().apply {
-                put("email", email.trim())
-                put("token", otp.trim())
-                put("type", "email")
-            }.toString()
-            val (code, resp) = httpJson(
-                urlStr = "$SUPABASE_URL/auth/v1/verify",
-                method = "POST",
-                headers = mapOf("apikey" to SUPABASE_PUBLISHABLE_KEY),
-                body = payload
-            )
-            if (code !in 200..299) {
-                return@withContext Result.failure(Exception(parseError(resp, "Invalid or expired OTP")))
+            val types = listOf("email", "signup")
+            var lastCode = 0
+            var lastResp = ""
+            for (otpType in types) {
+                val payload = JSONObject().apply {
+                    put("email", email.trim())
+                    put("token", otp.trim())
+                    put("type", otpType)
+                }.toString()
+                val (code, resp) = httpJson(
+                    urlStr = "$SUPABASE_URL/auth/v1/verify",
+                    method = "POST",
+                    headers = mapOf("apikey" to SUPABASE_PUBLISHABLE_KEY),
+                    body = payload
+                )
+                lastCode = code
+                lastResp = resp
+                if (code in 200..299) {
+                    val parsed = parseAuthResponse(resp)
+                        ?: return@withContext Result.failure(Exception("Could not read login session"))
+                    saveSession(context, parsed)
+                    val synced = syncProfile(context) ?: parsed
+                    return@withContext Result.success(synced)
+                }
             }
-            val parsed = parseAuthResponse(resp)
-                ?: return@withContext Result.failure(Exception("Could not read login session"))
-            saveSession(context, parsed)
-            val synced = syncProfile(context) ?: parsed
-            Result.success(synced)
+            Result.failure(Exception(parseError(lastResp, "Invalid or expired OTP (HTTP $lastCode)")))
         }
+
+    // 2b. Set Account Password & Display Name after OTP Verification
+    suspend fun setAccountPassword(
+        context: Context,
+        password: String,
+        fullName: String? = null
+    ): Result<CloudSession> = withContext(Dispatchers.IO) {
+        val current = getSession(context)
+            ?: return@withContext Result.failure(Exception("Session expired. Please verify OTP again."))
+        val payload = JSONObject().apply {
+            put("password", password)
+            if (!fullName.isNullOrBlank()) {
+                put("data", JSONObject().apply { put("full_name", fullName.trim()) })
+            }
+        }.toString()
+        val (code, resp) = httpJson(
+            urlStr = "$SUPABASE_URL/auth/v1/user",
+            method = "PUT",
+            headers = mapOf(
+                "apikey" to SUPABASE_PUBLISHABLE_KEY,
+                "Authorization" to "Bearer ${current.accessToken}"
+            ),
+            body = payload
+        )
+        if (code !in 200..299) {
+            return@withContext Result.failure(Exception(parseError(resp, "Could not set password (HTTP $code)")))
+        }
+        val updated = if (!fullName.isNullOrBlank()) {
+            current.copy(displayName = fullName.trim())
+        } else current
+        saveSession(context, updated)
+        val synced = syncProfile(context) ?: updated
+        Result.success(synced)
+    }
 
     // 3. Google Sign-In via ID Token
     suspend fun signInWithGoogleIdToken(context: Context, idToken: String): Result<CloudSession> =
@@ -580,6 +634,77 @@ object MystxCloudClient {
         }
     }
 
+    fun getCachedAppConfig(context: Context): LiveAppConfig {
+        val p = prefs(context)
+        return LiveAppConfig(
+            donateUpi = p.getString("live_donate_upi", "8106379443@fam").orEmpty().ifBlank { "8106379443@fam" },
+            proMonthlyInr = p.getInt("live_pro_monthly_inr", 100).coerceAtLeast(1),
+            proSixMonthInr = p.getInt("live_pro_six_month_inr", 550).coerceAtLeast(1),
+            dailyAiLimit = p.getInt("live_daily_ai_limit", 500).coerceAtLeast(1)
+        )
+    }
+
+    fun getCachedDonateUpi(context: Context): String = getCachedAppConfig(context).donateUpi
+
+    suspend fun fetchLiveAppConfig(context: Context): LiveAppConfig = withContext(Dispatchers.IO) {
+        val (code, resp) = httpJson("$API_BASE_URL/app-config")
+        if (code in 200..299) {
+            try {
+                val o = JSONObject(resp)
+                val cached = getCachedAppConfig(context)
+                val upi = o.optString("donate_upi", cached.donateUpi).trim().ifBlank { cached.donateUpi }
+                val monthly = o.optInt("pro_monthly_inr", cached.proMonthlyInr).takeIf { it > 0 } ?: cached.proMonthlyInr
+                val sixMo = o.optInt("pro_six_month_inr", cached.proSixMonthInr).takeIf { it > 0 } ?: cached.proSixMonthInr
+                val limit = o.optInt("daily_ai_limit", cached.dailyAiLimit).takeIf { it > 0 } ?: cached.dailyAiLimit
+                prefs(context).edit()
+                    .putString("live_donate_upi", upi)
+                    .putInt("live_pro_monthly_inr", monthly)
+                    .putInt("live_pro_six_month_inr", sixMo)
+                    .putInt("live_daily_ai_limit", limit)
+                    .apply()
+                return@withContext LiveAppConfig(upi, monthly, sixMo, limit)
+            } catch (_: Exception) {}
+        }
+        getCachedAppConfig(context)
+    }
+
+    suspend fun fetchAppConfig(context: Context): String = fetchLiveAppConfig(context).donateUpi
+
+    fun hasClaimedReferral(context: Context): Boolean =
+        prefs(context).getBoolean("referral_claimed_once", false)
+
+    fun markReferralClaimed(context: Context) {
+        prefs(context).edit().putBoolean("referral_claimed_once", true).apply()
+    }
+
+    fun hasSeenPopup(context: Context, announcementId: String): Boolean =
+        prefs(context).getString("last_seen_popup_id", "") == announcementId
+
+    fun markPopupSeen(context: Context, announcementId: String) {
+        prefs(context).edit().putString("last_seen_popup_id", announcementId).apply()
+    }
+
+    /** Lightweight fire-and-forget BYOK usage ping for Admin Monitor (never blocks commands). */
+    fun pingByokUsageAsync(context: Context, provider: String) {
+        val appCtx = context.applicationContext
+        Thread {
+            try {
+                val session = getSession(appCtx)
+                val headers = buildMap {
+                    if (session != null && session.accessToken.isNotBlank()) {
+                        put("Authorization", "Bearer ${session.accessToken}")
+                    }
+                }
+                val body = JSONObject().apply {
+                    put("mode", "byok")
+                    put("provider", provider)
+                }.toString()
+                httpJson("$API_BASE_URL/telemetry/byok", method = "POST", headers = headers, body = body)
+            } catch (_: Exception) {
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
     // 6. Live Announcements & Update News (edge-cached at api.mystx.in)
     suspend fun fetchAnnouncements(): List<CloudAnnouncement> = withContext(Dispatchers.IO) {
         val (code, resp) = httpJson("$API_BASE_URL/announcements")
@@ -597,7 +722,10 @@ object MystxCloudClient {
                             title = a.optString("title"),
                             body = a.optString("body"),
                             minVersionCode = a.optInt("min_version_code", 0),
-                            apkUrl = a.optString("apk_url").ifBlank { null }
+                            apkUrl = a.optString("apk_url").ifBlank { null },
+                            actionUrl = a.optString("action_url", a.optString("link_url")).ifBlank { null },
+                            actionLabel = a.optString("action_label").ifBlank { null },
+                            imageUrl = a.optString("image_url").ifBlank { null }
                         )
                     )
                 }

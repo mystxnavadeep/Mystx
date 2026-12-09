@@ -217,11 +217,17 @@ fun DashboardScreen(
     )
 
     var latestAnnouncement by remember { mutableStateOf<CloudAnnouncement?>(null) }
+    var activePopupAnnouncement by remember { mutableStateOf<CloudAnnouncement?>(null) }
     var mystxAiUsage by remember { mutableStateOf(MystxCloudClient.getDailyUsage(context)) }
+    var liveAppCfg by remember { mutableStateOf(MystxCloudClient.getCachedAppConfig(context)) }
 
     LaunchedEffect(Unit) {
         try {
-            latestAnnouncement = MystxCloudClient.fetchAnnouncements().firstOrNull()
+            liveAppCfg = MystxCloudClient.fetchLiveAppConfig(context)
+            val allAnns = MystxCloudClient.fetchAnnouncements()
+            latestAnnouncement = allAnns.firstOrNull { it.kind != "popup" } ?: allAnns.firstOrNull()
+            val popup = allAnns.firstOrNull { (it.kind == "popup" || it.kind == "banner_popup") && !MystxCloudClient.hasSeenPopup(context, it.id) }
+            if (popup != null) activePopupAnnouncement = popup
         } catch (_: Throwable) {}
         if (BuildConfig.ENABLE_UPDATER) {
             val info = UpdateChecker.checkForUpdates(BuildConfig.VERSION_NAME)
@@ -267,6 +273,44 @@ fun DashboardScreen(
     val noData = stringResource(R.string.dashboard_no_data)
     val isProUser = AccessGateManager.isPro(context)
     val passRemaining = AccessGateManager.remainingPassFormatted(context)
+
+    activePopupAnnouncement?.let { pop ->
+        AlertDialog(
+            onDismissRequest = {
+                MystxCloudClient.markPopupSeen(context, pop.id)
+                activePopupAnnouncement = null
+            },
+            title = { Text(pop.title, fontWeight = FontWeight.Bold) },
+            text = { Text(pop.body, fontSize = 13.5.sp, lineHeight = 19.sp) },
+            confirmButton = {
+                val url = pop.actionUrl ?: pop.apkUrl
+                if (!url.isNullOrBlank() && url.startsWith("https://")) {
+                    TextButton(
+                        onClick = {
+                            MystxCloudClient.markPopupSeen(context, pop.id)
+                            activePopupAnnouncement = null
+                            try { uriHandler.openUri(url) } catch (_: Exception) {}
+                        }
+                    ) { Text(pop.actionLabel?.ifBlank { "Open Link" } ?: "Open Link", fontWeight = FontWeight.Bold) }
+                } else {
+                    TextButton(
+                        onClick = {
+                            MystxCloudClient.markPopupSeen(context, pop.id)
+                            activePopupAnnouncement = null
+                        }
+                    ) { Text("Got It", fontWeight = FontWeight.Bold) }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        MystxCloudClient.markPopupSeen(context, pop.id)
+                        activePopupAnnouncement = null
+                    }
+                ) { Text("Close") }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -628,7 +672,7 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                     MystGradientButton(
-                        text = "Go Pro · ₹100",
+                        text = "Go Pro · ₹${liveAppCfg.proMonthlyInr}",
                         onClick = onOpenPro,
                         modifier = Modifier.weight(1f)
                     )

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.mystx.app.BuildConfig
 import com.mystx.app.R
 import com.mystx.app.api.ApiClientUtils
+import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.api.UpdateChecker
 import com.mystx.app.manager.AuthManager
 import com.mystx.app.manager.CommandManager
@@ -323,7 +324,7 @@ fun SettingsScreen(
             if (acc == null || !acc.isProActive) {
                 Spacer(modifier = Modifier.height(10.dp))
                 MystGradientButton(
-                    text = "Upgrade to Mystx Pro · ₹100/mo or ₹550/6mo (500 AI/day)",
+                    text = "Upgrade to Mystx Pro · ₹${MystxCloudClient.getCachedAppConfig(context).proMonthlyInr}/mo or ₹${MystxCloudClient.getCachedAppConfig(context).proSixMonthInr}/6mo (${MystxCloudClient.getCachedAppConfig(context).dailyAiLimit} AI/day)",
                     onClick = onOpenPro,
                     modifier = Modifier.fillMaxWidth()
                 )

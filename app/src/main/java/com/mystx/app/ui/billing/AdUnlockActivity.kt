@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mystx.app.BuildConfig
 import com.mystx.app.MainActivity
+import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystGradientButton
@@ -277,7 +278,7 @@ private fun AdUnlockContent(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Watch 1 short video ad to get 6 hours of unlimited AI commands, or upgrade to Mystx Pro (₹40/mo · ₹200/yr) for zero ads forever.",
+                    text = "Watch 1 short video ad to get 6 hours of AI commands, or upgrade to Mystx Pro (₹${MystxCloudClient.getCachedAppConfig(context).proMonthlyInr}/mo · ₹${MystxCloudClient.getCachedAppConfig(context).proSixMonthInr}/6mo) for zero ads & ${MystxCloudClient.getCachedAppConfig(context).dailyAiLimit} Built-in AI/day.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -314,7 +315,7 @@ private fun AdUnlockContent(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     MystTonalButton(
-                        text = "Go Pro · ₹40/mo or ₹200/yr (No Ads)",
+                        text = "Go Pro · ₹${MystxCloudClient.getCachedAppConfig(context).proMonthlyInr}/mo or ₹${MystxCloudClient.getCachedAppConfig(context).proSixMonthInr}/6mo (No Ads)",
                         onClick = onGoPro,
                         modifier = Modifier.fillMaxWidth()
                     )

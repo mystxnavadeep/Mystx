@@ -48,6 +48,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.mystx.app.R
 import com.mystx.app.api.ApiClientUtils
 import com.mystx.app.api.GeminiClient
+import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.api.OpenAICompatibleClient
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.model.PrefKeys
@@ -485,7 +486,7 @@ fun QuickStartScreen(
                     }
                     Spacer(modifier = Modifier.height(5.dp))
                     Text(
-                        text = "Mystx Pro (₹100/mo or ₹550/6mo) includes 500 Built-in AI requests/day with auto-failover and zero ads. Using the free plan? Add your own free Gemini or Sarvam key below.",
+                        text = "Mystx Pro (₹${MystxCloudClient.getCachedAppConfig(context).proMonthlyInr}/mo or ₹${MystxCloudClient.getCachedAppConfig(context).proSixMonthInr}/6mo) includes ${MystxCloudClient.getCachedAppConfig(context).dailyAiLimit} Built-in AI requests/day with auto-failover and zero ads. Using the free plan? Add your own free Gemini or Sarvam key below.",
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

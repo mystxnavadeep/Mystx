@@ -71,6 +71,8 @@ fun ProUpgradeScreen(
     val scope = rememberCoroutineScope()
 
     var account by remember { mutableStateOf(AuthManager.currentUser(context)) }
+    var liveCfg by remember { mutableStateOf(MystxCloudClient.getCachedAppConfig(context)) }
+    val liveUpiId = liveCfg.donateUpi.ifBlank { MYSTX_UPI_ID }
     var selectedPlan by remember { mutableStateOf(PLAN_YEARLY) }
     var utrInput by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
@@ -78,6 +80,7 @@ fun ProUpgradeScreen(
     var isError by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        liveCfg = MystxCloudClient.fetchLiveAppConfig(context)
         if (account != null) {
             AuthManager.fetchUserProfile(context).onSuccess { refreshed ->
                 account = refreshed
@@ -86,8 +89,8 @@ fun ProUpgradeScreen(
     }
 
     val isYearly = selectedPlan == PLAN_YEARLY
-    val amountText = if (isYearly) "550.00" else "100.00"
-    val amountInt = if (isYearly) 550 else 100
+    val amountInt = if (selectedPlan == "6months" || selectedPlan == "yearly") liveCfg.proSixMonthInr else liveCfg.proMonthlyInr
+    val amountText = "$amountInt.00"
 
     Column(
         modifier = Modifier
@@ -151,11 +154,12 @@ fun ProUpgradeScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val savings = liveCfg.proMonthlyInr * 6 - liveCfg.proSixMonthInr
             PlanOptionCard(
                 title = "6 Months",
-                price = "₹550",
+                price = "₹${liveCfg.proSixMonthInr}",
                 cadence = "/ 6 months",
-                subtitle = "Save ₹50 · 500 AI/day",
+                subtitle = if (savings > 0) "Save ₹$savings · ${liveCfg.dailyAiLimit} AI/day" else "${liveCfg.dailyAiLimit} AI/day",
                 badge = "BEST",
                 selected = isYearly,
                 onClick = { selectedPlan = PLAN_YEARLY },
@@ -163,9 +167,9 @@ fun ProUpgradeScreen(
             )
             PlanOptionCard(
                 title = "Monthly",
-                price = "₹100",
+                price = "₹${liveCfg.proMonthlyInr}",
                 cadence = "/ month",
-                subtitle = "500 AI/day · No ads",
+                subtitle = "${liveCfg.dailyAiLimit} AI/day · No ads",
                 badge = null,
                 selected = !isYearly,
                 onClick = { selectedPlan = PLAN_MONTHLY },
@@ -217,7 +221,7 @@ fun ProUpgradeScreen(
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = MYSTX_UPI_ID,
+                    text = liveUpiId,
                     fontSize = 13.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Medium,
@@ -237,7 +241,7 @@ fun ProUpgradeScreen(
                             val upiUri = Uri.Builder()
                                 .scheme("upi")
                                 .authority("pay")
-                                .appendQueryParameter("pa", MYSTX_UPI_ID)
+                                .appendQueryParameter("pa", liveUpiId)
                                 .appendQueryParameter("pn", MYSTX_UPI_NAME)
                                 .appendQueryParameter("tn", note)
                                 .appendQueryParameter("am", amountText)
@@ -248,10 +252,10 @@ fun ProUpgradeScreen(
                                 context.startActivity(Intent.createChooser(intent, "Pay ₹$amountInt with UPI"))
                             } catch (_: ActivityNotFoundException) {
                                 isError = true
-                                statusMessage = "No UPI app found. Copy UPI ID ($MYSTX_UPI_ID) and pay ₹$amountInt manually."
+                                statusMessage = "No UPI app found. Copy UPI ID ($liveUpiId) and pay ₹$amountInt manually."
                             } catch (_: Exception) {
                                 isError = true
-                                statusMessage = "Could not open UPI app. Copy UPI ID ($MYSTX_UPI_ID) and pay ₹$amountInt manually."
+                                statusMessage = "Could not open UPI app. Copy UPI ID ($liveUpiId) and pay ₹$amountInt manually."
                             }
                         },
                         modifier = Modifier.weight(1.2f)
@@ -260,9 +264,9 @@ fun ProUpgradeScreen(
                         text = "Copy UPI",
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("Mystx UPI ID", MYSTX_UPI_ID))
+                            cm?.setPrimaryClip(ClipData.newPlainText("Mystx UPI ID", liveUpiId))
                             isError = false
-                            statusMessage = "UPI ID copied: $MYSTX_UPI_ID"
+                            statusMessage = "UPI ID copied: $liveUpiId"
                         },
                         modifier = Modifier.weight(0.8f)
                     )

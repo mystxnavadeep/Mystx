@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystDivider
 import com.mystx.app.ui.components.MystGradientButton
@@ -275,7 +276,7 @@ fun AppGuideScreen(
             icon = Icons.Outlined.WorkspacePremium,
             step = "Mystx Pro",
             title = "500 Built-in AI/day · Zero Ads",
-            body = "Upgrade to Mystx Pro for ₹100/month or ₹550/6 months via UPI to unlock 500 Built-in AI requests/day with multi-provider failover and completely ad-free usage. Free users can watch 1 short ad to unlock 6 hours of access."
+            body = "Upgrade to Mystx Pro for ₹${MystxCloudClient.getCachedAppConfig(context).proMonthlyInr}/month or ₹${MystxCloudClient.getCachedAppConfig(context).proSixMonthInr}/6 months via UPI to unlock ${MystxCloudClient.getCachedAppConfig(context).dailyAiLimit} Built-in AI requests/day with multi-provider failover and completely ad-free usage. Free users can watch 1 short ad to unlock 6 hours of access."
         )
     }
 }
