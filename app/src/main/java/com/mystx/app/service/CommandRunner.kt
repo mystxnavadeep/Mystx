@@ -261,7 +261,7 @@ suspend fun runTextCommand(
                 } else {
                     generated.text
                 }
-                MystxCloudClient.pingByokUsageAsync(context, provider.id)
+                MystxCloudClient.pingByokUsageAsync(context, provider.type)
                 return CommandOutcome.Success(outputText)
             }
 
@@ -443,7 +443,7 @@ suspend fun runTextCommandStream(
                 } else {
                     generated.text
                 }
-                MystxCloudClient.pingByokUsageAsync(context, provider.id)
+                MystxCloudClient.pingByokUsageAsync(context, provider.type)
                 return CommandOutcome.Success(outputText)
             }
 

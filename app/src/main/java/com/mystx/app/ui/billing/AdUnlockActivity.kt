@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -237,6 +238,8 @@ private fun AdUnlockContent(
     onGoPro: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val liveCfg = remember { MystxCloudClient.getCachedAppConfig(context) }
     var isLoading by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
@@ -278,7 +281,7 @@ private fun AdUnlockContent(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Watch 1 short video ad to get 6 hours of AI commands, or upgrade to Mystx Pro (₹${MystxCloudClient.getCachedAppConfig(context).proMonthlyInr}/mo · ₹${MystxCloudClient.getCachedAppConfig(context).proSixMonthInr}/6mo) for zero ads & ${MystxCloudClient.getCachedAppConfig(context).dailyAiLimit} Built-in AI/day.",
+                    text = "Watch 1 short video ad to get 6 hours of AI commands, or upgrade to Mystx Pro (₹${liveCfg.proMonthlyInr}/mo · ₹${liveCfg.proSixMonthInr}/6mo) for zero ads & ${liveCfg.dailyAiLimit} Built-in AI/day.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -315,7 +318,7 @@ private fun AdUnlockContent(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     MystTonalButton(
-                        text = "Go Pro · ₹${MystxCloudClient.getCachedAppConfig(context).proMonthlyInr}/mo or ₹${MystxCloudClient.getCachedAppConfig(context).proSixMonthInr}/6mo (No Ads)",
+                        text = "Go Pro · ₹${liveCfg.proMonthlyInr}/mo or ₹${liveCfg.proSixMonthInr}/6mo (No Ads)",
                         onClick = onGoPro,
                         modifier = Modifier.fillMaxWidth()
                     )
