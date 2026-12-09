@@ -1,0 +1,1 @@
+- Fix V3.11 compile errors: use provider.type in CommandRunner and LocalContext in AdUnlockActivity
