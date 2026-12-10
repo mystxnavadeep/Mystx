@@ -113,8 +113,9 @@ fun AuthScreen(
     var signUpStep by remember { mutableStateOf(SignUpStep.DETAILS) }
     var verifiedSession by remember { mutableStateOf<CloudSession?>(null) }
 
-    // Sign-In OTP state
+    // Sign-In OTP & In-App Forgot Password Reset state
     var signInOtpMode by remember { mutableStateOf(false) }
+    var isPasswordResetFlow by remember { mutableStateOf(false) }
 
     // OTP Verification V2 state
     var otpCode by remember { mutableStateOf("") }
@@ -160,8 +161,12 @@ fun AuthScreen(
                     otpVerified = true
                     verifiedSession = session
                     delay(950L)
-                    if (forSignUp) {
+                    if (forSignUp || isPasswordResetFlow) {
+                        isSignUp = true
+                        signInOtpMode = false
                         signUpStep = SignUpStep.SET_PASSWORD
+                        password = ""
+                        confirmPassword = ""
                         otpCode = ""
                         otpVerified = false
                         statusMessage = null
@@ -225,6 +230,7 @@ fun AuthScreen(
                             onClick = {
                                 isSignUp = false
                                 signInOtpMode = false
+                                isPasswordResetFlow = false
                                 otpCode = ""
                                 otpVerified = false
                                 statusMessage = null
@@ -236,6 +242,7 @@ fun AuthScreen(
                             onClick = {
                                 isSignUp = true
                                 signInOtpMode = false
+                                isPasswordResetFlow = false
                                 signUpStep = SignUpStep.DETAILS
                                 otpCode = ""
                                 otpVerified = false
@@ -249,6 +256,7 @@ fun AuthScreen(
                             onClick = {
                                 isSignUp = false
                                 signInOtpMode = false
+                                isPasswordResetFlow = false
                                 otpCode = ""
                                 otpVerified = false
                                 statusMessage = null
@@ -472,7 +480,7 @@ fun AuthScreen(
                                 LoadingSpinnerRow()
                             } else {
                                 MystGradientButton(
-                                    text = "Finish & Enter Mystx",
+                                    text = if (isPasswordResetFlow) "Save New Password & Sign In" else "Finish & Enter Mystx",
                                     onClick = {
                                         if (password.length < 6) {
                                             isError = true
@@ -547,6 +555,7 @@ fun AuthScreen(
                             },
                             onChangeEmail = {
                                 signInOtpMode = false
+                                isPasswordResetFlow = false
                                 otpCode = ""
                                 otpVerified = false
                                 statusMessage = null
@@ -589,21 +598,32 @@ fun AuthScreen(
                             TextButton(
                                 enabled = !isLoading,
                                 onClick = {
-                                    scope.launch {
-                                        isLoading = true
-                                        statusMessage = null
-                                        val res = AuthManager.sendPasswordReset(context, email)
-                                        isLoading = false
-                                        res.fold(
-                                            onSuccess = {
-                                                isError = false
-                                                statusMessage = "Password reset link sent to ${email.trim()}."
-                                            },
-                                            onFailure = { err ->
-                                                isError = true
-                                                statusMessage = err.message ?: "Could not send reset email."
-                                            }
-                                        )
+                                    val cleanEmail = email.trim()
+                                    if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+                                        isError = true
+                                        statusMessage = "Enter your email above first, then tap Forgot password."
+                                    } else {
+                                        scope.launch {
+                                            isLoading = true
+                                            statusMessage = null
+                                            val res = MystxCloudClient.sendEmailOtp(cleanEmail)
+                                            isLoading = false
+                                            res.fold(
+                                                onSuccess = {
+                                                    isError = false
+                                                    isPasswordResetFlow = true
+                                                    otpCode = ""
+                                                    otpVerified = false
+                                                    resendCooldown = 30
+                                                    signInOtpMode = true
+                                                    statusMessage = null
+                                                },
+                                                onFailure = { err ->
+                                                    isError = true
+                                                    statusMessage = err.message ?: "Could not send reset OTP."
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             ) {

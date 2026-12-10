@@ -51,6 +51,9 @@ object ForceUpdateManager {
     private const val NOTIF_ID_UPDATE = 9401
     private const val BG_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours
     private const val API_ANNOUNCEMENTS_URL = "${MystxCloudClient.API_BASE_URL}/announcements"
+    private const val API_APP_CONFIG_URL = "${MystxCloudClient.API_BASE_URL}/app-config"
+    private const val DEFAULT_APK_URL =
+        "https://github.com/mystxnavadeep/Mystx-Releases/releases/latest/download/Mystx-latest.apk"
 
     interface PolicyObserver {
         fun remove()
@@ -159,55 +162,129 @@ object ForceUpdateManager {
         fetchUpdatePolicyBlocking(context, notifyIfBackground)
     }
 
+    private fun httpGetText(urlStr: String): String? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8_000
+                readTimeout = 8_000
+            }
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } else null
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
+        }
+    }
+
     private fun fetchUpdatePolicyBlocking(
         context: Context,
         notifyIfBackground: Boolean
     ): UpdatePolicy? {
         if (!BuildConfig.ENABLE_UPDATER) return null
-        var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(API_ANNOUNCEMENTS_URL).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 8_000
-                readTimeout = 8_000
-            }
-            if (conn.responseCode != 200) return getCachedPolicy(context)
+            val candidates = mutableListOf<UpdatePolicy>()
+            var anyServerSuccess = false
+            var resolvedDonateUpi = DEFAULT_DONATE_UPI
 
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val arr = JSONObject(body).optJSONArray("announcements") ?: return getCachedPolicy(context)
-            var matched: UpdatePolicy? = null
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val minCode = o.optInt("min_version_code", 0)
-                val apkUrl = o.optString("apk_url", "").trim()
-                val kind = o.optString("kind", "").lowercase()
-                if (minCode > 0 && apkUrl.startsWith("https://")) {
-                    val donateUpi = o.optString("donate_upi", "").trim().ifBlank { DEFAULT_DONATE_UPI }
-                    matched = UpdatePolicy(
-                        minVersionCode = minCode,
-                        latestVersionName = o.optString("title", "Latest").ifBlank { "Latest" },
-                        apkUrl = apkUrl,
-                        changelog = o.optString("body", "Important improvements and new features.")
-                            .ifBlank { "Important improvements and new features." },
-                        forceUpdate = kind == "force_update" || kind == "update",
-                        donateUpi = donateUpi
-                    )
-                    break
+            // 1. Check /app-config (Admin Panel "App Config & Force Update" tab)
+            httpGetText(API_APP_CONFIG_URL)?.let { cfgBody ->
+                anyServerSuccess = true
+                runCatching {
+                    val o = JSONObject(cfgBody)
+                    val upi = o.optString("donate_upi", DEFAULT_DONATE_UPI).trim()
+                        .ifBlank { DEFAULT_DONATE_UPI }
+                    resolvedDonateUpi = upi
+                    val minCode = o.optInt("min_version_code", o.optInt("minVersionCode", 0))
+                    val forceFlag = o.optBoolean("force_update", o.optBoolean("forceUpdate", minCode > 0))
+                    val apkUrl = o.optString("apk_url", o.optString("apkUrl", "")).trim()
+                        .ifBlank { DEFAULT_APK_URL }
+                    val verName = o.optString(
+                        "latest_version_name",
+                        o.optString("latest_version", o.optString("version_name", "Latest"))
+                    ).ifBlank { "Latest" }
+                    val changelog = o.optString(
+                        "changelog",
+                        o.optString("release_notes", "Important improvements and new features.")
+                    ).ifBlank { "Important improvements and new features." }
+                    if (minCode > 0) {
+                        candidates.add(
+                            UpdatePolicy(
+                                minVersionCode = minCode,
+                                latestVersionName = verName,
+                                apkUrl = apkUrl,
+                                changelog = changelog,
+                                forceUpdate = forceFlag,
+                                donateUpi = upi
+                            )
+                        )
+                    }
                 }
             }
-            if (matched != null) {
-                savePolicy(context, matched)
-                if (notifyIfBackground && matched.isUpdateRequired && !isAppInForeground) {
-                    postUpdateAvailableNotification(context, matched)
+
+            // 2. Check /announcements (Admin Panel "Banners, Popups & Force Update" announcements)
+            httpGetText(API_ANNOUNCEMENTS_URL)?.let { annBody ->
+                anyServerSuccess = true
+                runCatching {
+                    val root = JSONObject(annBody)
+                    val arr = root.optJSONArray("announcements") ?: root.optJSONArray("items")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val minCode = o.optInt("min_version_code", o.optInt("minVersionCode", 0))
+                            val kind = o.optString("kind", "").lowercase()
+                            val apkUrl = o.optString("apk_url", o.optString("apkUrl", "")).trim()
+                                .ifBlank { DEFAULT_APK_URL }
+                            val annUpi = o.optString("donate_upi", "").trim()
+                                .ifBlank { resolvedDonateUpi }
+                            if (minCode > 0) {
+                                candidates.add(
+                                    UpdatePolicy(
+                                        minVersionCode = minCode,
+                                        latestVersionName = o.optString("title", "Latest").ifBlank { "Latest" },
+                                        apkUrl = apkUrl,
+                                        changelog = o.optString("body", "Important improvements and new features.")
+                                            .ifBlank { "Important improvements and new features." },
+                                        forceUpdate = kind == "force_update" || kind == "update" ||
+                                            o.optBoolean("force_update", false),
+                                        donateUpi = annUpi
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
-                matched
+            }
+
+            val best = candidates
+                .sortedWith(compareByDescending<UpdatePolicy> { it.isUpdateRequired }.thenByDescending { it.minVersionCode })
+                .firstOrNull()
+
+            if (best != null) {
+                savePolicy(context, best)
+                if (notifyIfBackground && best.isUpdateRequired && !isAppInForeground) {
+                    postUpdateAvailableNotification(context, best)
+                }
+                best
+            } else if (anyServerSuccess) {
+                val cleared = UpdatePolicy(
+                    minVersionCode = 0,
+                    latestVersionName = "Latest",
+                    apkUrl = DEFAULT_APK_URL,
+                    changelog = "",
+                    forceUpdate = false,
+                    donateUpi = resolvedDonateUpi
+                )
+                savePolicy(context, cleared)
+                cleared
             } else {
                 getCachedPolicy(context)
             }
         } catch (_: Exception) {
             getCachedPolicy(context)
-        } finally {
-            try { conn?.disconnect() } catch (_: Exception) {}
         }
     }
 
