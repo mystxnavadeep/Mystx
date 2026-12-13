@@ -15,12 +15,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import com.mystx.app.R
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,17 +40,15 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,21 +68,24 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.mystx.app.R
 import com.mystx.app.api.CloudSession
 import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.AuthManager
-import com.mystx.app.ui.components.MystGradientButton
-import com.mystx.app.ui.components.MystTonalButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -101,6 +98,11 @@ private enum class SignUpStep {
     DETAILS,       // Step 1: First Name + Email -> Send OTP
     VERIFY_OTP,    // Step 2: Animated OTP V2 auto-verify -> morph to green tick
     SET_PASSWORD   // Step 3: Set Password & Finish
+}
+
+private enum class ResetStep {
+    VERIFY_OTP,    // Step 1: Verify 6-digit reset OTP
+    NEW_PASSWORD   // Step 2: Set New Password & Sign In
 }
 
 @Composable
@@ -124,11 +126,11 @@ fun AuthScreen(
 
     // Guided Sign-Up state
     var signUpStep by remember { mutableStateOf(SignUpStep.DETAILS) }
-    var verifiedSession by remember { mutableStateOf<CloudSession?>(null) }
 
-    // Sign-In OTP & In-App Forgot Password Reset state
+    // Sign-In OTP & Dedicated Forgot Password Reset state (never jumps to Sign Up!)
     var signInOtpMode by remember { mutableStateOf(false) }
     var isPasswordResetFlow by remember { mutableStateOf(false) }
+    var resetStep by remember { mutableStateOf(ResetStep.VERIFY_OTP) }
 
     // OTP Verification V2 state
     var otpCode by remember { mutableStateOf("") }
@@ -161,6 +163,65 @@ fun AuthScreen(
         return acc
     }
 
+    fun switchToSignIn() {
+        isSignUp = false
+        signInOtpMode = false
+        isPasswordResetFlow = false
+        resetStep = ResetStep.VERIFY_OTP
+        otpCode = ""
+        otpVerified = false
+        password = ""
+        confirmPassword = ""
+        statusMessage = null
+        isError = false
+    }
+
+    fun switchToSignUp() {
+        isSignUp = true
+        signUpStep = SignUpStep.DETAILS
+        signInOtpMode = false
+        isPasswordResetFlow = false
+        otpCode = ""
+        otpVerified = false
+        password = ""
+        confirmPassword = ""
+        statusMessage = null
+        isError = false
+    }
+
+    fun handleBackArrow() {
+        when {
+            authenticatedAccount != null -> {
+                AuthManager.signOut(context)
+                authenticatedAccount = null
+            }
+            isPasswordResetFlow -> {
+                if (resetStep == ResetStep.NEW_PASSWORD) {
+                    resetStep = ResetStep.VERIFY_OTP
+                    password = ""
+                    confirmPassword = ""
+                } else {
+                    switchToSignIn()
+                }
+            }
+            signInOtpMode -> {
+                signInOtpMode = false
+                otpCode = ""
+                otpVerified = false
+                statusMessage = null
+            }
+            isSignUp && signUpStep != SignUpStep.DETAILS -> {
+                signUpStep = SignUpStep.DETAILS
+                otpCode = ""
+                otpVerified = false
+                statusMessage = null
+            }
+            else -> {
+                entryStage = AuthEntryStage.LAUNCH_FLOW
+            }
+        }
+    }
+
     fun triggerOtpVerify(code: String, forSignUp: Boolean) {
         if (otpVerifying || otpVerified) return
         scope.launch {
@@ -172,19 +233,28 @@ fun AuthScreen(
             res.fold(
                 onSuccess = { session ->
                     otpVerified = true
-                    verifiedSession = session
-                    delay(950L)
-                    if (forSignUp || isPasswordResetFlow) {
-                        isSignUp = true
-                        signInOtpMode = false
-                        signUpStep = SignUpStep.SET_PASSWORD
-                        password = ""
-                        confirmPassword = ""
-                        otpCode = ""
-                        otpVerified = false
-                        statusMessage = null
-                    } else {
-                        authenticatedAccount = sessionToAccount(session)
+                    delay(900L)
+                    when {
+                        isPasswordResetFlow -> {
+                            // Stay strictly inside Reset Password flow — NEVER jump to Sign Up!
+                            resetStep = ResetStep.NEW_PASSWORD
+                            otpCode = ""
+                            otpVerified = false
+                            password = ""
+                            confirmPassword = ""
+                            statusMessage = null
+                        }
+                        forSignUp -> {
+                            signUpStep = SignUpStep.SET_PASSWORD
+                            otpCode = ""
+                            otpVerified = false
+                            password = ""
+                            confirmPassword = ""
+                            statusMessage = null
+                        }
+                        else -> {
+                            authenticatedAccount = sessionToAccount(session)
+                        }
                     }
                 },
                 onFailure = { err ->
@@ -199,17 +269,11 @@ fun AuthScreen(
     if (entryStage == AuthEntryStage.LAUNCH_FLOW) {
         MystxWelcomeLaunchFlow(
             onOpenSignIn = {
-                isSignUp = false
-                signInOtpMode = false
-                isPasswordResetFlow = false
-                statusMessage = null
+                switchToSignIn()
                 entryStage = AuthEntryStage.AUTH_FORM
             },
             onOpenSignUp = {
-                isSignUp = true
-                signUpStep = SignUpStep.DETAILS
-                isPasswordResetFlow = false
-                statusMessage = null
+                switchToSignUp()
                 entryStage = AuthEntryStage.AUTH_FORM
             },
             onContinueAsGuest = onContinueAsGuest
@@ -218,26 +282,13 @@ fun AuthScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // 1. Live dimmed Obsidian-Cyan 3D Symbol Vortex backdrop
         MystxObsidianVortexCanvas(
             vortexIntensity = 1f,
             dimmed = true
         )
-        IconButton(
-            onClick = { entryStage = AuthEntryStage.LAUNCH_FLOW },
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(start = 12.dp, top = 8.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF031820).copy(alpha = 0.65f))
-                .border(1.dp, Color(0xFFB0F2FA).copy(alpha = 0.25f), CircleShape)
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back to launch screen",
-                tint = Color(0xFFE8FDFF)
-            )
-        }
+
+        // 2. Scrollable Liquid Glass Auth Content
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -249,9 +300,11 @@ fun AuthScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Spacer(modifier = Modifier.height(26.dp))
+
             Box(
                 modifier = Modifier
-                    .size(68.dp)
+                    .size(66.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .border(1.dp, Color(0xFFA2F0FA).copy(alpha = 0.42f), RoundedCornerShape(20.dp))
             ) {
@@ -259,20 +312,28 @@ fun AuthScreen(
                     painter = painterResource(id = R.drawable.mystx_identity_hero),
                     contentDescription = "Mystx Crest",
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().scale(1.22f)
+                    modifier = Modifier.fillMaxSize().scale(1.20f)
                 )
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
             if (authenticatedAccount == null) {
                 Text(
-                    text = if (isSignUp) "Create your Mystx" else "Hello again",
-                    fontSize = 30.sp,
+                    text = when {
+                        isPasswordResetFlow -> "Reset password"
+                        isSignUp -> "Create your Mystx"
+                        else -> "Hello again"
+                    },
+                    fontSize = 29.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFF4FDFF)
+                    color = Color(0xFFF4FDFF),
+                    textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = when {
+                        isPasswordResetFlow && resetStep == ResetStep.VERIFY_OTP -> "Enter the 6-digit code sent to your email"
+                        isPasswordResetFlow && resetStep == ResetStep.NEW_PASSWORD -> "Set a new password for your account"
                         isSignUp && signUpStep == SignUpStep.DETAILS -> "Start with instant 6-digit email OTP verification"
                         isSignUp && signUpStep == SignUpStep.VERIFY_OTP -> "Verify your email to continue"
                         isSignUp && signUpStep == SignUpStep.SET_PASSWORD -> "Almost done — set your password"
@@ -300,503 +361,578 @@ fun AuthScreen(
                     }
                 )
             } else {
-            MystxLiquidGlassCard(isMorphing = isLoading) {
-                // Top Mode Switcher (Sign In / Sign Up)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (!isSignUp) {
-                        MystGradientButton(
-                            text = "Sign In",
-                            onClick = {
-                                isSignUp = false
-                                signInOtpMode = false
-                                isPasswordResetFlow = false
-                                otpCode = ""
-                                otpVerified = false
-                                statusMessage = null
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        MystTonalButton(
-                            text = "Sign Up",
-                            onClick = {
-                                isSignUp = true
-                                signInOtpMode = false
-                                isPasswordResetFlow = false
-                                signUpStep = SignUpStep.DETAILS
-                                otpCode = ""
-                                otpVerified = false
-                                statusMessage = null
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        MystTonalButton(
-                            text = "Sign In",
-                            onClick = {
-                                isSignUp = false
-                                signInOtpMode = false
-                                isPasswordResetFlow = false
-                                otpCode = ""
-                                otpVerified = false
-                                statusMessage = null
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        MystGradientButton(
-                            text = "Sign Up",
-                            onClick = {
-                                isSignUp = true
-                                statusMessage = null
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                if (isSignUp) {
-                    // 3-Step Indicator Bar
-                    SignUpStepIndicator(currentStep = signUpStep)
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    when (signUpStep) {
-                        SignUpStep.DETAILS -> {
-                            MystxGlassInputPill(
-                                label = "First Name",
-                                value = name,
-                                onValueChange = { name = it },
-                                leadingIcon = Icons.Rounded.Person,
-                                placeholder = "Your name",
-                                enabled = !isLoading,
-                                showValidCheck = name.trim().length >= 2
-                            )
-                            Spacer(modifier = Modifier.height(11.dp))
-                            MystxGlassInputPill(
-                                label = "Email",
-                                value = email,
-                                onValueChange = { email = it },
-                                leadingIcon = Icons.Rounded.Email,
-                                placeholder = "you@mystx.in",
-                                enabled = !isLoading,
-                                showValidCheck = email.trim().contains("@") && email.trim().contains("."),
-                                keyboardType = KeyboardType.Email
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            statusMessage?.let { msg ->
-                                StatusBannerText(msg, isError)
-                            }
-
-                            if (isLoading) {
-                                LoadingSpinnerRow()
-                            } else {
-                                MystGradientButton(
-                                    text = "Send Verification OTP",
-                                    onClick = {
-                                        val cleanName = name.trim()
-                                        val cleanEmail = email.trim()
-                                        if (cleanName.length < 2) {
-                                            isError = true
-                                            statusMessage = "Please enter your name first."
-                                        } else if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
-                                            isError = true
-                                            statusMessage = "Please enter a valid email address."
-                                        } else {
+                MystxLiquidGlassCard(isMorphing = isLoading) {
+                    when {
+                        // DEDICATED FORGOT PASSWORD FLOW (never touches Sign Up!)
+                        isPasswordResetFlow -> {
+                            when (resetStep) {
+                                ResetStep.VERIFY_OTP -> {
+                                    AnimatedOtpVerificationV2(
+                                        email = email.trim(),
+                                        otpCode = otpCode,
+                                        onOtpChange = { updated ->
+                                            otpCode = updated
+                                            if (isError) {
+                                                isError = false
+                                                statusMessage = null
+                                            }
+                                            if (updated.length == 6) {
+                                                triggerOtpVerify(updated, forSignUp = false)
+                                            }
+                                        },
+                                        isVerifying = otpVerifying,
+                                        isVerified = otpVerified,
+                                        errorMessage = if (isError) statusMessage else null,
+                                        resendCooldown = resendCooldown,
+                                        onResend = {
                                             scope.launch {
                                                 isLoading = true
-                                                statusMessage = null
-                                                val res = MystxCloudClient.sendEmailOtp(cleanEmail, cleanName)
+                                                val res = MystxCloudClient.sendEmailOtp(email.trim())
                                                 isLoading = false
                                                 res.fold(
                                                     onSuccess = {
                                                         isError = false
-                                                        otpCode = ""
-                                                        otpVerified = false
                                                         resendCooldown = 30
-                                                        signUpStep = SignUpStep.VERIFY_OTP
-                                                        statusMessage = null
+                                                        statusMessage = "New 6-digit reset code sent!"
                                                     },
                                                     onFailure = { err ->
                                                         isError = true
-                                                        statusMessage = err.message ?: "Could not send OTP."
+                                                        statusMessage = err.message ?: "Could not resend OTP."
                                                     }
                                                 )
                                             }
+                                        },
+                                        onChangeEmail = { switchToSignIn() }
+                                    )
+                                }
+
+                                ResetStep.NEW_PASSWORD -> {
+                                    VerifiedEmailChip(email = email.trim())
+                                    Spacer(modifier = Modifier.height(14.dp))
+
+                                    MystxGlassInputPill(
+                                        label = "New Password (min 6 chars)",
+                                        value = password,
+                                        onValueChange = { password = it },
+                                        leadingIcon = Icons.Rounded.Lock,
+                                        placeholder = "Enter new password",
+                                        enabled = !isLoading,
+                                        isPassword = true,
+                                        showPassword = showPassword,
+                                        onTogglePassword = { showPassword = !showPassword },
+                                        keyboardType = KeyboardType.Password
+                                    )
+                                    Spacer(modifier = Modifier.height(11.dp))
+                                    MystxGlassInputPill(
+                                        label = "Confirm New Password",
+                                        value = confirmPassword,
+                                        onValueChange = { confirmPassword = it },
+                                        leadingIcon = Icons.Rounded.Lock,
+                                        placeholder = "Re-enter new password",
+                                        enabled = !isLoading,
+                                        isPassword = true,
+                                        showPassword = showPassword,
+                                        onTogglePassword = { showPassword = !showPassword },
+                                        keyboardType = KeyboardType.Password
+                                    )
+
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    statusMessage?.let { msg -> StatusBannerText(msg, isError) }
+
+                                    MystxMorphingSignInButton(
+                                        text = "Save New Password →",
+                                        isLoading = isLoading,
+                                        onClick = {
+                                            if (password.length < 6) {
+                                                isError = true
+                                                statusMessage = "Password must be at least 6 characters."
+                                            } else if (password != confirmPassword) {
+                                                isError = true
+                                                statusMessage = "Passwords do not match."
+                                            } else {
+                                                scope.launch {
+                                                    isLoading = true
+                                                    statusMessage = null
+                                                    val res = MystxCloudClient.setAccountPassword(
+                                                        context = context,
+                                                        password = password,
+                                                        fullName = name.trim()
+                                                    )
+                                                    isLoading = false
+                                                    res.fold(
+                                                        onSuccess = { session ->
+                                                            isPasswordResetFlow = false
+                                                            authenticatedAccount = sessionToAccount(session)
+                                                        },
+                                                        onFailure = { err ->
+                                                            isError = true
+                                                            statusMessage = err.message ?: "Could not update password."
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = "Back to Sign in",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFB8EEF6),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { switchToSignIn() }
+                                    .padding(vertical = 4.dp)
+                            )
+                        }
+
+                        // CREATE ACCOUNT (SIGN UP) FLOW
+                        isSignUp -> {
+                            SignUpStepIndicator(currentStep = signUpStep)
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            when (signUpStep) {
+                                SignUpStep.DETAILS -> {
+                                    MystxGlassInputPill(
+                                        label = "First Name",
+                                        value = name,
+                                        onValueChange = { name = it },
+                                        leadingIcon = Icons.Rounded.Person,
+                                        placeholder = "Your name",
+                                        enabled = !isLoading,
+                                        showValidCheck = name.trim().length >= 2
+                                    )
+                                    Spacer(modifier = Modifier.height(11.dp))
+                                    MystxGlassInputPill(
+                                        label = "Email",
+                                        value = email,
+                                        onValueChange = { email = it },
+                                        leadingIcon = Icons.Rounded.Email,
+                                        placeholder = "you@mystx.in",
+                                        enabled = !isLoading,
+                                        showValidCheck = email.trim().contains("@") && email.trim().contains("."),
+                                        keyboardType = KeyboardType.Email
+                                    )
+                                    Spacer(modifier = Modifier.height(14.dp))
+
+                                    statusMessage?.let { msg -> StatusBannerText(msg, isError) }
+
+                                    MystxMorphingSignInButton(
+                                        text = "Send Verification OTP →",
+                                        isLoading = isLoading,
+                                        onClick = {
+                                            val cleanName = name.trim()
+                                            val cleanEmail = email.trim()
+                                            if (cleanName.length < 2) {
+                                                isError = true
+                                                statusMessage = "Please enter your name first."
+                                            } else if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+                                                isError = true
+                                                statusMessage = "Please enter a valid email address."
+                                            } else {
+                                                scope.launch {
+                                                    isLoading = true
+                                                    statusMessage = null
+                                                    val res = MystxCloudClient.sendEmailOtp(cleanEmail, cleanName)
+                                                    isLoading = false
+                                                    res.fold(
+                                                        onSuccess = {
+                                                            isError = false
+                                                            otpCode = ""
+                                                            otpVerified = false
+                                                            resendCooldown = 30
+                                                            signUpStep = SignUpStep.VERIFY_OTP
+                                                            statusMessage = null
+                                                        },
+                                                        onFailure = { err ->
+                                                            isError = true
+                                                            statusMessage = err.message ?: "Could not send OTP."
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    )
+
+                                    if (!isLoading) {
+                                        MystxGoogleGlassButton(
+                                            enabled = !isLoading,
+                                            onClick = {
+                                                scope.launch {
+                                                    isLoading = true
+                                                    statusMessage = null
+                                                    val result = AuthManager.signInWithGoogle(context)
+                                                    isLoading = false
+                                                    result.fold(
+                                                        onSuccess = { account -> authenticatedAccount = account },
+                                                        onFailure = { err ->
+                                                            isError = true
+                                                            statusMessage = err.message ?: "Google Sign-In failed."
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+
+                                SignUpStep.VERIFY_OTP -> {
+                                    AnimatedOtpVerificationV2(
+                                        email = email.trim(),
+                                        otpCode = otpCode,
+                                        onOtpChange = { updated ->
+                                            otpCode = updated
+                                            if (isError) {
+                                                isError = false
+                                                statusMessage = null
+                                            }
+                                            if (updated.length == 6) {
+                                                triggerOtpVerify(updated, forSignUp = true)
+                                            }
+                                        },
+                                        isVerifying = otpVerifying,
+                                        isVerified = otpVerified,
+                                        errorMessage = if (isError) statusMessage else null,
+                                        resendCooldown = resendCooldown,
+                                        onResend = {
+                                            scope.launch {
+                                                isLoading = true
+                                                val res = MystxCloudClient.sendEmailOtp(email.trim(), name.trim())
+                                                isLoading = false
+                                                res.fold(
+                                                    onSuccess = {
+                                                        isError = false
+                                                        resendCooldown = 30
+                                                        statusMessage = "New 6-digit code sent!"
+                                                    },
+                                                    onFailure = { err ->
+                                                        isError = true
+                                                        statusMessage = err.message ?: "Could not resend OTP."
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        onChangeEmail = {
+                                            signUpStep = SignUpStep.DETAILS
+                                            otpCode = ""
+                                            otpVerified = false
+                                            statusMessage = null
+                                        }
+                                    )
+                                }
+
+                                SignUpStep.SET_PASSWORD -> {
+                                    VerifiedEmailChip(email = email.trim())
+                                    Spacer(modifier = Modifier.height(14.dp))
+
+                                    MystxGlassInputPill(
+                                        label = "Set Password (min 6 chars)",
+                                        value = password,
+                                        onValueChange = { password = it },
+                                        leadingIcon = Icons.Rounded.Lock,
+                                        placeholder = "Create a password",
+                                        enabled = !isLoading,
+                                        isPassword = true,
+                                        showPassword = showPassword,
+                                        onTogglePassword = { showPassword = !showPassword },
+                                        keyboardType = KeyboardType.Password
+                                    )
+                                    Spacer(modifier = Modifier.height(11.dp))
+                                    MystxGlassInputPill(
+                                        label = "Confirm Password",
+                                        value = confirmPassword,
+                                        onValueChange = { confirmPassword = it },
+                                        leadingIcon = Icons.Rounded.Lock,
+                                        placeholder = "Re-enter password",
+                                        enabled = !isLoading,
+                                        isPassword = true,
+                                        showPassword = showPassword,
+                                        onTogglePassword = { showPassword = !showPassword },
+                                        keyboardType = KeyboardType.Password
+                                    )
+
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    statusMessage?.let { msg -> StatusBannerText(msg, isError) }
+
+                                    MystxMorphingSignInButton(
+                                        text = "Finish & Enter Mystx →",
+                                        isLoading = isLoading,
+                                        onClick = {
+                                            if (password.length < 6) {
+                                                isError = true
+                                                statusMessage = "Password must be at least 6 characters."
+                                            } else if (password != confirmPassword) {
+                                                isError = true
+                                                statusMessage = "Passwords do not match."
+                                            } else {
+                                                scope.launch {
+                                                    isLoading = true
+                                                    statusMessage = null
+                                                    val res = MystxCloudClient.setAccountPassword(
+                                                        context = context,
+                                                        password = password,
+                                                        fullName = name.trim()
+                                                    )
+                                                    isLoading = false
+                                                    res.fold(
+                                                        onSuccess = { session ->
+                                                            authenticatedAccount = sessionToAccount(session)
+                                                        },
+                                                        onFailure = { err ->
+                                                            isError = true
+                                                            statusMessage = err.message ?: "Could not save password."
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = buildAnnotatedString {
+                                    withStyle(SpanStyle(color = Color(0xFFC4E8F0).copy(alpha = 0.72f))) {
+                                        append("Already have an account? ")
+                                    }
+                                    withStyle(SpanStyle(color = Color(0xFFF4FDFF), fontWeight = FontWeight.Bold)) {
+                                        append("Sign in")
+                                    }
+                                },
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { switchToSignIn() }
+                                    .padding(vertical = 4.dp)
+                            )
+                        }
+
+                        // SIGN IN FLOW (Clean Liquid Glass matching video — NO side-by-side tabs!)
+                        else -> {
+                            if (signInOtpMode) {
+                                AnimatedOtpVerificationV2(
+                                    email = email.trim(),
+                                    otpCode = otpCode,
+                                    onOtpChange = { updated ->
+                                        otpCode = updated
+                                        if (isError) {
+                                            isError = false
+                                            statusMessage = null
+                                        }
+                                        if (updated.length == 6) {
+                                            triggerOtpVerify(updated, forSignUp = false)
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth()
+                                    isVerifying = otpVerifying,
+                                    isVerified = otpVerified,
+                                    errorMessage = if (isError) statusMessage else null,
+                                    resendCooldown = resendCooldown,
+                                    onResend = {
+                                        scope.launch {
+                                            isLoading = true
+                                            val res = MystxCloudClient.sendEmailOtp(email.trim())
+                                            isLoading = false
+                                            res.fold(
+                                                onSuccess = {
+                                                    isError = false
+                                                    resendCooldown = 30
+                                                    statusMessage = "New 6-digit code sent!"
+                                                },
+                                                onFailure = { err ->
+                                                    isError = true
+                                                    statusMessage = err.message ?: "Could not resend OTP."
+                                                }
+                                            )
+                                        }
+                                    },
+                                    onChangeEmail = {
+                                        signInOtpMode = false
+                                        otpCode = ""
+                                        otpVerified = false
+                                        statusMessage = null
+                                    }
                                 )
-                                MystxGoogleGlassButton(
+                            } else {
+                                MystxGlassInputPill(
+                                    label = "Email",
+                                    value = email,
+                                    onValueChange = { email = it },
+                                    leadingIcon = Icons.Rounded.Email,
+                                    placeholder = "you@mystx.in",
                                     enabled = !isLoading,
+                                    showValidCheck = email.trim().contains("@") && email.trim().contains("."),
+                                    keyboardType = KeyboardType.Email
+                                )
+                                Spacer(modifier = Modifier.height(11.dp))
+                                MystxGlassInputPill(
+                                    label = "Password",
+                                    value = password,
+                                    onValueChange = { password = it },
+                                    leadingIcon = Icons.Rounded.Lock,
+                                    placeholder = "Enter password",
+                                    enabled = !isLoading,
+                                    isPassword = true,
+                                    showPassword = showPassword,
+                                    onTogglePassword = { showPassword = !showPassword },
+                                    keyboardType = KeyboardType.Password
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(
+                                        enabled = !isLoading,
+                                        onClick = {
+                                            val cleanEmail = email.trim()
+                                            if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+                                                isError = true
+                                                statusMessage = "Enter your email above first, then tap Forgot password."
+                                            } else {
+                                                scope.launch {
+                                                    isLoading = true
+                                                    statusMessage = null
+                                                    val res = MystxCloudClient.sendEmailOtp(cleanEmail)
+                                                    isLoading = false
+                                                    res.fold(
+                                                        onSuccess = {
+                                                            isError = false
+                                                            isPasswordResetFlow = true
+                                                            resetStep = ResetStep.VERIFY_OTP
+                                                            otpCode = ""
+                                                            otpVerified = false
+                                                            resendCooldown = 30
+                                                            statusMessage = null
+                                                        },
+                                                        onFailure = { err ->
+                                                            isError = true
+                                                            statusMessage = err.message ?: "Could not send reset OTP."
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "Forgot password?",
+                                            fontSize = 12.5.sp,
+                                            color = Color(0xFFB6ECF4).copy(alpha = 0.84f)
+                                        )
+                                    }
+                                }
+
+                                statusMessage?.let { msg -> StatusBannerText(msg, isError) }
+
+                                MystxMorphingSignInButton(
+                                    text = "Sign in →",
+                                    isLoading = isLoading,
                                     onClick = {
                                         scope.launch {
                                             isLoading = true
                                             statusMessage = null
-                                            val result = AuthManager.signInWithGoogle(context)
+                                            val result = AuthManager.signInWithEmail(context, email, password)
                                             isLoading = false
                                             result.fold(
                                                 onSuccess = { account -> authenticatedAccount = account },
                                                 onFailure = { err ->
                                                     isError = true
-                                                    statusMessage = err.message ?: "Google Sign-In failed."
+                                                    statusMessage = err.message ?: "Authentication failed."
                                                 }
                                             )
                                         }
                                     }
                                 )
-                            }
-                        }
 
-                        SignUpStep.VERIFY_OTP -> {
-                            AnimatedOtpVerificationV2(
-                                email = email.trim(),
-                                otpCode = otpCode,
-                                onOtpChange = { updated ->
-                                    otpCode = updated
-                                    if (isError) {
-                                        isError = false
-                                        statusMessage = null
-                                    }
-                                    if (updated.length == 6) {
-                                        triggerOtpVerify(updated, forSignUp = true)
-                                    }
-                                },
-                                isVerifying = otpVerifying,
-                                isVerified = otpVerified,
-                                errorMessage = if (isError) statusMessage else null,
-                                resendCooldown = resendCooldown,
-                                onResend = {
-                                    scope.launch {
-                                        isLoading = true
-                                        val res = MystxCloudClient.sendEmailOtp(email.trim(), name.trim())
-                                        isLoading = false
-                                        res.fold(
-                                            onSuccess = {
-                                                isError = false
-                                                resendCooldown = 30
-                                                statusMessage = "New 6-digit code sent!"
-                                            },
-                                            onFailure = { err ->
-                                                isError = true
-                                                statusMessage = err.message ?: "Could not resend OTP."
-                                            }
-                                        )
-                                    }
-                                },
-                                onChangeEmail = {
-                                    signUpStep = SignUpStep.DETAILS
-                                    otpCode = ""
-                                    otpVerified = false
-                                    statusMessage = null
-                                }
-                            )
-                        }
-
-                        SignUpStep.SET_PASSWORD -> {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF0F766E).copy(alpha = 0.10f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = "Verified",
-                                    tint = Color(0xFF0F766E),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "${email.trim()} verified",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF0F766E)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            OutlinedTextField(
-                                value = password,
-                                onValueChange = { password = it },
-                                label = { Text("Set Password (min 6 chars)") },
-                                singleLine = true,
-                                enabled = !isLoading,
-                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                                trailingIcon = {
-                                    IconButton(onClick = { showPassword = !showPassword }) {
-                                        Icon(
-                                            imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            contentDescription = if (showPassword) "Hide password" else "Show password"
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = confirmPassword,
-                                onValueChange = { confirmPassword = it },
-                                label = { Text("Confirm Password") },
-                                singleLine = true,
-                                enabled = !isLoading,
-                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            statusMessage?.let { msg ->
-                                StatusBannerText(msg, isError)
-                            }
-
-                            if (isLoading) {
-                                LoadingSpinnerRow()
-                            } else {
-                                MystGradientButton(
-                                    text = if (isPasswordResetFlow) "Save New Password & Sign In" else "Finish & Enter Mystx",
-                                    onClick = {
-                                        if (password.length < 6) {
-                                            isError = true
-                                            statusMessage = "Password must be at least 6 characters."
-                                        } else if (password != confirmPassword) {
-                                            isError = true
-                                            statusMessage = "Passwords do not match."
-                                        } else {
+                                if (!isLoading) {
+                                    MystxGoogleGlassButton(
+                                        enabled = !isLoading,
+                                        onClick = {
                                             scope.launch {
                                                 isLoading = true
                                                 statusMessage = null
-                                                val res = MystxCloudClient.setAccountPassword(
-                                                    context = context,
-                                                    password = password,
-                                                    fullName = name.trim()
-                                                )
+                                                val result = AuthManager.signInWithGoogle(context)
                                                 isLoading = false
-                                                res.fold(
-                                                    onSuccess = { session ->
-                                                        authenticatedAccount = sessionToAccount(session)
-                                                    },
+                                                result.fold(
+                                                    onSuccess = { account -> authenticatedAccount = account },
                                                     onFailure = { err ->
                                                         isError = true
-                                                        statusMessage = err.message ?: "Could not save password."
+                                                        statusMessage = err.message ?: "Google Sign-In failed."
                                                     }
                                                 )
                                             }
                                         }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    // SIGN IN TAB
-                    if (signInOtpMode) {
-                        AnimatedOtpVerificationV2(
-                            email = email.trim(),
-                            otpCode = otpCode,
-                            onOtpChange = { updated ->
-                                otpCode = updated
-                                if (isError) {
-                                    isError = false
-                                    statusMessage = null
-                                }
-                                if (updated.length == 6) {
-                                    triggerOtpVerify(updated, forSignUp = false)
-                                }
-                            },
-                            isVerifying = otpVerifying,
-                            isVerified = otpVerified,
-                            errorMessage = if (isError) statusMessage else null,
-                            resendCooldown = resendCooldown,
-                            onResend = {
-                                scope.launch {
-                                    isLoading = true
-                                    val res = MystxCloudClient.sendEmailOtp(email.trim())
-                                    isLoading = false
-                                    res.fold(
-                                        onSuccess = {
-                                            isError = false
-                                            resendCooldown = 30
-                                            statusMessage = "New 6-digit code sent!"
-                                        },
-                                        onFailure = { err ->
-                                            isError = true
-                                            statusMessage = err.message ?: "Could not resend OTP."
-                                        }
                                     )
-                                }
-                            },
-                            onChangeEmail = {
-                                signInOtpMode = false
-                                isPasswordResetFlow = false
-                                otpCode = ""
-                                otpVerified = false
-                                statusMessage = null
-                            }
-                        )
-                    } else {
-                        MystxGlassInputPill(
-                            label = "Email",
-                            value = email,
-                            onValueChange = { email = it },
-                            leadingIcon = Icons.Rounded.Email,
-                            placeholder = "you@mystx.in",
-                            enabled = !isLoading,
-                            showValidCheck = email.trim().contains("@") && email.trim().contains("."),
-                            keyboardType = KeyboardType.Email
-                        )
-                        Spacer(modifier = Modifier.height(11.dp))
-                        MystxGlassInputPill(
-                            label = "Password",
-                            value = password,
-                            onValueChange = { password = it },
-                            leadingIcon = Icons.Rounded.Lock,
-                            placeholder = "Enter password",
-                            enabled = !isLoading,
-                            isPassword = true,
-                            showPassword = showPassword,
-                            onTogglePassword = { showPassword = !showPassword },
-                            keyboardType = KeyboardType.Password
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(
-                                enabled = !isLoading,
-                                onClick = {
-                                    val cleanEmail = email.trim()
-                                    if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
-                                        isError = true
-                                        statusMessage = "Enter your email above first, then tap Forgot password."
-                                    } else {
-                                        scope.launch {
-                                            isLoading = true
-                                            statusMessage = null
-                                            val res = MystxCloudClient.sendEmailOtp(cleanEmail)
-                                            isLoading = false
-                                            res.fold(
-                                                onSuccess = {
-                                                    isError = false
-                                                    isPasswordResetFlow = true
-                                                    otpCode = ""
-                                                    otpVerified = false
-                                                    resendCooldown = 30
-                                                    signInOtpMode = true
-                                                    statusMessage = null
-                                                },
-                                                onFailure = { err ->
-                                                    isError = true
-                                                    statusMessage = err.message ?: "Could not send reset OTP."
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            ) {
-                                Text("Forgot password?", fontSize = 12.5.sp, color = Color(0xFFB6ECF4).copy(alpha = 0.82f))
-                            }
-                        }
-
-                        statusMessage?.let { msg ->
-                            StatusBannerText(msg, isError)
-                        }
-
-                        MystxMorphingSignInButton(
-                            text = "Sign in →",
-                            isLoading = isLoading,
-                            onClick = {
-                                scope.launch {
-                                    isLoading = true
-                                    statusMessage = null
-                                    val result = AuthManager.signInWithEmail(context, email, password)
-                                    isLoading = false
-                                    result.fold(
-                                        onSuccess = { account -> authenticatedAccount = account },
-                                        onFailure = { err ->
-                                            isError = true
-                                            statusMessage = err.message ?: "Authentication failed."
-                                        }
-                                    )
-                                }
-                            }
-                        )
-                        if (!isLoading) {
-                            MystxGoogleGlassButton(
-                                enabled = !isLoading,
-                                onClick = {
-                                    scope.launch {
-                                        isLoading = true
-                                        statusMessage = null
-                                        val result = AuthManager.signInWithGoogle(context)
-                                        isLoading = false
-                                        result.fold(
-                                            onSuccess = { account -> authenticatedAccount = account },
-                                            onFailure = { err ->
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    TextButton(
+                                        onClick = {
+                                            val cleanEmail = email.trim()
+                                            if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
                                                 isError = true
-                                                statusMessage = err.message ?: "Google Sign-In failed."
+                                                statusMessage = "Enter your email above first."
+                                            } else {
+                                                scope.launch {
+                                                    isLoading = true
+                                                    statusMessage = null
+                                                    val res = MystxCloudClient.sendEmailOtp(cleanEmail)
+                                                    isLoading = false
+                                                    res.fold(
+                                                        onSuccess = {
+                                                            isError = false
+                                                            isPasswordResetFlow = false
+                                                            otpCode = ""
+                                                            otpVerified = false
+                                                            resendCooldown = 30
+                                                            signInOtpMode = true
+                                                        },
+                                                        onFailure = { err ->
+                                                            isError = true
+                                                            statusMessage = err.message ?: "Could not send OTP."
+                                                        }
+                                                    )
+                                                }
                                             }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Or sign in with 6-digit Email OTP",
+                                            fontSize = 12.5.sp,
+                                            color = Color(0xFFB8EEF6).copy(alpha = 0.80f)
                                         )
                                     }
+
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            withStyle(SpanStyle(color = Color(0xFFC4E8F0).copy(alpha = 0.72f))) {
+                                                append("New here? ")
+                                            }
+                                            withStyle(SpanStyle(color = Color(0xFFF4FDFF), fontWeight = FontWeight.Bold)) {
+                                                append("Create an account")
+                                            }
+                                        },
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { switchToSignUp() }
+                                            .padding(vertical = 4.dp)
+                                    )
                                 }
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            TextButton(
-                                onClick = {
-                                    val cleanEmail = email.trim()
-                                    if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
-                                        isError = true
-                                        statusMessage = "Enter your email above first."
-                                    } else {
-                                        scope.launch {
-                                            isLoading = true
-                                            statusMessage = null
-                                            val res = MystxCloudClient.sendEmailOtp(cleanEmail)
-                                            isLoading = false
-                                            res.fold(
-                                                onSuccess = {
-                                                    isError = false
-                                                    otpCode = ""
-                                                    otpVerified = false
-                                                    resendCooldown = 30
-                                                    signInOtpMode = true
-                                                },
-                                                onFailure = { err ->
-                                                    isError = true
-                                                    statusMessage = err.message ?: "Could not send OTP."
-                                                }
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "Or sign in with 6-digit Email OTP",
-                                    fontSize = 12.5.sp,
-                                    color = Color(0xFFB8EEF6).copy(alpha = 0.82f)
-                                )
                             }
                         }
                     }
                 }
             }
 
-            }
-
             if (authenticatedAccount == null) {
                 Spacer(modifier = Modifier.height(14.dp))
-
                 TextButton(
                     enabled = !isLoading && !otpVerifying,
                     onClick = onContinueAsGuest
@@ -809,6 +945,53 @@ fun AuthScreen(
                 }
             }
         }
+
+        // 3. Top-Left Back Arrow — placed LAST with zIndex(10f) so Column never intercepts its touches!
+        IconButton(
+            onClick = { handleBackArrow() },
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .zIndex(10f)
+                .statusBarsPadding()
+                .padding(start = 14.dp, top = 10.dp)
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF031820).copy(alpha = 0.76f))
+                .border(1.dp, Color(0xFFB0F2FA).copy(alpha = 0.30f), CircleShape)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back",
+                tint = Color(0xFFE8FDFF)
+            )
+        }
+    }
+}
+
+@Composable
+private fun VerifiedEmailChip(email: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF38E5A2).copy(alpha = 0.14f))
+            .border(1.dp, Color(0xFF38E5A2).copy(alpha = 0.38f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Default.Check,
+            contentDescription = "Verified",
+            tint = Color(0xFF38E5A2),
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "$email verified",
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF7CF5C4)
+        )
     }
 }
 
@@ -824,20 +1007,25 @@ private fun SignUpStepIndicator(currentStep: SignUpStep) {
             val completed = idx < activeIdx
             val active = idx == activeIdx
             val bg = when {
-                completed -> Color(0xFF0F766E)
-                active -> Color(0xFF0F766E).copy(alpha = 0.14f)
-                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                completed -> Color(0xFF15847E).copy(alpha = 0.85f)
+                active -> Color(0xFF86E8F6).copy(alpha = 0.22f)
+                else -> Color(0xFF041C24).copy(alpha = 0.62f)
             }
             val fg = when {
-                completed -> Color.White
-                active -> Color(0xFF0F766E)
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                completed -> Color(0xFFF2FDFF)
+                active -> Color(0xFFA6F5FF)
+                else -> Color(0xFF9AC2CC).copy(alpha = 0.72f)
             }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(999.dp))
                     .background(bg)
+                    .border(
+                        width = 1.dp,
+                        color = if (active) Color(0xFF86E8F6).copy(alpha = 0.45f) else Color(0xFFB0F2FA).copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(999.dp)
+                    )
                     .padding(vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -870,7 +1058,7 @@ private fun AnimatedOtpVerificationV2(
     onChangeEmail: () -> Unit
 ) {
     val focusRequester = remember { FocusRequester() }
-    val tealPrimary = Color(0xFF0F766E)
+    val tealPrimary = Color(0xFF38E5A2)
     val emeraldSuccess = Color(0xFF10B981)
 
     // Sweep index animation while verifying
