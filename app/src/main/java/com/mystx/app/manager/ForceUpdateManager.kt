@@ -28,7 +28,7 @@ data class UpdatePolicy(
     val apkUrl: String,
     val changelog: String,
     val forceUpdate: Boolean,
-    val donateUpi: String = "8106379443@fam"
+    val donateUpi: String = "peedavan630-1@okaxis"
 ) {
     val isUpdateRequired: Boolean
         get() = forceUpdate && minVersionCode > BuildConfig.VERSION_CODE && apkUrl.startsWith("https://")
@@ -46,7 +46,7 @@ data class UpdatePolicy(
 object ForceUpdateManager {
 
     private const val PREFS_NAME = "mystx_force_update"
-    private const val DEFAULT_DONATE_UPI = "8106379443@fam"
+    private const val DEFAULT_DONATE_UPI = "peedavan630-1@okaxis"
     private const val CHANNEL_ID = "mystx_mandatory_updates"
     private const val NOTIF_ID_UPDATE = 9401
     private const val BG_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours
@@ -79,7 +79,7 @@ object ForceUpdateManager {
             apkUrl = url,
             changelog = p.getString("changelog", "New features and important fixes.").orEmpty(),
             forceUpdate = p.getBoolean("force_update", true),
-            donateUpi = p.getString("donate_upi", "8106379443@fam").orEmpty().ifBlank { "8106379443@fam" }
+            donateUpi = p.getString("donate_upi", "peedavan630-1@okaxis").orEmpty().ifBlank { "peedavan630-1@okaxis" }
         )
     }
 

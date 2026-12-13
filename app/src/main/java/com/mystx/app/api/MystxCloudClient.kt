@@ -37,7 +37,7 @@ data class MystxAiUsage(
 )
 
 data class LiveAppConfig(
-    val donateUpi: String = "8106379443@fam",
+    val donateUpi: String = "peedavan630-1@okaxis",
     val proMonthlyInr: Int = 100,
     val proSixMonthInr: Int = 550,
     val dailyAiLimit: Int = 500
@@ -637,7 +637,7 @@ object MystxCloudClient {
     fun getCachedAppConfig(context: Context): LiveAppConfig {
         val p = prefs(context)
         return LiveAppConfig(
-            donateUpi = p.getString("live_donate_upi", "8106379443@fam").orEmpty().ifBlank { "8106379443@fam" },
+            donateUpi = p.getString("live_donate_upi", "peedavan630-1@okaxis").orEmpty().ifBlank { "peedavan630-1@okaxis" },
             proMonthlyInr = p.getInt("live_pro_monthly_inr", 100).coerceAtLeast(1),
             proSixMonthInr = p.getInt("live_pro_six_month_inr", 550).coerceAtLeast(1),
             dailyAiLimit = p.getInt("live_daily_ai_limit", 500).coerceAtLeast(1)

@@ -16,6 +16,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.mystx.app.R
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +44,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -79,12 +87,15 @@ import com.mystx.app.api.CloudSession
 import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.AuthManager
-import com.mystx.app.ui.components.MystAuroraBackdrop
-import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.components.MystTonalButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private enum class AuthEntryStage {
+    LAUNCH_FLOW,
+    AUTH_FORM
+}
 
 private enum class SignUpStep {
     DETAILS,       // Step 1: First Name + Email -> Send OTP
@@ -101,6 +112,8 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
 
     var isSignUp by remember { mutableStateOf(false) }
+    var entryStage by remember { mutableStateOf(AuthEntryStage.LAUNCH_FLOW) }
+    var authenticatedAccount by remember { mutableStateOf<AuthManager.UserAccount?>(null) }
 
     // Shared / Sign-In fields
     var name by remember { mutableStateOf("") }
@@ -171,7 +184,7 @@ fun AuthScreen(
                         otpVerified = false
                         statusMessage = null
                     } else {
-                        onAuthSuccess(sessionToAccount(session))
+                        authenticatedAccount = sessionToAccount(session)
                     }
                 },
                 onFailure = { err ->
@@ -183,8 +196,48 @@ fun AuthScreen(
         }
     }
 
+    if (entryStage == AuthEntryStage.LAUNCH_FLOW) {
+        MystxWelcomeLaunchFlow(
+            onOpenSignIn = {
+                isSignUp = false
+                signInOtpMode = false
+                isPasswordResetFlow = false
+                statusMessage = null
+                entryStage = AuthEntryStage.AUTH_FORM
+            },
+            onOpenSignUp = {
+                isSignUp = true
+                signUpStep = SignUpStep.DETAILS
+                isPasswordResetFlow = false
+                statusMessage = null
+                entryStage = AuthEntryStage.AUTH_FORM
+            },
+            onContinueAsGuest = onContinueAsGuest
+        )
+        return
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        MystAuroraBackdrop()
+        MystxObsidianVortexCanvas(
+            vortexIntensity = 1f,
+            dimmed = true
+        )
+        IconButton(
+            onClick = { entryStage = AuthEntryStage.LAUNCH_FLOW },
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = 12.dp, top = 8.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF031820).copy(alpha = 0.65f))
+                .border(1.dp, Color(0xFFB0F2FA).copy(alpha = 0.25f), CircleShape)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back to launch screen",
+                tint = Color(0xFFE8FDFF)
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -196,29 +249,58 @@ fun AuthScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = "Mystx",
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = when {
-                    isSignUp && signUpStep == SignUpStep.DETAILS -> "Create your account in 3 quick steps"
-                    isSignUp && signUpStep == SignUpStep.VERIFY_OTP -> "Verify your email to continue"
-                    isSignUp && signUpStep == SignUpStep.SET_PASSWORD -> "Almost done — set your password"
-                    signInOtpMode -> "Passwordless sign-in with Email OTP"
-                    else -> "Sign in to continue to Mystx"
-                },
-                fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .border(1.dp, Color(0xFFA2F0FA).copy(alpha = 0.42f), RoundedCornerShape(20.dp))
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.mystx_identity_hero),
+                    contentDescription = "Mystx Crest",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().scale(1.22f)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            if (authenticatedAccount == null) {
+                Text(
+                    text = if (isSignUp) "Create your Mystx" else "Hello again",
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFF4FDFF)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = when {
+                        isSignUp && signUpStep == SignUpStep.DETAILS -> "Start with instant 6-digit email OTP verification"
+                        isSignUp && signUpStep == SignUpStep.VERIFY_OTP -> "Verify your email to continue"
+                        isSignUp && signUpStep == SignUpStep.SET_PASSWORD -> "Almost done — set your password"
+                        signInOtpMode -> "Passwordless sign-in with Email OTP"
+                        else -> "Sign in to pick up where you left off"
+                    },
+                    fontSize = 13.5.sp,
+                    color = Color(0xFFD2F2F8).copy(alpha = 0.78f),
+                    textAlign = TextAlign.Center
+                )
+            }
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            MystCard {
+            val signedIn = authenticatedAccount
+            if (signedIn != null) {
+                MystxWelcomeBackGlassCard(
+                    account = signedIn,
+                    onContinue = { onAuthSuccess(signedIn) },
+                    onSignOut = {
+                        AuthManager.signOut(context)
+                        authenticatedAccount = null
+                        password = ""
+                        statusMessage = null
+                    }
+                )
+            } else {
+            MystxLiquidGlassCard(isMorphing = isLoading) {
                 // Top Mode Switcher (Sign In / Sign Up)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -283,23 +365,25 @@ fun AuthScreen(
 
                     when (signUpStep) {
                         SignUpStep.DETAILS -> {
-                            OutlinedTextField(
+                            MystxGlassInputPill(
+                                label = "First Name",
                                 value = name,
                                 onValueChange = { name = it },
-                                label = { Text("First Name / Full Name") },
-                                singleLine = true,
+                                leadingIcon = Icons.Rounded.Person,
+                                placeholder = "Your name",
                                 enabled = !isLoading,
-                                modifier = Modifier.fillMaxWidth()
+                                showValidCheck = name.trim().length >= 2
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(
+                            Spacer(modifier = Modifier.height(11.dp))
+                            MystxGlassInputPill(
+                                label = "Email",
                                 value = email,
                                 onValueChange = { email = it },
-                                label = { Text("Email Address") },
-                                singleLine = true,
+                                leadingIcon = Icons.Rounded.Email,
+                                placeholder = "you@mystx.in",
                                 enabled = !isLoading,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                                modifier = Modifier.fillMaxWidth()
+                                showValidCheck = email.trim().contains("@") && email.trim().contains("."),
+                                keyboardType = KeyboardType.Email
                             )
                             Spacer(modifier = Modifier.height(14.dp))
 
@@ -346,9 +430,8 @@ fun AuthScreen(
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                MystTonalButton(
-                                    text = "Continue with Google",
+                                MystxGoogleGlassButton(
+                                    enabled = !isLoading,
                                     onClick = {
                                         scope.launch {
                                             isLoading = true
@@ -356,15 +439,14 @@ fun AuthScreen(
                                             val result = AuthManager.signInWithGoogle(context)
                                             isLoading = false
                                             result.fold(
-                                                onSuccess = { account -> onAuthSuccess(account) },
+                                                onSuccess = { account -> authenticatedAccount = account },
                                                 onFailure = { err ->
                                                     isError = true
                                                     statusMessage = err.message ?: "Google Sign-In failed."
                                                 }
                                             )
                                         }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
+                                    }
                                 )
                             }
                         }
@@ -500,7 +582,7 @@ fun AuthScreen(
                                                 isLoading = false
                                                 res.fold(
                                                     onSuccess = { session ->
-                                                        onAuthSuccess(sessionToAccount(session))
+                                                        authenticatedAccount = sessionToAccount(session)
                                                     },
                                                     onFailure = { err ->
                                                         isError = true
@@ -562,33 +644,28 @@ fun AuthScreen(
                             }
                         )
                     } else {
-                        OutlinedTextField(
+                        MystxGlassInputPill(
+                            label = "Email",
                             value = email,
                             onValueChange = { email = it },
-                            label = { Text("Email") },
-                            singleLine = true,
+                            leadingIcon = Icons.Rounded.Email,
+                            placeholder = "you@mystx.in",
                             enabled = !isLoading,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                            modifier = Modifier.fillMaxWidth()
+                            showValidCheck = email.trim().contains("@") && email.trim().contains("."),
+                            keyboardType = KeyboardType.Email
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedTextField(
+                        Spacer(modifier = Modifier.height(11.dp))
+                        MystxGlassInputPill(
+                            label = "Password",
                             value = password,
                             onValueChange = { password = it },
-                            label = { Text("Password") },
-                            singleLine = true,
+                            leadingIcon = Icons.Rounded.Lock,
+                            placeholder = "Enter password",
                             enabled = !isLoading,
-                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            trailingIcon = {
-                                IconButton(onClick = { showPassword = !showPassword }) {
-                                    Icon(
-                                        imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = if (showPassword) "Hide password" else "Show password"
-                                    )
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
+                            isPassword = true,
+                            showPassword = showPassword,
+                            onTogglePassword = { showPassword = !showPassword },
+                            keyboardType = KeyboardType.Password
                         )
 
                         Row(
@@ -627,7 +704,7 @@ fun AuthScreen(
                                     }
                                 }
                             ) {
-                                Text("Forgot password?", fontSize = 12.sp)
+                                Text("Forgot password?", fontSize = 12.5.sp, color = Color(0xFFB6ECF4).copy(alpha = 0.82f))
                             }
                         }
 
@@ -635,31 +712,46 @@ fun AuthScreen(
                             StatusBannerText(msg, isError)
                         }
 
-                        if (isLoading) {
-                            LoadingSpinnerRow()
-                        } else {
-                            MystGradientButton(
-                                text = "Sign In",
+                        MystxMorphingSignInButton(
+                            text = "Sign in →",
+                            isLoading = isLoading,
+                            onClick = {
+                                scope.launch {
+                                    isLoading = true
+                                    statusMessage = null
+                                    val result = AuthManager.signInWithEmail(context, email, password)
+                                    isLoading = false
+                                    result.fold(
+                                        onSuccess = { account -> authenticatedAccount = account },
+                                        onFailure = { err ->
+                                            isError = true
+                                            statusMessage = err.message ?: "Authentication failed."
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                        if (!isLoading) {
+                            MystxGoogleGlassButton(
+                                enabled = !isLoading,
                                 onClick = {
                                     scope.launch {
                                         isLoading = true
                                         statusMessage = null
-                                        val result = AuthManager.signInWithEmail(context, email, password)
+                                        val result = AuthManager.signInWithGoogle(context)
                                         isLoading = false
                                         result.fold(
-                                            onSuccess = { account -> onAuthSuccess(account) },
+                                            onSuccess = { account -> authenticatedAccount = account },
                                             onFailure = { err ->
                                                 isError = true
-                                                statusMessage = err.message ?: "Authentication failed."
+                                                statusMessage = err.message ?: "Google Sign-In failed."
                                             }
                                         )
                                     }
-                                },
-                                modifier = Modifier.fillMaxWidth()
+                                }
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            MystTonalButton(
-                                text = "Sign In with Email OTP",
+                            Spacer(modifier = Modifier.height(8.dp))
+                            TextButton(
                                 onClick = {
                                     val cleanEmail = email.trim()
                                     if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
@@ -688,43 +780,33 @@ fun AuthScreen(
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            MystTonalButton(
-                                text = "Continue with Google",
-                                onClick = {
-                                    scope.launch {
-                                        isLoading = true
-                                        statusMessage = null
-                                        val result = AuthManager.signInWithGoogle(context)
-                                        isLoading = false
-                                        result.fold(
-                                            onSuccess = { account -> onAuthSuccess(account) },
-                                            onFailure = { err ->
-                                                isError = true
-                                                statusMessage = err.message ?: "Google Sign-In failed."
-                                            }
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            ) {
+                                Text(
+                                    text = "Or sign in with 6-digit Email OTP",
+                                    fontSize = 12.5.sp,
+                                    color = Color(0xFFB8EEF6).copy(alpha = 0.82f)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            }
 
-            TextButton(
-                enabled = !isLoading && !otpVerifying,
-                onClick = onContinueAsGuest
-            ) {
-                Text(
-                    text = "Continue as Guest",
-                    fontSize = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (authenticatedAccount == null) {
+                Spacer(modifier = Modifier.height(14.dp))
+
+                TextButton(
+                    enabled = !isLoading && !otpVerifying,
+                    onClick = onContinueAsGuest
+                ) {
+                    Text(
+                        text = "Continue as Guest",
+                        fontSize = 13.5.sp,
+                        color = Color(0xFFD2F2F8).copy(alpha = 0.76f)
+                    )
+                }
             }
         }
     }
@@ -840,14 +922,14 @@ private fun AnimatedOtpVerificationV2(
                     text = if (verified) "You're verified" else "Let's check it's you",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = Color(0xFFF4FDFF)
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (verified) "Your email is confirmed."
                     else "We emailed a 6-digit code to $email.\nIt checks itself as soon as it's in.",
                     fontSize = 12.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFFD2F2F8).copy(alpha = 0.80f),
                     textAlign = TextAlign.Center,
                     lineHeight = 18.sp
                 )
@@ -934,9 +1016,9 @@ private fun AnimatedOtpVerificationV2(
                                 label = "boxWidth"
                             )
                             val boxBg = when {
-                                isSweepActive -> emeraldSuccess.copy(alpha = 0.10f)
-                                char.isNotEmpty() -> tealPrimary.copy(alpha = 0.06f)
-                                else -> MaterialTheme.colorScheme.surface
+                                isSweepActive -> emeraldSuccess.copy(alpha = 0.16f)
+                                char.isNotEmpty() -> Color(0xFF0A3240).copy(alpha = 0.72f)
+                                else -> Color(0xFF020F15).copy(alpha = 0.58f)
                             }
 
                             Box(
@@ -953,7 +1035,7 @@ private fun AnimatedOtpVerificationV2(
                                         text = char,
                                         fontSize = 22.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = Color(0xFFF4FDFF)
                                     )
                                 } else if (isFocusedBox) {
                                     Box(
@@ -1018,7 +1100,7 @@ private fun StatusBannerText(msg: String, isError: Boolean) {
     Text(
         text = msg,
         fontSize = 12.sp,
-        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        color = if (isError) Color(0xFFFF8A8A) else Color(0xFF8AEAF6),
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 10.dp)

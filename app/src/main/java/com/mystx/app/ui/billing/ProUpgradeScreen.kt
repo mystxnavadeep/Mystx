@@ -57,10 +57,19 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-private const val MYSTX_UPI_ID = "8106379443@fam"
+private const val MYSTX_UPI_ID = "peedavan630-1@okaxis"
 private const val MYSTX_UPI_NAME = "Mystx"
 private const val PLAN_MONTHLY = "monthly"
 private const val PLAN_YEARLY = "6months"
+
+private data class ThermalReceiptState(
+    val title: String,
+    val subtitle: String,
+    val receiptNo: String,
+    val amountInr: Int,
+    val statusLabel: String,
+    val userEmail: String
+)
 
 @Composable
 fun ProUpgradeScreen(
@@ -78,6 +87,7 @@ fun ProUpgradeScreen(
     var isSubmitting by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
+    var receiptState by remember { mutableStateOf<ThermalReceiptState?>(null) }
 
     LaunchedEffect(Unit) {
         liveCfg = MystxCloudClient.fetchLiveAppConfig(context)
@@ -90,7 +100,7 @@ fun ProUpgradeScreen(
 
     val isYearly = selectedPlan == PLAN_YEARLY
     val amountInt = if (selectedPlan == "6months" || selectedPlan == "yearly") liveCfg.proSixMonthInr else liveCfg.proMonthlyInr
-    val amountText = "$amountInt.00"
+    val amountText = String.format(java.util.Locale.US, "%.2f", amountInt.toDouble())
 
     Column(
         modifier = Modifier
@@ -325,6 +335,14 @@ fun ProUpgradeScreen(
                                         utrInput = ""
                                         isError = false
                                         statusMessage = "UTR $cleanUtr submitted! Your Mystx Pro ($selectedPlan) will activate right after verification."
+                                        receiptState = ThermalReceiptState(
+                                            title = "Payment Submitted",
+                                            subtitle = if (isYearly) "6-Month Pro Pass · Verifying UTR" else "Monthly Pro Pass · Verifying UTR",
+                                            receiptNo = cleanUtr,
+                                            amountInr = amountInt,
+                                            statusLabel = "Submitted",
+                                            userEmail = acc.email
+                                        )
                                     } else {
                                         isError = true
                                         statusMessage = submitRes.exceptionOrNull()?.message
@@ -361,10 +379,18 @@ fun ProUpgradeScreen(
                             onSuccess = { refreshed ->
                                 account = refreshed
                                 isError = false
-                                statusMessage = if (refreshed.isProActive) {
-                                    "Mystx Pro is active on your account!"
+                                if (refreshed.isProActive) {
+                                    statusMessage = "Mystx Pro is active on your account!"
+                                    receiptState = ThermalReceiptState(
+                                        title = "Mystx Pro Active",
+                                        subtitle = "${liveCfg.dailyAiLimit} Built-in AI req/day · Zero Ads",
+                                        receiptNo = "MXP-${refreshed.plan.uppercase()}",
+                                        amountInr = amountInt,
+                                        statusLabel = "Confirmed",
+                                        userEmail = refreshed.email
+                                    )
                                 } else {
-                                    "Still on Free plan — check back shortly after UTR verification."
+                                    statusMessage = "Still on Free plan — check back shortly after UTR verification."
                                 }
                             },
                             onFailure = {
@@ -377,6 +403,19 @@ fun ProUpgradeScreen(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+
+    receiptState?.let { r ->
+        MystxThermalReceiptDialog(
+            receiptTitle = r.title,
+            subtitle = r.subtitle,
+            receiptNo = r.receiptNo,
+            amountInr = r.amountInr,
+            upiId = liveUpiId,
+            statusLabel = r.statusLabel,
+            userEmail = r.userEmail,
+            onDismiss = { receiptState = null }
+        )
     }
 }
 

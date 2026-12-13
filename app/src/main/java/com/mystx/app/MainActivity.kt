@@ -50,6 +50,7 @@ import com.mystx.app.ui.AppGuideScreen
 import com.mystx.app.ui.AuthScreen
 import com.mystx.app.ui.CommunityHubScreen
 import com.mystx.app.ui.ForceUpdateScreen
+import com.mystx.app.ui.MystxColdStartSplashOverlay
 import com.mystx.app.ui.QuickStartScreen
 import com.mystx.app.ui.billing.AdUnlockActivity
 import com.mystx.app.ui.billing.ProUpgradeScreen
@@ -185,6 +186,9 @@ fun MystxMainScreen(
     }
     var showQuickStart by rememberSaveable {
         mutableStateOf(!vm.prefs.getBoolean(PrefKeys.QUICK_START_COMPLETED, false))
+    }
+    var showColdStartSplash by rememberSaveable {
+        mutableStateOf(!showAuthScreen && incomingPdfUri == null)
     }
     if (showAuthScreen && incomingPdfUri == null) {
         AuthScreen(
@@ -525,6 +529,12 @@ fun MystxMainScreen(
                     vm.prefs.edit().putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true).apply()
                     tourStep = -1
                 }
+            )
+        }
+
+        if (showColdStartSplash && incomingPdfUri == null) {
+            MystxColdStartSplashOverlay(
+                onFinished = { showColdStartSplash = false }
             )
         }
     }
