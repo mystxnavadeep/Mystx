@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,8 @@ import com.mystx.app.api.OpenAICompatibleClient
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.MystxFlowStore
 import com.mystx.app.model.MystxFlow
+import com.mystx.app.model.MystxVaultStore
+import com.mystx.app.model.PrefKeys
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.CommandStudioStore
 import com.mystx.app.manager.KeyManager
@@ -1901,7 +1904,7 @@ class AssistantService : AccessibilityService() {
                                     overlayToast.show("Running ${action.command.name}…")
                                     val outcome = runTextCommand(
                                         applicationContext, keyManager, client, openAIClient,
-                                        action.command.prompt, clip, action.command.modelOverride, action.command.temperatureOverride
+                                        action.command.promptTemplate, clip, action.command.modelOverride, action.command.temperature
                                     )
                                     when (outcome) {
                                         is CommandOutcome.Success -> {

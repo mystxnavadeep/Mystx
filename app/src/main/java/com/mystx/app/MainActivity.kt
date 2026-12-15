@@ -481,7 +481,6 @@ fun MystxMainScreen(
                             onNavigateToCommandStudio = { studioSubScreen = "studio_from_settings" },
                             onOpenPro = { showProScreen = true },
                             onOpenGuide = { showGuideScreen = true },
-                            onOpenVault = { showVaultScreen = true },
                             onOpenAuth = {
                                 vm.prefs.edit().putBoolean(PrefKeys.AUTH_SKIPPED_GUEST, false).apply()
                                 showAuthScreen = true
