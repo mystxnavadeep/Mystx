@@ -189,7 +189,7 @@ class AssistantService : AccessibilityService() {
             RegexOption.IGNORE_CASE
         )
 
-        val TILDE_PILLS = listOf("文A Lens", "∑ Solve", "⚡ Summary", "💬 Reply", "⊞ Scan QR", "~teng", "~heng", "~te", "~en")
+        val TILDE_PILLS = listOf("文A Lens", "OCR Copy", "∑ Solve", "⚡ Summary", "💬 Reply", "⊞ Scan QR", "~teng", "~heng", "~te", "~en")
         val TILDE_SHORTCUT_TOKENS = listOf("~teng", "~heng", "~te", "~en", "~hi")
 
         val TILDE_LANG_OVERRIDES = mapOf(
@@ -1670,6 +1670,7 @@ class AssistantService : AccessibilityService() {
                 val node = consumePendingVaultNode(capturedNode) ?: return@showAtTagBar
                 try {
                     val (mode, lang) = when (chosenPill) {
+                        "OCR Copy" -> LensMode.OCR to null
                         "∑ Solve" -> LensMode.SOLVE to null
                         "⚡ Summary" -> LensMode.SUMMARIZE to null
                         "💬 Reply" -> LensMode.REPLY to null
@@ -1986,7 +1987,7 @@ class AssistantService : AccessibilityService() {
                         MystxLensOcrEngine.recycleBitmapSafely(capturedBitmap)
                         restoreSoftKeyboard()
                     }
-                ) { mode, cropRect, a11yFallback, targetLang, onResult ->
+                ) { mode, cropRect, a11yFallback, targetLang, script, onResult ->
                     serviceScope.launch {
                         try {
                             if (mode == LensMode.QR_SCAN) {
@@ -1994,7 +1995,7 @@ class AssistantService : AccessibilityService() {
                                     MystxLensOcrEngine.scanQrInCrop(capturedBitmap, cropRect)
                                 } else emptyList()
                                 val scanBlocks = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
-                                    MystxLensOcrEngine.recognizeTextInCrop(capturedBitmap, cropRect)
+                                    MystxLensOcrEngine.recognizeTextInCrop(capturedBitmap, cropRect, script)
                                 } else a11yFallback
                                 val urlRegex = Regex("""(?:https?://|upi://)[^\s"'<>]+""", RegexOption.IGNORE_CASE)
                                 val textLinks = scanBlocks
@@ -2010,11 +2011,16 @@ class AssistantService : AccessibilityService() {
                             }
 
                             val ocrBlocks = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
-                                MystxLensOcrEngine.recognizeTextInCrop(capturedBitmap, cropRect)
-                                    .sortedWith(compareBy<ScreenTextBlock> { it.bounds.top / 24 }.thenBy { it.bounds.left })
-                                    .take(24)
+                                MystxLensOcrEngine.recognizeTextInCrop(capturedBitmap, cropRect, script)
+                                    .sortedWith(compareBy<ScreenTextBlock> { it.bounds.top }.thenBy { it.bounds.left })
                             } else emptyList()
-                            val selectedBlocks = if (ocrBlocks.isNotEmpty()) ocrBlocks else a11yFallback
+                            val allBlocks = if (ocrBlocks.isNotEmpty()) ocrBlocks else a11yFallback
+                            // Keep raw extraction complete. Existing translation UI can only display 28 bubbles.
+                            if (mode == LensMode.TRANSLATE && allBlocks.size > 28) {
+                                onResult(LensResult.Error("Too many text blocks for in-place translation. Select a smaller area or use OCR Copy."))
+                                return@launch
+                            }
+                            val selectedBlocks = allBlocks
                             if (selectedBlocks.isEmpty()) {
                                 onResult(LensResult.Error("No text found inside the box"))
                                 return@launch
@@ -2063,6 +2069,10 @@ class AssistantService : AccessibilityService() {
                                     else LensResult.ReplyOptions(replies)
                                 }
                                 LensMode.QR_SCAN -> LensResult.Error("No QR code found")
+                                LensMode.OCR -> LensResult.TextCard(
+                                    if (ocrBlocks.isNotEmpty()) "OCR · Extracted text" else "Accessibility · Extracted text",
+                                    combinedText
+                                )
                             }
                             onResult(result)
                         } catch (e: Throwable) {

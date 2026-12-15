@@ -44,7 +44,8 @@ enum class LensMode(val badge: String, val actionLabel: String) {
     SOLVE("∑ Solve", "∑  Solve Selected"),
     SUMMARIZE("⚡ Summary", "⚡  Summarize Area"),
     REPLY("💬 Reply", "💬  Generate Replies"),
-    QR_SCAN("⊞ Scan QR", "⊞  Scan QR / Links")
+    QR_SCAN("⊞ Scan QR", "⊞  Scan QR / Links"),
+    OCR("OCR Copy", "Extract Text")
 }
 
 sealed class LensResult {
@@ -94,6 +95,7 @@ class ScreenTranslateOverlay(
             cropRect: Rect,
             fallbackBlocks: List<ScreenTextBlock>,
             targetLang: String,
+            script: LensOcrScript,
             onResult: (LensResult) -> Unit
         ) -> Unit
     ) {
@@ -112,6 +114,9 @@ class ScreenTranslateOverlay(
             MystxLensOcrEngine.warmUp()
             var activeMode = initialMode
             var activeLang = initialLangOverride ?: getSavedLanguage()
+            var activeScript = runCatching {
+                LensOcrScript.valueOf(prefs.getString("ocr_script", "LATIN") ?: "LATIN")
+            }.getOrDefault(LensOcrScript.LATIN)
             if (initialLangOverride != null) saveLanguage(initialLangOverride)
 
             val root = FrameLayout(context)
@@ -170,6 +175,7 @@ class ScreenTranslateOverlay(
                 resultSheetContainer.removeAllViews()
                 resultSheetContainer.visibility = View.GONE
                 hasActiveResult = false
+                lastCopyText = ""
             }
 
             fun renderInPlaceTranslations(pairs: List<Pair<ScreenTextBlock, String>>) {
@@ -391,6 +397,26 @@ class ScreenTranslateOverlay(
                 }
             }
 
+            val scriptButton = TextView(context).apply {
+                text = "OCR: ${activeScript.label}"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#1C1917"))
+                background = pillBg("#F0FAF8F3", 16, "#590F766E")
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    if (!primaryBtn.isEnabled) return@setOnClickListener
+                    activeScript = if (activeScript == LensOcrScript.LATIN) LensOcrScript.DEVANAGARI else LensOcrScript.LATIN
+                    text = "OCR: ${activeScript.label}"
+                    prefs.edit().putString("ocr_script", activeScript.name).apply()
+                    clearResults()
+                    refreshModeUi()
+                }
+            }
+            modeRow.addView(scriptButton)
             LensMode.entries.forEach { mode ->
                 val btn = TextView(context).apply {
                     text = mode.badge
@@ -402,6 +428,7 @@ class ScreenTranslateOverlay(
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { marginEnd = dp(6) }
                     setOnClickListener {
+                        if (!primaryBtn.isEnabled) return@setOnClickListener
                         activeMode = mode
                         clearResults()
                         titlePill.text = "Mystx Super Lens"
@@ -437,6 +464,7 @@ class ScreenTranslateOverlay(
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { marginEnd = dp(5) }
                     setOnClickListener {
+                        if (!primaryBtn.isEnabled) return@setOnClickListener
                         activeLang = lang
                         saveLanguage(lang)
                         refreshLangButtons()
@@ -480,7 +508,7 @@ class ScreenTranslateOverlay(
                 primaryBtn.text = "Processing…"
                 titlePill.text = "${activeMode.badge}…"
 
-                onRunLensAction(activeMode, cropRect, fallback, activeLang) { result ->
+                onRunLensAction(activeMode, cropRect, fallback, activeLang, activeScript) { result ->
                     mainHandler.post {
                         if (rootOverlay !== root) return@post
                         primaryBtn.isEnabled = true
@@ -651,6 +679,7 @@ class ScreenTranslateOverlay(
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = dp(8) }
                 setOnClickListener {
+                    if (!primaryBtn.isEnabled) return@setOnClickListener
                     val txt = if (hasActiveResult && lastCopyText.isNotBlank()) {
                         lastCopyText
                     } else {
@@ -804,10 +833,9 @@ class ScreenTranslateOverlay(
             val interR = min(cropInt.right, b.right)
             val interB = min(cropInt.bottom, b.bottom)
             if (interR <= interL || interB <= interT) return false
-            if (cropInt.contains(b.centerX(), b.centerY())) return true
-            val blockArea = max(1L, b.width().toLong() * b.height().toLong())
-            val interArea = (interR - interL).toLong() * (interB - interT).toLong()
-            return (interArea * 100L) >= (blockArea * 55L)
+            // Accessibility provides entire node strings, not cropped pixels. Only
+            // include fully enclosed nodes to avoid copying text outside the selection.
+            return cropInt.contains(b)
         }
 
         fun extractSelectedBlocks(): List<ScreenTextBlock> {
@@ -815,8 +843,7 @@ class ScreenTranslateOverlay(
             return blocks
                 .filter { isBlockInsideCrop(cropInt, it.bounds) }
                 .sortedWith(compareBy<ScreenTextBlock> { it.bounds.top / 24 }.thenBy { it.bounds.left })
-                .distinctBy { it.text.trim() }
-                .take(18)
+                .distinctBy { it.text.trim() to it.bounds }
         }
 
         override fun onDraw(canvas: Canvas) {
