@@ -160,6 +160,48 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
           cache-read-only: true
 
+      - name: Verify the published signing baseline before rebuilding
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+        run: |
+          python3 <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          meta = json.loads((temp / "ocr-release-metadata.json").read_text())
+          sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
+          candidates = [p for p in (sdk / "build-tools").iterdir()
+                        if (p / "apksigner").is_file() and (p / "lib/apksigner.jar").is_file()]
+          if not candidates:
+              raise SystemExit("Android APK signature verification tools are unavailable.")
+          candidates.sort(key=lambda p: [int(v) for v in re.findall(r"[0-9]+", p.name)])
+          sdk_tools = candidates[-1]
+          classes = temp / "ocr-certificate-verifier"
+          classes.mkdir(exist_ok=True)
+          jar = sdk_tools / "lib/apksigner.jar"
+          subprocess.run(["javac", "-cp", str(jar), "-d", str(classes),
+                          ".github/scripts/ApkCertificateVerifier.java"], check=True)
+          baseline = temp / "ocr-baseline.apk"
+          with baseline.open("wb") as output:
+              subprocess.run(["gh", "api",
+                              f"repos/{os.environ['PUBLIC_REPOSITORY']}/releases/assets/{meta['baseline_apk_asset_id']}",
+                              "-H", "Accept: application/octet-stream"], stdout=output, check=True)
+          if baseline.stat().st_size < 100_000:
+              raise SystemExit("Published signing baseline APK is unexpectedly small.")
+          subprocess.run([str(sdk_tools / "apksigner"), "verify", str(baseline)], check=True)
+          verified = subprocess.check_output(["java", "-cp", f"{classes}{os.pathsep}{jar}",
+                                               "ApkCertificateVerifier", str(baseline)], text=True)
+          if not re.search(r"^MYSTX_SIGNER_SHA256=[0-9a-f]{64}$", verified, re.M):
+              raise SystemExit("Published APK has no verified signer certificate.")
+          print(verified)
+          print("Published baseline signature and certificate API verified before the full build.")
+          PY
+
       - name: Run unit tests and release lint
         shell: bash
         env:
@@ -252,35 +294,32 @@ jobs:
               raise SystemExit("Signed release APK is missing or unexpectedly small.")
           sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
           tools = [path for path in (sdk / "build-tools").iterdir()
-                   if (path / "apksigner").is_file() and (path / "aapt").is_file()]
+                   if (path / "apksigner").is_file() and (path / "aapt").is_file()
+                   and (path / "lib/apksigner.jar").is_file()]
           if not tools:
               raise SystemExit("Android APK verification tools are unavailable.")
           tools.sort(key=lambda path: [int(value) for value in re.findall(r"[0-9]+", path.name)])
           build_tools = tools[-1]
+          verifier_classes = temp / "ocr-certificate-verifier"
+          verifier_classes.mkdir(exist_ok=True)
+          verifier_jar = build_tools / "lib/apksigner.jar"
+          subprocess.run(["javac", "-cp", str(verifier_jar), "-d", str(verifier_classes),
+                          ".github/scripts/ApkCertificateVerifier.java"], check=True)
           baseline = temp / "ocr-baseline.apk"
-          with baseline.open("wb") as output:
-              result = subprocess.run([
-                  "gh", "api",
-                  f"repos/{os.environ['PUBLIC_REPOSITORY']}/releases/assets/{meta['baseline_apk_asset_id']}",
-                  "-H", "Accept: application/octet-stream"
-              ], stdout=output, stderr=subprocess.PIPE)
-          if result.returncode or baseline.stat().st_size < 100_000:
-              raise SystemExit("Stable signing baseline APK could not be downloaded.")
+          if not baseline.is_file() or baseline.stat().st_size < 100_000:
+              raise SystemExit("The verified stable signing baseline APK is unavailable.")
 
           def certificate(path):
+              subprocess.run([str(build_tools / "apksigner"), "verify", str(path)], check=True)
               verified = subprocess.check_output(
-                  [str(build_tools / "apksigner"), "verify", "--print-certs", str(path)], text=True
+                  ["java", "-cp", f"{verifier_classes}{os.pathsep}{verifier_jar}",
+                   "ApkCertificateVerifier", str(path)], text=True
               )
-              # apksigner prints SDK ranges instead of numbered signers for v3.1.
-              # Accept both documented signer headers, never public-key or source-stamp digests.
-              digests = re.findall(
-                  r"^Signer (?:#[0-9]+|\(minSdkVersion=[0-9]+(?: \(dev release=true\))?, "
-                  r"maxSdkVersion=[0-9]+\)) certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$",
-                  verified, re.M
-              )
+              # Read verified X.509 certificates through the SDK's apksig API.
+              # Human-readable CLI labels changed in SDK 37 and are not an API.
+              digests = re.findall(r"^MYSTX_SIGNER_SHA256=([0-9a-f]{64})$", verified, re.M)
               if not digests:
-                  raise SystemExit(f"Verified APK {path.name} has no recognized signer-certificate output.")
-              # The same certificate can be listed in both v3 and v3.1 SDK ranges.
+                  raise SystemExit(f"Verified APK {path.name} has no signer certificates.")
               result = sorted({value.lower() for value in digests})
               print(f"Verified signer SHA-256 for {path.name}: {', '.join(result)}")
               return result
