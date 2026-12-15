@@ -51,8 +51,8 @@ fun FlowEditorScreen(
     var steps by remember {
         mutableStateOf(
             existingFlow?.steps?.ifEmpty {
-                listOf(MystxFlowStep(label = { Text("Step 1") }, customPrompt = ""))
-            } ?: listOf(MystxFlowStep(label = { Text("Step 1") }, customPrompt = ""))
+                listOf(MystxFlowStep(label = "Step 1", customPrompt = ""))
+            } ?: listOf(MystxFlowStep(label = "Step 1", customPrompt = ""))
         )
     }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -160,7 +160,7 @@ fun FlowEditorScreen(
                     onClick = {
                         steps = steps + MystxFlowStep(
                             id = UUID.randomUUID().toString(),
-                            label = { Text("Step ${steps.size + 1}") },
+                            label = "Step ${steps.size + 1}",
                             customPrompt = ""
                         )
                     },
@@ -348,7 +348,7 @@ fun FlowEditorScreen(
                                             s.copy(
                                                 label = cmd.name.ifBlank { cmd.trigger },
                                                 commandTrigger = cmd.trigger,
-                                                customPrompt = cmd.prompt
+                                                customPrompt = cmd.promptTemplate
                                             )
                                         } else s
                                     }

@@ -65,11 +65,11 @@ object MystxFlowEngine {
             val linkedCmd = step.commandTrigger?.lowercase()?.let { commandsByTrigger[it] }
             val prompt = when {
                 step.customPrompt.isNotBlank() -> step.customPrompt
-                linkedCmd != null -> linkedCmd.prompt
+                linkedCmd != null -> linkedCmd.promptTemplate
                 else -> "Process and refine the following text clearly."
             }
             val modelOverride = step.modelOverride ?: linkedCmd?.modelOverride
-            val tempOverride = linkedCmd?.temperatureOverride
+            val tempOverride = linkedCmd?.temperature
 
             val outcome = try {
                 runTextCommand(

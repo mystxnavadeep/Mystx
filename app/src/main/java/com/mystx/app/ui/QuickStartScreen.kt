@@ -743,7 +743,7 @@ fun QuickStartScreen(
                                             cm?.setPrimaryClip(ClipData.newPlainText("Mystx Sample", sample))
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             statusIsError = false
-                                            statusMessage = "Copied "$sample" — try pasting in any app!"
+                                            statusMessage = "Copied \"$sample\" — try pasting in any app!"
                                         } catch (_: Exception) {}
                                     }
                                     .padding(vertical = 4.dp),
@@ -810,7 +810,7 @@ fun QuickStartScreen(
                                             cm?.setPrimaryClip(ClipData.newPlainText("Mystx Command", "$cmd "))
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             statusIsError = false
-                                            statusMessage = "Copied "$cmd " — type text after it in any app!"
+                                            statusMessage = "Copied \"$cmd \" — type text after it in any app!"
                                         } catch (_: Exception) {}
                                     },
                                 shape = RoundedCornerShape(8.dp),

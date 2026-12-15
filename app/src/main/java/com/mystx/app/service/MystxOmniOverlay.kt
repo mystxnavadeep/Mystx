@@ -277,7 +277,7 @@ class MystxOmniOverlay(
                         addRow(
                             badge = cmd.trigger,
                             title = cmd.name.ifBlank { cmd.trigger },
-                            subtitle = cmd.prompt.take(56),
+                            subtitle = cmd.promptTemplate.take(56),
                             badgeBg = "#297E92",
                             action = OmniAction.RunAiCommand(cmd)
                         )

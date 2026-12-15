@@ -2187,8 +2187,7 @@ class AssistantService : AccessibilityService() {
                         val detailed = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
                             MystxLensOcrEngine.recognizeTextDetailed(capturedBitmap, cropRect, applicationContext)
                         } else {
-                            OcrExtractionResult(a11yFallback, a11yFallback.joinToString("
-") { it.text }, false, false)
+                            OcrExtractionResult(a11yFallback, a11yFallback.joinToString("\n") { it.text }, false, false)
                         }
                         val rawSelected = if (detailed.blocks.isNotEmpty()) detailed.blocks else a11yFallback
                         if (rawSelected.isEmpty()) {
@@ -2201,9 +2200,7 @@ class AssistantService : AccessibilityService() {
                             val fullRawText = if (detailed.blocks.isNotEmpty()) {
                                 detailed.rawText
                             } else {
-                                rawSelected.joinToString("
-
-") { it.text }
+                                rawSelected.joinToString("\n") { it.text }
                             }
                             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             cm?.setPrimaryClip(ClipData.newPlainText("Mystx OCR", fullRawText))
@@ -2230,17 +2227,13 @@ class AssistantService : AccessibilityService() {
                             rawSelected
                         }
                         val selectedBlocks = filtered.sortedWith(compareBy<ScreenTextBlock>({ it.bounds.top / 24 }, { it.bounds.left }))
-                        val combinedText = selectedBlocks.joinToString("
-
-") { it.text }
+                        val combinedText = selectedBlocks.joinToString("\n") { it.text }
 
                         when (mode) {
                             LensMode.TRANSLATE -> {
                                 val numberedPayload = selectedBlocks.mapIndexed { idx, b ->
-                                    "${idx + 1}|||${b.text.replace("
-", " ").trim()}"
-                                }.joinToString("
-")
+                                    "${idx + 1}|||${b.text.replace("\n", " ").trim()}"
+                                }.joinToString("\n")
                                 val styleRule = when (targetLang) {
                                     "Tenglish" -> "natural conversational Tenglish (Telugu written in English letters, everyday friendly tone)"
                                     "Hinglish" -> "natural conversational Hinglish (Hindi written in English letters, everyday friendly tone)"
