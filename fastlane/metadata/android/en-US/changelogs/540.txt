@@ -1,0 +1,6 @@
+- Restore abortOnError = false and disable ExtraTranslation in app/build.gradle.kts lint
+- Suppress StartActivityAndCollapseDeprecated lint on pre-API 34 fallback in MystxOcrTileService
+- Use java.text.DecimalFormatSymbols for minSdk 23 compatibility in PdfViewerScreen
+- Use java.text.NumberFormat for minSdk 23 compatibility in PdfViewerScreen
+- Guard RenderProcessGoneDetail.didCrash for minSdk 23 in PdfViewerScreen
+- Guard URLConnection.contentLengthLong for minSdk 23 in For
