@@ -5,6 +5,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +59,11 @@ class AdUnlockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (AccessGateManager.isPro(this)) {
+            finish()
+            return
+        }
 
         // Pre-initialize Unity Ads in background so ads load faster when tapped
         try {
@@ -239,7 +246,10 @@ private fun AdUnlockContent(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val liveCfg = remember { MystxCloudClient.getCachedAppConfig(context) }
+    var liveCfg by remember { mutableStateOf(MystxCloudClient.getCachedAppConfig(context)) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        liveCfg = MystxCloudClient.fetchLiveAppConfig(context)
+    }
     var isLoading by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
@@ -264,24 +274,25 @@ private fun AdUnlockContent(
             )
         ) {
             MystCard {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Unlock 6 Hours of AI",
+                        text = "Unlock Mystx",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    MystPill(text = "6H FREE")
+                    MystPill(text = "ACCESS")
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Watch 1 short video ad to get 6 hours of AI commands, or upgrade to Mystx Pro (₹${liveCfg.proMonthlyInr}/mo · ₹${liveCfg.proSixMonthInr}/6mo) for zero ads & ${liveCfg.dailyAiLimit} Built-in AI/day.",
+                    text = "Choose Pro for ad-free access, or complete one rewarded video to unlock six hours. AI on the rewarded pass uses your own configured API key.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -305,23 +316,43 @@ private fun AdUnlockContent(
                         CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
                     }
                 } else {
-                    MystGradientButton(
-                        text = "Watch Video · Unlock 6 Hours",
-                        onClick = {
-                            onWatchAd { loading, msg, err ->
-                                isLoading = loading
-                                statusMessage = msg
-                                isError = err
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    MystTonalButton(
-                        text = "Go Pro · ₹${liveCfg.proMonthlyInr}/mo or ₹${liveCfg.proSixMonthInr}/6mo (No Ads)",
-                        onClick = onGoPro,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    androidx.compose.material3.Surface(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("MYSTX PRO", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("₹${liveCfg.proMonthlyInr} / month", fontSize = 23.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("Or ₹${liveCfg.proSixMonthInr} for 6 months · ${liveCfg.dailyAiLimit} built-in AI/day · No ads",
+                                color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            MystGradientButton(text = "Choose Pro", onClick = onGoPro, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    androidx.compose.material3.Surface(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("REWARDED PASS", fontWeight = FontWeight.Bold)
+                            Text("6 hours · ₹0", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Text("Complete one video to unlock access.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            MystTonalButton(
+                                text = "Watch ad · Unlock 6 hours",
+                                onClick = {
+                                    isLoading = true
+                                    onWatchAd { loading, msg, err ->
+                                        isLoading = loading
+                                        statusMessage = msg
+                                        isError = err
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
@@ -333,6 +364,7 @@ private fun AdUnlockContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
                 }
             }
         }

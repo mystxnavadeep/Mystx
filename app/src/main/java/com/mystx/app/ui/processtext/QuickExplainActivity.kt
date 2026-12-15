@@ -298,7 +298,7 @@ fun QuickExplainScreen(
                         Please respond natively in $lang.
                     """.trimIndent()
 
-                    val cached = if (bypassCache) {
+                    val cached = if (bypassCache || !com.mystx.app.manager.AccessGateManager.hasAiAccess(context)) {
                         null
                     } else {
                         HistoryManager.findCachedResponse(context, textToExplain, "QuickExplain", isSelection = true)

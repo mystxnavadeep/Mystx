@@ -82,7 +82,7 @@ fun ProUpgradeScreen(
     var account by remember { mutableStateOf(AuthManager.currentUser(context)) }
     var liveCfg by remember { mutableStateOf(MystxCloudClient.getCachedAppConfig(context)) }
     val liveUpiId = liveCfg.donateUpi.ifBlank { MYSTX_UPI_ID }
-    var selectedPlan by remember { mutableStateOf(PLAN_YEARLY) }
+    var selectedPlan by remember { mutableStateOf(PLAN_MONTHLY) }
     var utrInput by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -149,7 +149,7 @@ fun ProUpgradeScreen(
                         text = if (isPro) {
                             "Plan: ${account?.plan?.uppercase()} · All features unlocked"
                         } else {
-                            "No ads · 500 Built-in AI requests/day · Super Lens & Community Pro."
+                            "No ads · ${liveCfg.dailyAiLimit} built-in AI requests/day · Super Lens & Community Pro."
                         },
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -159,6 +159,9 @@ fun ProUpgradeScreen(
             }
         }
 
+        Text("Choose your access period", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Pay for the selected period. Pro activates after verification.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         // Side-by-side plan selector
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -170,7 +173,7 @@ fun ProUpgradeScreen(
                 price = "₹${liveCfg.proSixMonthInr}",
                 cadence = "/ 6 months",
                 subtitle = if (savings > 0) "Save ₹$savings · ${liveCfg.dailyAiLimit} AI/day" else "${liveCfg.dailyAiLimit} AI/day",
-                badge = "BEST",
+                badge = if (savings > 0) "SAVE ₹$savings" else null,
                 selected = isYearly,
                 onClick = { selectedPlan = PLAN_YEARLY },
                 modifier = Modifier.weight(1f)
@@ -196,11 +199,11 @@ fun ProUpgradeScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             val perks = listOf(
-                "500 Built-in AI requests per day (no API key required)",
+                "${liveCfg.dailyAiLimit} built-in AI requests per day (no API key required)",
                 "Zero ads & no 6-hour video unlock waiting",
                 "Full Mystx Super Lens OCR, Solve, Summary & 13-language Translate",
-                "Unlimited custom commands & Mystx Community pack sharing",
-                "Priority Cloudflare edge speed & instant Pro sync"
+                "Custom commands & Mystx Community pack sharing",
+                "Pro activation after payment verification"
             )
             perks.forEach { perk ->
                 Text(
