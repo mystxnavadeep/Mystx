@@ -320,6 +320,10 @@ fun DashboardScreen(
             .padding(top = 12.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        androidx.compose.material3.OutlinedButton(
+            onClick = { context.startActivity(Intent(context, com.mystx.app.ui.omni.OmniActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Mystx Omni · Commands & Flows") }
         // Clean aligned header row: brand title + compact Guide chip
         Row(
             modifier = Modifier

@@ -99,6 +99,28 @@ private fun resolveProviderChain(
     return chain
 }
 
+/** Opt-in heuristic routing only within the user's configured failover chain.
+ * Explicit model overrides, disabled failover, and paid cloud priority remain unchanged.
+ */
+private fun routeTextProviders(
+    prefs: SharedPreferences,
+    keyManager: KeyManager,
+    prompt: String,
+    text: String,
+    modelOverride: String? = null
+): List<ResolvedProvider> {
+    val chain = resolveProviderChain(prefs, modelOverride)
+    if (!prefs.getBoolean(SmartRouter.PREF_ENABLED, false) ||
+        !prefs.getBoolean(PrefKeys.FAILOVER_ENABLED, true) ||
+        (!modelOverride.isNullOrBlank() && !modelOverride.equals("Global", true))) return chain
+    val active = ProviderType.sanitize(prefs.getString(PrefKeys.PROVIDER_TYPE, ProviderType.GEMINI))
+    val task = SmartRouter.classify(prompt, text.length)
+    return chain.sortedByDescending { item ->
+        val hasKeys = keyManager.getKeysForProvider(item.config.type, active, item.endpoint).isNotEmpty()
+        if (!hasKeys) -100 else SmartRouter.score(item.model, task)
+    }
+}
+
 private fun buildFailureOutcome(
     context: Context,
     keyManager: KeyManager,
@@ -183,7 +205,7 @@ suspend fun runTextCommand(
     }
 
     val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    val providerChain = resolveProviderChain(prefs, modelOverride)
+    val providerChain = routeTextProviders(prefs, keyManager, prompt, text, modelOverride)
     if (providerChain.isEmpty()) {
         return CommandOutcome.Unavailable(context.getString(R.string.toast_custom_not_configured))
     }
@@ -368,7 +390,7 @@ suspend fun runTextCommandStream(
         return CommandOutcome.Unavailable(context.getString(R.string.keys_keystore_error))
     }
 
-    val providerChain = resolveProviderChain(prefs)
+    val providerChain = routeTextProviders(prefs, keyManager, prompt, text)
     if (providerChain.isEmpty()) {
         return CommandOutcome.Unavailable(context.getString(R.string.toast_custom_not_configured))
     }
