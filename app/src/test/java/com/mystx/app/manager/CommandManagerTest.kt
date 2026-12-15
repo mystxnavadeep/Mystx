@@ -90,9 +90,9 @@ class CommandManagerTest {
     // --- getCommands ---
 
     @Test
-    fun getCommands_returnsFourteenBuiltInByDefault() {
+    fun getCommands_returnsNineteenBuiltInByDefault() {
         val commands = commandManager.getCommands()
-        assertEquals(14, commands.size)
+        assertEquals(19, commands.size)
     }
 
     @Test
@@ -117,7 +117,7 @@ class CommandManagerTest {
     fun getCommands_afterAddingCustom_includesIt() {
         commandManager.saveCustomCommand(Command("?myCmd", "do something"))
         val commands = commandManager.getCommands()
-        assertEquals(15, commands.size)
+        assertEquals(20, commands.size)
         assertTrue(commands.any { it.trigger == "?myCmd" })
     }
 
