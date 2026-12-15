@@ -271,10 +271,19 @@ jobs:
               verified = subprocess.check_output(
                   [str(build_tools / "apksigner"), "verify", "--print-certs", str(path)], text=True
               )
-              digests = re.findall(r"^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]+)$", verified, re.M)
+              # apksigner prints SDK ranges instead of numbered signers for v3.1.
+              # Accept both documented signer headers, never public-key or source-stamp digests.
+              digests = re.findall(
+                  r"^Signer (?:#[0-9]+|\(minSdkVersion=[0-9]+(?: \(dev release=true\))?, "
+                  r"maxSdkVersion=[0-9]+\)) certificate SHA-256 digest: ([0-9a-fA-F]{64})\s*$",
+                  verified, re.M
+              )
               if not digests:
-                  raise SystemExit("APK signer certificate could not be verified.")
-              return sorted(value.lower() for value in digests)
+                  raise SystemExit(f"Verified APK {path.name} has no recognized signer-certificate output.")
+              # The same certificate can be listed in both v3 and v3.1 SDK ranges.
+              result = sorted({value.lower() for value in digests})
+              print(f"Verified signer SHA-256 for {path.name}: {', '.join(result)}")
+              return result
 
           def package_info(path):
               badging = subprocess.check_output([str(build_tools / "aapt"), "dump", "badging", str(path)], text=True)
@@ -305,6 +314,7 @@ jobs:
           with (stage / "SHA256SUMS.txt").open("w") as output:
               for asset in [stage / filename, stage / "versionCode.txt", stage / "build-info.json"]:
                   print(f"{hashlib.file_digest(asset.open('rb'), 'sha256').hexdigest()}  {asset.name}", file=output)
+          print("STAGED RELEASE SHA256SUMS:\n" + (stage / "SHA256SUMS.txt").read_text())
           notes = (
               "## Mystx v16 OCR branch build\n\n"
               "Local OCR extraction, selectable frozen-screen crops, an optional Edge handle, and an OCR Quick Settings tile.\n\n"
