@@ -37,27 +37,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mystx.app.manager.AuthManager
 import com.mystx.app.manager.ForceUpdateManager
 import com.mystx.app.manager.UpdatePolicy
-import com.mystx.app.model.PrefKeys
 import com.mystx.app.service.MystxMessagingService
+import com.mystx.app.ui.ForceUpdateScreen
+import com.mystx.app.model.PrefKeys
 import com.mystx.app.ui.AppGuideScreen
 import com.mystx.app.ui.AuthScreen
-import com.mystx.app.ui.CommunityHubScreen
-import com.mystx.app.ui.ForceUpdateScreen
 import com.mystx.app.ui.MystxColdStartSplashOverlay
 import com.mystx.app.ui.QuickStartScreen
+import com.mystx.app.ui.CommunityHubScreen
+import com.mystx.app.ui.VaultScreen
 import com.mystx.app.ui.billing.AdUnlockActivity
 import com.mystx.app.ui.billing.ProUpgradeScreen
 import com.mystx.app.ui.DashboardScreen
 import com.mystx.app.ui.KeysScreen
 import com.mystx.app.ui.SettingsScreen
-import com.mystx.app.ui.VaultScreen
 import com.mystx.app.ui.components.MystAuroraBackdrop
 import com.mystx.app.ui.components.MystDock
 import com.mystx.app.ui.components.InteractiveTourOverlay
@@ -93,6 +90,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        MystxMessagingService.subscribeToUpdatesTopic()
 
         if (savedInstanceState == null) {
             incomingPdfUri = extractPdfUri(intent)
@@ -113,13 +111,34 @@ class MainActivity : ComponentActivity() {
                 appPrefs.registerOnSharedPreferenceChangeListener(listener)
                 onDispose { appPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
+            var updatePolicy by remember { mutableStateOf(ForceUpdateManager.getCachedPolicy(this@MainActivity)) }
+            var optionalUpdateDismissed by remember { mutableStateOf(false) }
+            DisposableEffect(Unit) {
+                ForceUpdateManager.isAppInForeground = true
+                val reg = ForceUpdateManager.observeUpdatePolicy(this@MainActivity) { policy ->
+                    updatePolicy = policy
+                    if (policy?.forceUpdate == true) optionalUpdateDismissed = false
+                }
+                onDispose {
+                    ForceUpdateManager.isAppInForeground = false
+                    reg?.remove()
+                }
+            }
             MystxTheme(uiStyle = currentUiStyle) {
-                MystxMainScreen(
-                    incomingPdfUri = incomingPdfUri,
-                    onIncomingPdfConsumed = { incomingPdfUri = null },
-                    incomingOpenPro = pendingOpenPro,
-                    onIncomingOpenProConsumed = { pendingOpenPro = false }
-                )
+                val activePolicy = updatePolicy
+                if (activePolicy != null && activePolicy.isUpdateRequired && (activePolicy.forceUpdate || !optionalUpdateDismissed)) {
+                    ForceUpdateScreen(
+                        policy = activePolicy,
+                        onDismissOptional = if (activePolicy.forceUpdate) null else ({ optionalUpdateDismissed = true })
+                    )
+                } else {
+                    MystxMainScreen(
+                        incomingPdfUri = incomingPdfUri,
+                        onIncomingPdfConsumed = { incomingPdfUri = null },
+                        incomingOpenPro = pendingOpenPro,
+                        onIncomingOpenProConsumed = { pendingOpenPro = false }
+                    )
+                }
             }
         }
     }
@@ -141,43 +160,6 @@ fun MystxMainScreen(
     onIncomingOpenProConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var requiredUpdatePolicy by remember {
-        mutableStateOf(
-            ForceUpdateManager.getCachedPolicy(context)?.takeIf { it.isUpdateRequired }
-        )
-    }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                ForceUpdateManager.isAppInForeground = true
-                requiredUpdatePolicy = ForceUpdateManager.getCachedPolicy(context)?.takeIf { it.isUpdateRequired }
-            } else if (event == Lifecycle.Event.ON_PAUSE) {
-                ForceUpdateManager.isAppInForeground = false
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        val listener = ForceUpdateManager.observeUpdatePolicy(context) { policy ->
-            requiredUpdatePolicy = policy?.takeIf { it.isUpdateRequired }
-        }
-        onDispose {
-            ForceUpdateManager.isAppInForeground = false
-            listener?.remove()
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-    LaunchedEffect(Unit) {
-        if (BuildConfig.ENABLE_UPDATER) {
-            MystxMessagingService.subscribeToUpdatesTopic()
-        }
-        val fresh = ForceUpdateManager.fetchUpdatePolicy(context)
-        requiredUpdatePolicy = fresh?.takeIf { it.isUpdateRequired }
-    }
-    val blockingPolicy = requiredUpdatePolicy
-    if (blockingPolicy != null && blockingPolicy.isUpdateRequired) {
-        ForceUpdateScreen(policy = blockingPolicy)
-        return
-    }
     var showAuthScreen by rememberSaveable {
         mutableStateOf(
             AuthManager.currentUser(context) == null &&
@@ -302,7 +284,6 @@ fun MystxMainScreen(
     var showGuideScreen by rememberSaveable { mutableStateOf(false) }
     var showVaultScreen by rememberSaveable { mutableStateOf(false) }
     var showCommunityScreen by rememberSaveable { mutableStateOf(false) }
-    var optionalUpdatePolicy by remember { mutableStateOf<UpdatePolicy?>(null) }
     var pdfUriString by rememberSaveable { mutableStateOf<String?>(null) }
     val pdfUri = remember(pdfUriString) { pdfUriString?.let { Uri.parse(it) } }
 
@@ -331,12 +312,10 @@ fun MystxMainScreen(
         }
     }
 
-    BackHandler(enabled = tourStep >= 0 || optionalUpdatePolicy != null || showCommunityScreen || showVaultScreen || showGuideScreen || showProScreen || pdfUri != null || studioSubScreen != null || (selectedTab == Tab.Commands && isEditing)) {
+    BackHandler(enabled = tourStep >= 0 || showCommunityScreen || showVaultScreen || showGuideScreen || showProScreen || pdfUri != null || studioSubScreen != null || (selectedTab == Tab.Commands && isEditing)) {
         if (tourStep >= 0) {
             vm.prefs.edit().putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true).apply()
             tourStep = -1
-        } else if (optionalUpdatePolicy != null) {
-            optionalUpdatePolicy = null
         } else if (showCommunityScreen) {
             showCommunityScreen = false
         } else if (showVaultScreen) {
@@ -387,7 +366,7 @@ fun MystxMainScreen(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0.dp),
             bottomBar = {
-                if (!isEditing && pdfUri == null && !showProScreen && !showGuideScreen && !showVaultScreen && !showCommunityScreen && optionalUpdatePolicy == null) {
+                if (!isEditing && pdfUri == null && !showProScreen && !showGuideScreen) {
                     MystDock(
                         items = Tab.entries.map { MystDockItem(icon = it.icon, labelRes = it.titleRes) },
                         selected = selectedTab.ordinal,
@@ -406,13 +385,7 @@ fun MystxMainScreen(
                     .statusBarsPadding()
                     .imePadding()
             ) {
-                val activeOptionalUpdate = optionalUpdatePolicy
-                if (activeOptionalUpdate != null) {
-                    ForceUpdateScreen(
-                        policy = activeOptionalUpdate,
-                        onDismissOptional = { optionalUpdatePolicy = null }
-                    )
-                } else if (showCommunityScreen) {
+                if (showCommunityScreen) {
                     CommunityHubScreen(commandManager = vm.commandManager, onBack = { showCommunityScreen = false })
                 } else if (showVaultScreen) {
                     VaultScreen(onBack = { showVaultScreen = false })
@@ -490,8 +463,7 @@ fun MystxMainScreen(
                             onOpenPro = { showProScreen = true },
                             onOpenGuide = { showGuideScreen = true },
                             onOpenVault = { showVaultScreen = true },
-                            onOpenCommunity = { showCommunityScreen = true },
-                            onOpenOptionalUpdate = { optionalUpdatePolicy = it }
+                            onOpenCommunity = { showCommunityScreen = true }
                         )
                     }
                     selectedTab == Tab.History -> {
@@ -509,18 +481,18 @@ fun MystxMainScreen(
                             onNavigateToCommandStudio = { studioSubScreen = "studio_from_settings" },
                             onOpenPro = { showProScreen = true },
                             onOpenGuide = { showGuideScreen = true },
+                            onOpenVault = { showVaultScreen = true },
                             onOpenAuth = {
                                 vm.prefs.edit().putBoolean(PrefKeys.AUTH_SKIPPED_GUEST, false).apply()
                                 showAuthScreen = true
-                            },
-                            onOpenOptionalUpdate = { optionalUpdatePolicy = it }
+                            }
                         )
                     }
                 }
             }
         }
 
-        if (tourStep in tourSteps.indices && !isEditing && pdfUri == null && !showProScreen && !showGuideScreen && !showVaultScreen && !showCommunityScreen && optionalUpdatePolicy == null) {
+        if (tourStep in tourSteps.indices && !isEditing && pdfUri == null && !showProScreen && !showGuideScreen) {
             InteractiveTourOverlay(
                 stepIndex = tourStep,
                 steps = tourSteps,

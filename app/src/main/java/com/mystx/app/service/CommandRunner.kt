@@ -183,7 +183,24 @@ suspend fun runTextCommand(
     }
 
     val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    val providerChain = resolveProviderChain(prefs, modelOverride)
+    val taskClass = SmartAiRouter.classifyTask(prompt, text)
+    val rawChain = resolveProviderChain(prefs, modelOverride)
+    val providerChain = SmartAiRouter.rankChain(
+        prefs = prefs,
+        chain = rawChain.map { resolved ->
+            val decision = SmartAiRouter.selectModelForProvider(
+                prefs = prefs,
+                provider = resolved.config,
+                configuredModel = resolved.model,
+                explicitModelOverride = modelOverride,
+                taskClass = taskClass
+            )
+            resolved.copy(model = decision.selectedModel)
+        },
+        taskClass = taskClass,
+        providerTypeOf = { it.config.type },
+        modelOf = { it.model }
+    )
     if (providerChain.isEmpty()) {
         return CommandOutcome.Unavailable(context.getString(R.string.toast_custom_not_configured))
     }
@@ -231,6 +248,7 @@ suspend fun runTextCommand(
                 onFirstAttempt()
             }
 
+            val attemptStartMs = android.os.SystemClock.elapsedRealtime()
             val result = try {
                 when (provider.transport) {
                     Transport.OPENAI_COMPAT -> openAIClient.generate(
@@ -248,6 +266,11 @@ suspend fun runTextCommand(
             }
 
             result.onSuccess { generated ->
+                SmartAiRouter.recordSuccess(
+                    provider.type,
+                    model,
+                    (android.os.SystemClock.elapsedRealtime() - attemptStartMs).coerceAtLeast(1L)
+                )
                 if (ApiClientUtils.isModelRefusal(generated.text)) return CommandOutcome.Refusal
                 if (generated.structuredOutputFailed) {
                     prefs.edit()
@@ -262,13 +285,15 @@ suspend fun runTextCommand(
                     generated.text
                 }
                 MystxCloudClient.pingByokUsageAsync(context, provider.type)
-                return CommandOutcome.Success(outputText)
+                    return CommandOutcome.Success(outputText)
             }
 
             val error = result.exceptionOrNull()
             val msg = error?.message ?: ""
             lastErrorMsg = msg
-            when (val apiError = (error as? ApiException)?.apiError) {
+            val parsedApiError = (error as? ApiException)?.apiError
+            SmartAiRouter.recordFailure(provider.type, model, parsedApiError is ApiError.RateLimit)
+            when (val apiError = parsedApiError) {
                 is ApiError.RateLimit -> {
                     lastErrorWasRateLimit = true
                     lastErrorWasPermission = false
@@ -347,19 +372,6 @@ suspend fun runTextCommandStream(
     maxOutputTokens: Int = 2048,
     onChunk: (String) -> Unit
 ): CommandOutcome {
-    if (MystxCloudClient.hasActivePaidCloudAi(context)) {
-        val cloudRes = MystxCloudClient.runCloudAi(context, prompt, text)
-        if (cloudRes.isSuccess) {
-            val out = cloudRes.getOrThrow()
-            onChunk(out)
-            return CommandOutcome.Success(out)
-        }
-        val localKeys = try { keyManager.getKeys() } catch (_: Exception) { emptyList() }
-        if (localKeys.isEmpty()) {
-            val errMsg = cloudRes.exceptionOrNull()?.message.orEmpty().ifBlank { "Mystx Cloud AI failed. Please try again." }
-            return CommandOutcome.Failure(errMsg)
-        }
-    }
     if (!AccessGateManager.hasAiAccess(context)) {
         AccessGateManager.launchUnlockPrompt(context)
         return CommandOutcome.Unavailable("Watch a short video to unlock 6 hours of AI (or Go Pro).")
@@ -443,7 +455,6 @@ suspend fun runTextCommandStream(
                 } else {
                     generated.text
                 }
-                MystxCloudClient.pingByokUsageAsync(context, provider.type)
                 return CommandOutcome.Success(outputText)
             }
 
@@ -617,4 +628,61 @@ suspend fun runImageCommand(
         lastErrorWasPermission = lastErrorWasPermission,
         lastFailedKey = lastFailedKey
     )
+}
+
+
+/**
+ * Runs a multimodal Gemini Vision request (diagrams, handwriting, Telugu/Tamil/complex images)
+ * using the same AccessGate check and Gemini API key rotation as [runTextCommand].
+ */
+suspend fun runVisionCommand(
+    context: Context,
+    keyManager: KeyManager,
+    geminiClient: GeminiClient,
+    prompt: String,
+    imageBytes: ByteArray,
+    mimeType: String = "image/jpeg"
+): CommandOutcome {
+    if (!AccessGateManager.hasAiAccess(context)) {
+        AccessGateManager.launchUnlockPrompt(context)
+        return CommandOutcome.Unavailable("Watch a short video to unlock 6 hours of AI (or Go Pro).")
+    }
+    if (!keyManager.keystoreAvailable) {
+        return CommandOutcome.Unavailable(context.getString(R.string.keys_keystore_error))
+    }
+    val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    val activeProviderType = ProviderType.sanitize(prefs.getString(PrefKeys.PROVIDER_TYPE, ProviderType.GEMINI))
+    val configuredModel = prefs.getString(PrefKeys.GEMINI_MODEL, GeminiModels.DEFAULT) ?: GeminiModels.DEFAULT
+    val model = GeminiConfig.sanitizeModel(configuredModel)
+    val keys = keyManager.getKeysForProvider(ProviderType.GEMINI, activeProviderType, "")
+    if (keys.isEmpty()) {
+        return CommandOutcome.Unavailable("Add a Gemini API key in Keys to use Gemini Vision mode (or turn off Vision for local OCR).")
+    }
+
+    val tried = mutableSetOf<String>()
+    var lastError: String? = null
+    while (tried.size < keys.size) {
+        currentCoroutineContext().ensureActive()
+        val key = keyManager.getNextKeyForProvider(ProviderType.GEMINI, tried, activeProviderType, "") ?: break
+        tried.add(key)
+        val startMs = android.os.SystemClock.elapsedRealtime()
+        val res = geminiClient.generateFromImage(
+            apiKey = key,
+            model = model,
+            prompt = prompt,
+            imageBytes = imageBytes,
+            mimeType = mimeType
+        )
+        res.onSuccess { apiResult ->
+            SmartAiRouter.recordSuccess(ProviderType.GEMINI, model, (android.os.SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L))
+            if (ApiClientUtils.isModelRefusal(apiResult.text)) return CommandOutcome.Refusal
+            return CommandOutcome.Success(apiResult.text)
+        }
+        res.onFailure { e ->
+            val apiErr = (e as? ApiException)?.apiError
+            SmartAiRouter.recordFailure(ProviderType.GEMINI, model, apiErr is ApiError.RateLimit)
+            lastError = e.message
+        }
+    }
+    return CommandOutcome.Failure(lastError ?: "Gemini Vision request failed.")
 }

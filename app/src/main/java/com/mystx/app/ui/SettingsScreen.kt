@@ -1,7 +1,6 @@
 package com.mystx.app.ui
 
 import android.content.SharedPreferences
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,19 +32,17 @@ import com.mystx.app.BuildConfig
 import com.mystx.app.R
 import com.mystx.app.api.ApiClientUtils
 import com.mystx.app.api.MystxCloudClient
-import com.mystx.app.api.UpdateChecker
 import com.mystx.app.manager.AuthManager
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.CommandStudioStore
-import com.mystx.app.manager.ForceUpdateManager
 import com.mystx.app.manager.KeyManager
-import com.mystx.app.manager.UpdatePolicy
 import com.mystx.app.model.BaiModels
 import com.mystx.app.model.GeminiModels
 import com.mystx.app.model.GroqModels
 import com.mystx.app.model.OpenCodeModels
 import com.mystx.app.model.SarvamModels
 import com.mystx.app.model.PrefKeys
+import com.mystx.app.service.AssistantService
 import com.mystx.app.model.ProviderType
 import com.mystx.app.provider.BaiConfig
 import com.mystx.app.provider.EndpointValidator
@@ -80,8 +77,7 @@ fun SettingsScreen(
     onNavigateToCommandStudio: () -> Unit = {},
     onOpenPro: () -> Unit = {},
     onOpenGuide: () -> Unit = {},
-    onOpenAuth: () -> Unit = {},
-    onOpenOptionalUpdate: (UpdatePolicy) -> Unit = {}
+    onOpenAuth: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -164,7 +160,6 @@ fun SettingsScreen(
     var backupMessage by remember { mutableStateOf<String?>(null) }
     var backupSuccess by remember { mutableStateOf(false) }
     var showImportConfirm by remember { mutableStateOf(false) }
-    var showDonateDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -980,6 +975,205 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        // Mystx V4.0: Smart AI Router, Mystx Edge OCR Handle, Super Lens OCR 2.0 & Omni
+        var smartRouterOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.SMART_ROUTER_ENABLED, true)) }
+        var edgeOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.EDGE_HANDLE_ENABLED, false)) }
+        var edgeSide by remember { mutableStateOf(prefs.getString(PrefKeys.EDGE_HANDLE_SIDE, "right") ?: "right") }
+        var edgeSize by remember { mutableIntStateOf(prefs.getInt(PrefKeys.EDGE_HANDLE_SIZE, 1)) }
+        var edgeAlpha by remember { mutableFloatStateOf(prefs.getFloat(PrefKeys.EDGE_HANDLE_ALPHA, 0.58f)) }
+        var hindiOcrOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.LENS_OCR_DEVANAGARI_ENABLED, true)) }
+        var darkBoostOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.LENS_DARK_MODE_BOOST, true)) }
+        var visionDefaultOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.LENS_VISION_AI_ENABLED, false)) }
+        var omniDoubleSlashOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.OMNI_DOUBLE_SLASH_ENABLED, true)) }
+
+        MystCard {
+            Text(
+                text = "Smart Router, Omni & Super Lens OCR 2.0",
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Smart AI Router", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Auto-routes fast writing vs reasoning & coding models", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(
+                    checked = smartRouterOn,
+                    onCheckedChange = {
+                        smartRouterOn = it
+                        prefs.edit().putBoolean(PrefKeys.SMART_ROUTER_ENABLED, it).apply()
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            MystDivider()
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Mystx Omni (// Palette)", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Type // or /omni anywhere for floating command palette", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(
+                    checked = omniDoubleSlashOn,
+                    onCheckedChange = {
+                        omniDoubleSlashOn = it
+                        prefs.edit().putBoolean(PrefKeys.OMNI_DOUBLE_SLASH_ENABLED, it).apply()
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            MystDivider()
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Mystx Edge (Floating OCR Handle)", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Tap edge tab for instant keyboard-free OCR (auto-hides on sensitive apps)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(
+                    checked = edgeOn,
+                    onCheckedChange = {
+                        edgeOn = it
+                        prefs.edit().putBoolean(PrefKeys.EDGE_HANDLE_ENABLED, it).apply()
+                        AssistantService.requestEdgeRefresh()
+                    }
+                )
+            }
+
+            if (edgeOn) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("left" to "Left Edge", "right" to "Right Edge").forEach { (key, label) ->
+                        val sel = edgeSide == key
+                        FilterChip(
+                            selected = sel,
+                            onClick = {
+                                edgeSide = key
+                                prefs.edit().putString(PrefKeys.EDGE_HANDLE_SIDE, key).apply()
+                                AssistantService.requestEdgeRefresh()
+                            },
+                            label = { Text(label, fontSize = 12.sp) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0 to "Compact", 1 to "Medium", 2 to "Tall").forEach { (tier, label) ->
+                        FilterChip(
+                            selected = edgeSize == tier,
+                            onClick = {
+                                edgeSize = tier
+                                prefs.edit().putInt(PrefKeys.EDGE_HANDLE_SIZE, tier).apply()
+                                AssistantService.requestEdgeRefresh()
+                            },
+                            label = { Text(label, fontSize = 12.sp) }
+                        )
+                    }
+                }
+                Text(
+                    text = "Edge Opacity: ${(edgeAlpha * 100).toInt()}%",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Slider(
+                    value = edgeAlpha,
+                    onValueChange = {
+                        edgeAlpha = it
+                        prefs.edit().putFloat(PrefKeys.EDGE_HANDLE_ALPHA, it).apply()
+                        AssistantService.requestEdgeRefresh()
+                    },
+                    valueRange = 0.15f..0.90f
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            MystDivider()
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Offline Hindi / Devanagari OCR", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Local ML Kit Devanagari + Latin up to 2200px", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(
+                    checked = hindiOcrOn,
+                    onCheckedChange = {
+                        hindiOcrOn = it
+                        prefs.edit().putBoolean(PrefKeys.LENS_OCR_DEVANAGARI_ENABLED, it).apply()
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Dark-Mode Contrast Boost", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Auto-inverts & sharpens dark screens during OCR", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(
+                    checked = darkBoostOn,
+                    onCheckedChange = {
+                        darkBoostOn = it
+                        prefs.edit().putBoolean(PrefKeys.LENS_DARK_MODE_BOOST, it).apply()
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Gemini Vision OCR by Default", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Best for diagrams, handwriting, Telugu & Tamil scripts", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(
+                    checked = visionDefaultOn,
+                    onCheckedChange = {
+                        visionDefaultOn = it
+                        prefs.edit().putBoolean(PrefKeys.LENS_VISION_AI_ENABLED, it).apply()
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
         // About — Version, App Guide, Instagram (no GitHub repo link)
         MystCard {
             Row(
@@ -993,66 +1187,25 @@ fun SettingsScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MystTonalButton(
-                        text = "Donate",
-                        onClick = { showDonateDialog = true }
-                    )
-                    MystTonalButton(
-                        text = "App Guide",
-                        onClick = onOpenGuide
-                    )
-                }
+                MystTonalButton(
+                    text = "App Guide",
+                    onClick = onOpenGuide
+                )
             }
             Spacer(modifier = Modifier.height(10.dp))
             MystDivider()
             Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_made_by),
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
-                        .clickable(interactionSource = null, indication = null) {
-                        try {
-                            uriHandler.openUri("https://www.instagram.com/mystx.navadeep?igsi=MWdyNzN4NWFmaTAyaA==")
-                        } catch (_: Exception) {
-                        }
+            Text(
+                text = stringResource(R.string.settings_made_by),
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                    try {
+                        uriHandler.openUri("https://www.instagram.com/mystx.navadeep?igsi=MWdyNzN4NWFmaTAyaA==")
+                    } catch (_: Exception) {
                     }
-                )
-                MystTonalButton(
-                    text = "Check Updates",
-                    onClick = {
-                        scope.launch {
-                            val policy = ForceUpdateManager.fetchUpdatePolicy(context)?.takeIf { it.isUpdateRequired }
-                            if (policy != null) {
-                                onOpenOptionalUpdate(policy)
-                                return@launch
-                            }
-                            val gh = UpdateChecker.checkForUpdates(BuildConfig.VERSION_NAME)
-                            if (gh != null && !gh.apkUrl.isNullOrBlank()) {
-                                onOpenOptionalUpdate(
-                                    UpdatePolicy(
-                                        minVersionCode = BuildConfig.VERSION_CODE + 1,
-                                        latestVersionName = gh.version.removePrefix("v"),
-                                        apkUrl = gh.apkUrl,
-                                        changelog = gh.body.ifBlank { "New update available." },
-                                        forceUpdate = false
-                                    )
-                                )
-                            } else {
-                                Toast.makeText(context, "Mystx v${BuildConfig.VERSION_NAME} is up to date", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                )
-            }
+                }
+            )
         }
     }
 
@@ -1068,9 +1221,5 @@ fun SettingsScreen(
             },
             onDismissRequest = { showImportConfirm = false }
         )
-    }
-
-    if (showDonateDialog) {
-        DonateDialog(onDismiss = { showDonateDialog = false })
     }
 }

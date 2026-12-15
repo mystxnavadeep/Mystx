@@ -81,7 +81,7 @@ fun ProUpgradeScreen(
 
     var account by remember { mutableStateOf(AuthManager.currentUser(context)) }
     var liveCfg by remember { mutableStateOf(MystxCloudClient.getCachedAppConfig(context)) }
-    val liveUpiId = liveCfg.donateUpi.ifBlank { MYSTX_UPI_ID }
+    val liveUpiId = liveCfg.donateUpi
     var selectedPlan by remember { mutableStateOf(PLAN_YEARLY) }
     var utrInput by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
@@ -164,12 +164,11 @@ fun ProUpgradeScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            val savings = liveCfg.proMonthlyInr * 6 - liveCfg.proSixMonthInr
             PlanOptionCard(
                 title = "6 Months",
                 price = "₹${liveCfg.proSixMonthInr}",
                 cadence = "/ 6 months",
-                subtitle = if (savings > 0) "Save ₹$savings · ${liveCfg.dailyAiLimit} AI/day" else "${liveCfg.dailyAiLimit} AI/day",
+                subtitle = "Save ₹50 · 500 AI/day",
                 badge = "BEST",
                 selected = isYearly,
                 onClick = { selectedPlan = PLAN_YEARLY },
@@ -179,7 +178,7 @@ fun ProUpgradeScreen(
                 title = "Monthly",
                 price = "₹${liveCfg.proMonthlyInr}",
                 cadence = "/ month",
-                subtitle = "${liveCfg.dailyAiLimit} AI/day · No ads",
+                subtitle = "500 AI/day · No ads",
                 badge = null,
                 selected = !isYearly,
                 onClick = { selectedPlan = PLAN_MONTHLY },

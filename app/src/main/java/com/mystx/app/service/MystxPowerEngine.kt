@@ -14,7 +14,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.ContactsContract
-import android.provider.Settings
 import com.mystx.app.model.MystxVaultStore
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
@@ -123,16 +122,13 @@ object MystxPowerEngine {
     fun tryEvaluateInlineMath(text: String): InlineReplaceResult? {
         val hasTrailingSpace = text.endsWith("= ")
         val endsEq = text.endsWith("=") || hasTrailingSpace
-        if (!endsEq || text.length < 3) return null
+        if (!endsEq || text.length < 4) return null
 
         val beforeEq = if (hasTrailingSpace) text.dropLast(2) else text.dropLast(1)
         val suffixSpace = if (hasTrailingSpace) " " else ""
 
         // Pattern 0: 0ms Offline Currency & Unit Converter (e.g. 50usd=, 10km=, 5.8ft=, 70kg=, 100c=, 2gb=)
-        val unitRegex = Regex(
-            """(?<![.\d])(\d+(?:\.\d+)?)\s*(usd|eur|gbp|aed|cad|aud|jpy|inr|km|mi|cm|ft|in|kg|lb|lbs|oz|gb|mb|tb|c|f)\s*$""",
-            RegexOption.IGNORE_CASE
-        )
+        val unitRegex = Regex("""(\d+(?:\.\d+)?)\s*(usd|eur|gbp|aed|cad|aud|jpy|inr|km|mi|cm|ft|in|kg|lb|lbs|oz|gb|mb|tb|c|f)\s*$""", RegexOption.IGNORE_CASE)
         unitRegex.find(beforeEq)?.let { m ->
             val v = m.groupValues[1].toDoubleOrNull() ?: return null
             val u = m.groupValues[2].lowercase(Locale.ROOT)
@@ -421,11 +417,7 @@ object MystxPowerEngine {
         return null
     }
 
-    private fun launchInstalledAppByQuery(
-        context: Context,
-        rawQuery: String,
-        vaultStore: MystxVaultStore
-    ): String? {
+    private fun launchInstalledAppByQuery(context: Context, rawQuery: String, vaultStore: MystxVaultStore): String? {
         val query = rawQuery.lowercase(Locale.ROOT).replace(" ", "")
         val alias = APP_ALIASES[query] ?: query
         val apps = vaultStore.getCachedInstalledApps()
@@ -520,16 +512,13 @@ object MystxPowerEngine {
     fun openMiuiBackgroundLaunchSettings(context: Context) {
         val intents = listOf(
             Intent("miui.intent.action.APP_PERM_EDITOR").apply {
-                setClassName(
-                    "com.miui.securitycenter",
-                    "com.miui.permcenter.permissions.PermissionsEditorActivity"
-                )
+                setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
                 putExtra("extra_pkgname", context.packageName)
             },
             Intent("miui.intent.action.APP_PERM_EDITOR").apply {
                 putExtra("extra_pkgname", context.packageName)
             },
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.fromParts("package", context.packageName, null)
             }
         )
@@ -543,13 +532,10 @@ object MystxPowerEngine {
         }
     }
 
-    internal fun startActivitySafely(context: Context, intent: Intent): Boolean =
-        safeStartActivity(context, intent)
-
     private fun safeStartActivity(context: Context, intent: Intent): Boolean {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         // On Android 10-13 (API 29-33), calling startActivity directly on the AccessibilityService
-        // context is the cleanest BAL-exempt path and avoids PendingIntent stalls on API 29.
+        // context is the cleanest & most reliable BAL-exempt path (avoids PendingIntent stalls on API 29).
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             try {
                 context.startActivity(intent)
@@ -559,11 +545,16 @@ object MystxPowerEngine {
         }
         // Android 14+ (API 34+) or fallback: PendingIntent with explicit BAL opt-in
         try {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
             val pi = PendingIntent.getActivity(
                 context,
                 (System.currentTimeMillis() and 0xFFFF).toInt(),
                 intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                flags
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 val opts = ActivityOptions.makeBasic()

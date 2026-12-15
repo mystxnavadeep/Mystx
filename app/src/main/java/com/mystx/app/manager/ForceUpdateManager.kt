@@ -11,9 +11,9 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import com.mystx.app.BuildConfig
+import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.MainActivity
 import com.mystx.app.R
-import com.mystx.app.api.MystxCloudClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -51,9 +51,6 @@ object ForceUpdateManager {
     private const val NOTIF_ID_UPDATE = 9401
     private const val BG_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours
     private const val API_ANNOUNCEMENTS_URL = "${MystxCloudClient.API_BASE_URL}/announcements"
-    private const val API_APP_CONFIG_URL = "${MystxCloudClient.API_BASE_URL}/app-config"
-    private const val DEFAULT_APK_URL =
-        "https://github.com/mystxnavadeep/Mystx-Releases/releases/latest/download/Mystx-latest.apk"
 
     interface PolicyObserver {
         fun remove()
@@ -64,9 +61,6 @@ object ForceUpdateManager {
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-    fun getDonateUpi(context: Context): String =
-        prefs(context).getString("donate_upi", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_DONATE_UPI
 
     fun getCachedPolicy(context: Context): UpdatePolicy? {
         val p = prefs(context)
@@ -104,8 +98,7 @@ object ForceUpdateManager {
     fun observeUpdatePolicy(
         context: Context,
         onPolicyChanged: (UpdatePolicy?) -> Unit
-    ): PolicyObserver? {
-        if (!BuildConfig.ENABLE_UPDATER) return null
+    ): PolicyObserver {
         val appCtx = context.applicationContext
         val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
         val worker = Thread {
@@ -132,7 +125,6 @@ object ForceUpdateManager {
      * Lightweight 6-hour throttled background check for AssistantService (saves ~90% Firebase reads).
      */
     suspend fun checkInBackgroundIfDue(context: Context): UpdatePolicy? {
-        if (!BuildConfig.ENABLE_UPDATER) return null
         val lastCheck = prefs(context).getLong("last_update_check_ms", 0L)
         if (System.currentTimeMillis() - lastCheck < BG_CHECK_INTERVAL_MS) {
             return getCachedPolicy(context)
@@ -162,6 +154,10 @@ object ForceUpdateManager {
         fetchUpdatePolicyBlocking(context, notifyIfBackground)
     }
 
+    private const val DEFAULT_APK_URL =
+        "https://github.com/mystxnavadeep/Mystx-Releases/releases/latest/download/Mystx-latest.apk"
+    private const val API_APP_CONFIG_URL = "${MystxCloudClient.API_BASE_URL}/app-config"
+
     private fun httpGetText(urlStr: String): String? {
         var conn: HttpURLConnection? = null
         return try {
@@ -184,32 +180,26 @@ object ForceUpdateManager {
         context: Context,
         notifyIfBackground: Boolean
     ): UpdatePolicy? {
-        if (!BuildConfig.ENABLE_UPDATER) return null
         return try {
             val candidates = mutableListOf<UpdatePolicy>()
             var anyServerSuccess = false
-            var resolvedDonateUpi = DEFAULT_DONATE_UPI
 
             // 1. Check /app-config (Admin Panel "App Config & Force Update" tab)
             httpGetText(API_APP_CONFIG_URL)?.let { cfgBody ->
                 anyServerSuccess = true
                 runCatching {
                     val o = JSONObject(cfgBody)
-                    val upi = o.optString("donate_upi", DEFAULT_DONATE_UPI).trim()
-                        .ifBlank { DEFAULT_DONATE_UPI }
-                    resolvedDonateUpi = upi
                     val minCode = o.optInt("min_version_code", o.optInt("minVersionCode", 0))
                     val forceFlag = o.optBoolean("force_update", o.optBoolean("forceUpdate", minCode > 0))
                     val apkUrl = o.optString("apk_url", o.optString("apkUrl", "")).trim()
                         .ifBlank { DEFAULT_APK_URL }
-                    val verName = o.optString(
-                        "latest_version_name",
+                    val verName = o.optString("latest_version_name",
                         o.optString("latest_version", o.optString("version_name", "Latest"))
                     ).ifBlank { "Latest" }
-                    val changelog = o.optString(
-                        "changelog",
+                    val changelog = o.optString("changelog",
                         o.optString("release_notes", "Important improvements and new features.")
                     ).ifBlank { "Important improvements and new features." }
+                    val upi = o.optString("donate_upi", "peedavan630-1@okaxis").ifBlank { "peedavan630-1@okaxis" }
                     if (minCode > 0) {
                         candidates.add(
                             UpdatePolicy(
@@ -238,8 +228,6 @@ object ForceUpdateManager {
                             val kind = o.optString("kind", "").lowercase()
                             val apkUrl = o.optString("apk_url", o.optString("apkUrl", "")).trim()
                                 .ifBlank { DEFAULT_APK_URL }
-                            val annUpi = o.optString("donate_upi", "").trim()
-                                .ifBlank { resolvedDonateUpi }
                             if (minCode > 0) {
                                 candidates.add(
                                     UpdatePolicy(
@@ -250,7 +238,7 @@ object ForceUpdateManager {
                                             .ifBlank { "Important improvements and new features." },
                                         forceUpdate = kind == "force_update" || kind == "update" ||
                                             o.optBoolean("force_update", false),
-                                        donateUpi = annUpi
+                                        donateUpi = "peedavan630-1@okaxis"
                                     )
                                 )
                             }
@@ -275,8 +263,7 @@ object ForceUpdateManager {
                     latestVersionName = "Latest",
                     apkUrl = DEFAULT_APK_URL,
                     changelog = "",
-                    forceUpdate = false,
-                    donateUpi = resolvedDonateUpi
+                    forceUpdate = false
                 )
                 savePolicy(context, cleared)
                 cleared
@@ -300,7 +287,6 @@ object ForceUpdateManager {
 
         try {
             val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !nm.areNotificationsEnabled()) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val ch = NotificationChannel(
                     CHANNEL_ID,
@@ -324,7 +310,7 @@ object ForceUpdateManager {
             )
 
             val notif = NotificationCompat.Builder(appCtx, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification)
+                .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("Mystx v${policy.latestVersionName} Update Available")
                 .setContentText("Tap to update right inside Mystx and continue using all features.")
                 .setStyle(
@@ -430,7 +416,7 @@ object ForceUpdateManager {
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
-            conn?.disconnect()
+            try { conn?.disconnect() } catch (_: Exception) {}
         }
     }
 

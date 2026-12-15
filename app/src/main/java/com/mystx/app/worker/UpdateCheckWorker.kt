@@ -37,9 +37,9 @@ class UpdateCheckWorker(
         private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_version"
         private val SEMVER_REGEX = Regex("^v?(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
         private const val GITHUB_API_URL =
-            "https://api.github.com/repos/mystxnavadeep/Mystx-Releases/releases/latest"
+            "https://api.github.com/repos/mystxnavadeep/Mystx/releases/latest"
         private const val RELEASES_URL =
-            "https://github.com/mystxnavadeep/Mystx-Releases/releases/latest"
+            "https://github.com/mystxnavadeep/Mystx/releases/latest"
 
         private fun parseVersion(version: String): Triple<Int, Int, Int>? {
             val match = SEMVER_REGEX.find(version.trim()) ?: return null

@@ -287,9 +287,7 @@ fun ForceUpdateScreen(
                             }
                             val ready = downloadedFile
                             if (ready != null && ready.exists()) {
-                                if (!ForceUpdateManager.launchApkInstaller(context, ready)) {
-                                    errorMessage = "Could not open package installer. Allow install permission or retry."
-                                }
+                                ForceUpdateManager.launchApkInstaller(context, ready)
                                 return@Button
                             }
                             isDownloading = true
@@ -309,9 +307,7 @@ fun ForceUpdateScreen(
                                         downloadedFile = file
                                         progressPct = 100
                                         isFinishing = true
-                                        if (!ForceUpdateManager.launchApkInstaller(context, file)) {
-                                            errorMessage = "Could not open package installer. Tap Finish update now to retry."
-                                        }
+                                        ForceUpdateManager.launchApkInstaller(context, file)
                                         // If user returns without tapping Install, reveal "Finish update now" button
                                         isFinishing = false
                                     }.onFailure { err ->

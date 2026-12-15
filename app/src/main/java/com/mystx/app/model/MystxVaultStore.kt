@@ -356,12 +356,12 @@ class MystxVaultStore(private val context: Context) {
     }
 
     /**
-     * Fast non-blocking getter for AccessibilityService (Android 10 safe — zero main-thread Binder IPC).
+     * Fast non-blocking getter for AccessibilityService (Android 10 safe — zero main-thread Binder IPC!).
      */
     fun getCachedInstalledApps(): List<InstalledAppEntry> = cachedApps
 
     /**
-     * Warm/refresh the installed launchable apps cache; call from Dispatchers.IO.
+     * Call on Dispatchers.IO (onServiceConnected / VaultScreen) to warm/refresh the installed apps list.
      */
     fun refreshInstalledAppsCache(force: Boolean = false): List<InstalledAppEntry> {
         val now = System.currentTimeMillis()
@@ -385,7 +385,7 @@ class MystxVaultStore(private val context: Context) {
                 .distinctBy { it.packageName }
                 .sortedBy { it.appLabel.lowercase(Locale.ROOT) }
         } catch (_: Exception) {
-            return cachedApps
+            cachedApps
         }
         cachedApps = fresh
         lastAppsCacheAt = now

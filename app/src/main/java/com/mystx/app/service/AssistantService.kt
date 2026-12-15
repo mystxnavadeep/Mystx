@@ -4,10 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
-import android.graphics.Bitmap
-import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -19,18 +16,19 @@ import android.os.VibratorManager
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.accessibility.AccessibilityEvent
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import com.mystx.app.api.GeminiClient
 import com.mystx.app.api.OpenAICompatibleClient
 import com.mystx.app.manager.AccessGateManager
+import com.mystx.app.manager.MystxFlowStore
+import com.mystx.app.model.MystxFlow
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.CommandStudioStore
-import com.mystx.app.manager.ForceUpdateManager
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
 import com.mystx.app.model.Command
 import com.mystx.app.model.CommandType
-import com.mystx.app.model.MystxVaultStore
 import com.mystx.app.model.PromptPlaceholders
 import com.mystx.app.model.RichCommand
 import com.mystx.app.ui.processtext.ProcessTextEdit
@@ -51,9 +49,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,18 +104,11 @@ class AssistantService : AccessibilityService() {
     private var vaultStore: MystxVaultStore? = null
     private var vaultPickerOverlay: VaultPickerOverlay? = null
     private var screenTranslateOverlay: ScreenTranslateOverlay? = null
+    private var flowStore: MystxFlowStore? = null
+    private var edgeOverlay: MystxEdgeOverlay? = null
+    private var omniOverlay: MystxOmniOverlay? = null
     @Volatile
-    private var lensLaunchSeq = 0L
-    @Volatile
-    private var lensHidKeyboard = false
-    @Volatile
-    private var pendingVaultNode: AccessibilityNodeInfo? = null
-    @Volatile
-    private var vaultLookupJob: Job? = null
-    @Volatile
-    private var lastPowerGatePromptAt = 0L
-    @Volatile
-    private var lastBgUpdateCheckElapsed = 0L
+    private var activeFlowJob: Job? = null
     private var watchdogRunnable: Runnable? = null
     private var commandsPrefs: SharedPreferences? = null
     private var studioPrefs: SharedPreferences? = null
@@ -161,20 +149,39 @@ class AssistantService : AccessibilityService() {
     private fun sourceId(source: AccessibilityNodeInfo): String = source.hashCode().toString()
 
     companion object {
-        private val _connectedFlow = MutableStateFlow(false)
-        val connectedFlow: StateFlow<Boolean> = _connectedFlow.asStateFlow()
-
         @Volatile
         var isConnectedLive: Boolean = false
             private set
 
-        private fun setConnectedLive(connected: Boolean) {
-            isConnectedLive = connected
-            _connectedFlow.value = connected
+        @Volatile
+        private var activeInstance: AssistantService? = null
+
+        /** Launches Super Lens OCR directly from Quick Settings Tile or Mystx Edge (strictly OCR only). */
+        fun requestOcrFromShortcut(initialMode: LensMode = LensMode.EXTRACT_OCR) {
+            val svc = activeInstance ?: return
+            svc.handler.post {
+                if (!AccessGateManager.hasAiAccess(svc.applicationContext)) {
+                    svc.overlayToast.show("Watch 1 ad to unlock Mystx for 6 hours")
+                    AccessGateManager.launchUnlockPrompt(svc.applicationContext)
+                    return@post
+                }
+                svc.launchSuperLensSession(initialLangOverride = null, initialMode = initialMode)
+            }
+        }
+
+        /** Refreshes Mystx Edge handle immediately after user edits Edge settings. */
+        fun requestEdgeRefresh() {
+            activeInstance?.edgeOverlay?.refresh()
+        }
+
+        /** Opens the Mystx Omni floating command palette on top of the current app. */
+        fun requestOpenOmniPalette() {
+            val svc = activeInstance ?: return
+            svc.handler.post { svc.openOmniPalette(targetNode = null, prefixBeforeTrigger = "") }
         }
 
         private const val TAG = "MystxService"
-        private val PHONE_SEARCH_REGEX = Regex("""@phone\s+([^\n\r]{1,20})$""", RegexOption.IGNORE_CASE)
+        private val PHONE_SEARCH_REGEX = Regex("""@phone\s+([^\n]{1,20})$""", RegexOption.IGNORE_CASE)
         const val TRIGGER_REFRESH_INTERVAL_MS = 5_000L
         const val PROCESSING_WATCHDOG_MS = 120_000L
         const val WATCHDOG_FORCE_RESET_DELAY_MS = 1_500L
@@ -183,33 +190,6 @@ class AssistantService : AccessibilityService() {
         const val NODE_BUDGET = 250
         const val MAX_SCREEN_TEXT_CHARS = 4000
         val SPINNER_FRAMES = arrayOf("◐", "◓", "◑", "◒")
-
-        val DOUBLE_TILDE_REGEX = Regex(
-            """(?:^|\s)(~~(?:tenglish|hinglish|tanglish|heng|teng|tang|te|en|hi|ta|kn|ml|mr|bn|gu|ur)?)\s*$""",
-            RegexOption.IGNORE_CASE
-        )
-
-        val TILDE_PILLS = listOf("文A Lens", "∑ Solve", "⚡ Summary", "💬 Reply", "⊞ Scan QR", "~teng", "~heng", "~te", "~en")
-        val TILDE_SHORTCUT_TOKENS = listOf("~teng", "~heng", "~te", "~en", "~hi")
-
-        val TILDE_LANG_OVERRIDES = mapOf(
-            "~tenglish" to "Tenglish",
-            "~teng" to "Tenglish",
-            "~hinglish" to "Hinglish",
-            "~heng" to "Hinglish",
-            "~tanglish" to "Tanglish",
-            "~tang" to "Tanglish",
-            "~te" to "Telugu",
-            "~en" to "English",
-            "~hi" to "Hindi",
-            "~ta" to "Tamil",
-            "~kn" to "Kannada",
-            "~ml" to "Malayalam",
-            "~mr" to "Marathi",
-            "~bn" to "Bengali",
-            "~gu" to "Gujarati",
-            "~ur" to "Urdu"
-        )
 
         val SENSITIVE_PACKAGES = setOf(
             "com.android.systemui",
@@ -276,7 +256,8 @@ class AssistantService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        setConnectedLive(true)
+        isConnectedLive = true
+        activeInstance = this
         try {
             keyManager = (applicationContext as MystxApp).keyManager
             commandManager = CommandManager(applicationContext)
@@ -296,18 +277,35 @@ class AssistantService : AccessibilityService() {
             upiSafeManager = UpiSafeShortcutManager(this, handler).also { it.onServiceStarted() }
             vaultStore = MystxVaultStore(applicationContext).also { store ->
                 vaultPickerOverlay?.dismissAll()
-                cancelPendingLensAndRestoreKeyboard()
+                screenTranslateOverlay?.dismiss()
+        edgeOverlay?.detach()
+        omniOverlay?.dismiss()
+        activeFlowJob?.cancel()
+        edgeOverlay = null
+        omniOverlay = null
+        activeInstance = null
                 vaultPickerOverlay = VaultPickerOverlay(this, handler, store)
                 screenTranslateOverlay = ScreenTranslateOverlay(this, handler)
+                flowStore = MystxFlowStore(applicationContext)
+                omniOverlay?.dismiss()
+                omniOverlay = MystxOmniOverlay(this, handler)
+                edgeOverlay?.detach()
+                edgeOverlay = MystxEdgeOverlay(this, handler) {
+                    if (!AccessGateManager.hasAiAccess(applicationContext)) {
+                        overlayToast.show("Watch 1 ad to unlock Mystx for 6 hours")
+                        AccessGateManager.launchUnlockPrompt(applicationContext)
+                    } else {
+                        launchSuperLensSession(initialLangOverride = null, initialMode = LensMode.EXTRACT_OCR)
+                    }
+                }.also { it.refresh() }
+                MystxLensOcrEngine.warmUp(
+                    includeDevanagari = settingsPrefs?.getBoolean(PrefKeys.LENS_OCR_DEVANAGARI_ENABLED, true) ?: true
+                )
                 serviceScope.launch(Dispatchers.IO) {
                     try { store.refreshInstalledAppsCache(force = true) } catch (_: Throwable) {}
                 }
             }
-            serviceScope.launch {
-                ForceUpdateManager.checkInBackgroundIfDue(applicationContext)
-            }
         } catch (e: Throwable) {
-            setConnectedLive(false)
             // This callback runs on the binder thread with no framework guard: an exception
             // here propagates to AccessibilityManagerService, which drops the service into the
             // "crashed services" limbo with the toggle still on. Log and degrade instead — the
@@ -320,7 +318,7 @@ class AssistantService : AccessibilityService() {
         cachedPrefix = commandManager.getTriggerPrefix()
         cachedTranslatePrefix = "${cachedPrefix}translate:"
         val cmds = commandManager.getCommands()
-        triggerLastChars = (cmds.mapNotNull { it.trigger.lastOrNull() } + CommandManager.QUICK_TRANSLATE_LAST_CHARS).toSet()
+        triggerLastChars = cmds.mapNotNull { it.trigger.lastOrNull() }.toSet()
         lastTriggerRefresh = System.currentTimeMillis()
     }
 
@@ -376,20 +374,15 @@ class AssistantService : AccessibilityService() {
             // user sees the Dashboard go inactive with no error and no way to tell why. See
             // #125 — swallow and drop the event instead of taking the service down with it.
             Log.w(TAG, "dropping accessibility event", e)
-            try { event?.source?.safeRecycle() } catch (_: Throwable) {}
+            try { event?.source?.safeRecycle() } catch (_: Exception) {}
         }
     }
 
     private fun handleAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            upiSafeManager?.onForegroundPackageChanged(event.packageName?.toString())
-            val elapsed = SystemClock.elapsedRealtime()
-            if (elapsed - lastBgUpdateCheckElapsed >= 15L * 60L * 1000L) {
-                lastBgUpdateCheckElapsed = elapsed
-                serviceScope.launch {
-                    ForceUpdateManager.checkInBackgroundIfDue(applicationContext)
-                }
-            }
+            val fgPkg = event.packageName?.toString()
+            upiSafeManager?.onForegroundPackageChanged(fgPkg)
+            edgeOverlay?.setTemporarilyHidden(isSensitivePackage(fgPkg) || fgPkg == packageName)
             return
         }
         if (event?.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
@@ -397,8 +390,6 @@ class AssistantService : AccessibilityService() {
         if (eventPkg == packageName) return
         if (isSensitivePackage(eventPkg)) {
             dismissAutocompleteOverlay()
-            dismissVaultOverlay()
-            cancelPendingLensAndRestoreKeyboard()
             return
         }
         if (!::keyManager.isInitialized) return
@@ -419,16 +410,12 @@ class AssistantService : AccessibilityService() {
         try {
             if (isSensitivePackage(source.packageName?.toString())) {
                 dismissAutocompleteOverlay()
-                dismissVaultOverlay()
-                cancelPendingLensAndRestoreKeyboard()
                 source.safeRecycle()
                 handedOff = true
                 return
             }
             if (source.isPassword) {
                 dismissAutocompleteOverlay()
-                dismissVaultOverlay()
-                cancelPendingLensAndRestoreKeyboard()
                 source.safeRecycle()
                 handedOff = true
                 return
@@ -444,14 +431,12 @@ class AssistantService : AccessibilityService() {
             }
             if (isProcessing.get()) {
                 dismissAutocompleteOverlay()
-                dismissVaultOverlay()
                 source.safeRecycle()
                 handedOff = true
                 return
             }
             if (text.isEmpty()) {
                 dismissAutocompleteOverlay()
-                dismissVaultOverlay()
                 verifyRunnable?.let { handler.removeCallbacks(it) }
                 lastReplacedText = null
                 val prev = lastReplacedSource
@@ -479,7 +464,6 @@ class AssistantService : AccessibilityService() {
 
             // 0ms Inline Math Calculator (=), !Actions (!freefire, !numsave, !wa, !timer, !flash), @vars & @vault popup
             if (handleMystxPowerTriggers(source, text, eventPkg)) {
-                dismissAutocompleteOverlay()
                 source.safeRecycle()
                 handedOff = true
                 return
@@ -1526,17 +1510,34 @@ class AssistantService : AccessibilityService() {
         }
     }
 
-    private fun dismissVaultOverlay() {
-        vaultPickerOverlay?.dismissPicker()
-        clearPendingVaultNode()
+    override fun onInterrupt() {
+        flushPendingClipRestore()
+        isProcessing.set(false)
+        currentJob?.cancel()
+        serviceJob.cancelChildren()
+        handler.removeCallbacksAndMessages(null)
+        lastReplacedText = null
+        lastReplacedAt = 0L
+        lastReplacedSource?.safeRecycle()
+        lastReplacedSource = null
+        if (overlayToastInitialized) {
+            overlayToast.dismiss()
+        }
+        if (autocompleteOverlayInitialized) {
+            autocompleteOverlay.dismiss()
+        }
     }
+
+    private var pendingVaultNode: AccessibilityNodeInfo? = null
+    @Volatile private var vaultLookupJob: Job? = null
+    private var lastPowerGatePromptAt = 0L
 
     private fun clearPendingVaultNode() {
         vaultLookupJob?.cancel()
         vaultLookupJob = null
         val old = pendingVaultNode
         pendingVaultNode = null
-        old?.let { recycleIfUnowned(it) }
+        old?.safeRecycle()
     }
 
     private fun safeObtainNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -1548,29 +1549,9 @@ class AssistantService : AccessibilityService() {
         }
     }
 
-    private fun obtainPendingVaultNode(source: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        clearPendingVaultNode()
-        return (safeObtainNode(source) ?: findFocusedEditableSource())?.also {
-            pendingVaultNode = it
-        }
-    }
-
-    private fun consumePendingVaultNode(expected: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-        if (expected == null) return null
-        val node = pendingVaultNode
-        return if (node === expected) {
-            pendingVaultNode = null
-            node
-        } else {
-            null
-        }
-    }
-
     private fun launchPowerReplace(node: AccessibilityNodeInfo?, updatedText: String) {
         val nodeCopy = safeObtainNode(node) ?: findFocusedEditableSource() ?: return
-        lastReplacedText = updatedText
-        lastReplacedAt = System.currentTimeMillis()
-        serviceScope.launch(Dispatchers.Main.immediate) {
+        serviceScope.launch {
             try {
                 if (replaceText(nodeCopy, updatedText)) {
                     lastReplacedText = updatedText
@@ -1578,9 +1559,7 @@ class AssistantService : AccessibilityService() {
                 }
             } catch (_: Throwable) {
             } finally {
-                withContext(NonCancellable + Dispatchers.Main) {
-                    recycleIfUnowned(nodeCopy)
-                }
+                nodeCopy.safeRecycle()
             }
         }
     }
@@ -1590,136 +1569,152 @@ class AssistantService : AccessibilityService() {
         text: String,
         eventPkg: String?
     ): Boolean {
-        val lastSpace = text.indexOfLast { it.isWhitespace() }
-        val activeTokenCandidate = if (lastSpace >= 0) text.substring(lastSpace + 1) else text
-        val hasPowerSyntax = activeTokenCandidate.startsWith("@") ||
-            activeTokenCandidate.startsWith("!") ||
-            DOUBLE_TILDE_REGEX.containsMatchIn(text) ||
-            MystxPowerEngine.tryEvaluateInlineMath(text) != null ||
-            (vaultStore != null && MystxPowerEngine.tryExpandInstantAtVariable(text, vaultStore!!) != null) ||
-            PHONE_SEARCH_REGEX.containsMatchIn(text) ||
-            (text.endsWith(" ") && Regex("""(?:^|\s)!\s*\S+.* $""").containsMatchIn(text))
+        val store = vaultStore ?: return false
 
-        // Enforce 6-Hour Ad Unlock / Pro Gate for @, !, =, and ~~ triggers (single ~ is gated on pill tap so ~500 works freely).
-        if (hasPowerSyntax && !AccessGateManager.hasAiAccess(applicationContext)) {
-            dismissVaultOverlay()
-            val now = System.currentTimeMillis()
-            if (now - lastPowerGatePromptAt > 8_000L) {
-                lastPowerGatePromptAt = now
-                overlayToast.show("Watch 1 ad to unlock Mystx for 6 hours")
-                AccessGateManager.launchUnlockPrompt(applicationContext)
+        // V4.0 Mystx Omni inline palette trigger (`//` or `/omni`)
+        val omniEnabled = settingsPrefs?.getBoolean(PrefKeys.OMNI_DOUBLE_SLASH_ENABLED, true) ?: true
+        val trimmedText = text.trimEnd()
+        if (omniEnabled && (trimmedText == "//" || trimmedText.endsWith(" //") || trimmedText.equals("/omni", true) || trimmedText.endsWith(" /omni", true))) {
+            val cutLen = if (trimmedText.endsWith("/omni", true)) 5 else 2
+            val beforeOmni = trimmedText.dropLast(cutLen).trimEnd()
+            vaultPickerOverlay?.dismissPicker()
+            dismissAutocompleteOverlay()
+            openOmniPalette(targetNode = safeObtainNode(source), prefixBeforeTrigger = beforeOmni)
+            return true
+        }
+
+        // V4.0 Mystx Flow inline workflow trigger (e.g. `my rough notes /fmail`)
+        flowStore?.findMatchingInlineFlow(text)?.let { (flow, inputText) ->
+            vaultPickerOverlay?.dismissPicker()
+            dismissAutocompleteOverlay()
+            executeInlineFlow(source, flow, inputText.ifBlank { text })
+            return true
+        }
+
+        // Enforce 6-Hour Ad Unlock / Pro Gate for ALL @, !, and = triggers!
+        val isPowerTriggerCandidate = text.endsWith("=") || text.endsWith("= ") ||
+            text.contains("@") || text.contains("!") || text.contains("~")
+        if (isPowerTriggerCandidate && !AccessGateManager.hasAiAccess(applicationContext)) {
+            val lastSpace = text.indexOfLast { it.isWhitespace() }
+            val tok = if (lastSpace >= 0) text.substring(lastSpace + 1) else text
+            if (text.endsWith("=") || tok.startsWith("@") || tok.startsWith("!") || tok.startsWith("~")) {
+                vaultPickerOverlay?.dismissPicker()
+                clearPendingVaultNode()
+                val now = System.currentTimeMillis()
+                if (now - lastPowerGatePromptAt > 8_000L) {
+                    lastPowerGatePromptAt = now
+                    overlayToast.show("Watch 1 ad to unlock Mystx for 6 hours")
+                    AccessGateManager.launchUnlockPrompt(applicationContext)
+                }
             }
             return false
         }
 
-        // 0. Double tilde `~~` opens Super Lens directly (single `~` shows non-intrusive pill bar below)
-        DOUBLE_TILDE_REGEX.find(text)?.let { m ->
-            val token = m.groupValues[1].lowercase(Locale.ROOT)
-            val singleForm = token.removePrefix("~")
-            val langOverride = if (singleForm.length > 1) TILDE_LANG_OVERRIDES[singleForm] else null
-            val cleanedText = text.removeRange(m.range).trimEnd()
-            dismissVaultOverlay()
-            return triggerSuperLensSession(
-                targetNode = source,
-                cleanedText = cleanedText,
-                langOverride = langOverride,
-                initialMode = LensMode.TRANSLATE
-            )
+        // 0. Mystx Super Lens (`~` shows non-intrusive glass pill; tap pill or type `~~` to hide keyboard & launch!)
+        val lastSpForTilde = text.indexOfLast { it.isWhitespace() }
+        val tildeToken = if (lastSpForTilde >= 0) text.substring(lastSpForTilde + 1) else text
+        val tildeStart = if (lastSpForTilde >= 0) lastSpForTilde + 1 else 0
+        val beforeTilde = text.substring(0, tildeStart)
+
+        if (tildeToken.startsWith("~")) {
+            val lowerTok = tildeToken.lowercase()
+            if (lowerTok == "~~") {
+                vaultPickerOverlay?.dismissPicker()
+                clearPendingVaultNode()
+                launchPowerReplace(source, beforeTilde.trimEnd())
+                launchSuperLensSession(initialLangOverride = null, initialMode = LensMode.TRANSLATE)
+                return true
+            }
+            val lensPills = listOf("⎙ Copy OCR", "文A Lens", "∑ Solve", "⚡ Summary", "💬 Reply", "⊞ Scan QR", "~teng", "~heng", "~te", "~en")
+            val isExactTildeOrPrefix = lowerTok == "~" || lowerTok.length in 2..6 && lowerTok.drop(1).all { it.isLetter() }
+            if (isExactTildeOrPrefix) {
+                clearPendingVaultNode()
+                pendingVaultNode = safeObtainNode(source)
+                vaultPickerOverlay?.showAtTagBar(lensPills) { chosen ->
+                    val node = pendingVaultNode
+                    pendingVaultNode = null
+                    try {
+                        launchPowerReplace(node, beforeTilde.trimEnd())
+                        val (mode, lang) = when (chosen) {
+                            "⎙ Copy OCR" -> LensMode.EXTRACT_OCR to null
+                            "∑ Solve" -> LensMode.SOLVE to null
+                            "⚡ Summary" -> LensMode.SUMMARIZE to null
+                            "💬 Reply" -> LensMode.REPLY to null
+                            "⊞ Scan QR" -> LensMode.QR_SCAN to null
+                            "~teng" -> LensMode.TRANSLATE to "Tenglish"
+                            "~heng" -> LensMode.TRANSLATE to "Hinglish"
+                            "~te" -> LensMode.TRANSLATE to "Telugu"
+                            "~en" -> LensMode.TRANSLATE to "English"
+                            else -> LensMode.TRANSLATE to null
+                        }
+                        launchSuperLensSession(initialLangOverride = lang, initialMode = mode)
+                    } catch (_: Throwable) {
+                    } finally {
+                        node?.safeRecycle()
+                    }
+                }
+                return true
+            }
         }
 
         // 1. 0ms Inline Math Calculator (= or = , supports * / × ÷ + - ^ and % of)
         MystxPowerEngine.tryEvaluateInlineMath(text)?.let { res ->
             val updated = text.substring(0, res.matchStart) + res.replacement
-            dismissVaultOverlay()
+            vaultPickerOverlay?.dismissPicker()
+            clearPendingVaultNode()
             launchPowerReplace(source, updated)
             return true
         }
 
-        val store = vaultStore ?: return false
-
         // 2. ! Instant Actions & App Launcher (on trailing Space: !numsave1234567890 nava, !freefire, !wa, !timer, !flash)
         MystxPowerEngine.tryExecuteBangAction(this, text, store)?.let { action ->
             val cleaned = text.substring(0, action.matchStart).trimEnd()
-            dismissVaultOverlay()
-            overlayToast.show(action.statusToast)
+            vaultPickerOverlay?.dismissPicker()
+            clearPendingVaultNode()
             launchPowerReplace(source, cleaned)
+            overlayToast.show(action.statusToast)
             return true
         }
 
         // 3. Instant @date / @time / @now / @split 2400/4 (on trailing Space)
         MystxPowerEngine.tryExpandInstantAtVariable(text, store)?.let { res ->
             val updated = text.substring(0, res.matchStart) + res.replacement
-            dismissVaultOverlay()
+            vaultPickerOverlay?.dismissPicker()
+            clearPendingVaultNode()
             launchPowerReplace(source, updated)
             return true
         }
 
-        // Active token detection for Glassmorphism `~`, `@`, and `!` Popups
+        // Active token detection for Glassmorphism `@` and `!` Popups
         val lastSpaceIdx = text.indexOfLast { it.isWhitespace() }
         val activeToken = if (lastSpaceIdx >= 0) text.substring(lastSpaceIdx + 1) else text
         val tokenStart = if (lastSpaceIdx >= 0) lastSpaceIdx + 1 else 0
         val prefixBeforeToken = text.substring(0, tokenStart)
 
-        // 3b. Sleek non-intrusive `~` Super Lens pill bar (does NOT hijack `~500`; dismisses if user keeps typing normal text)
-        val lowerActiveTok = activeToken.lowercase(Locale.ROOT)
-        val isTildeSuggestion = lowerActiveTok == "~" ||
-            (lowerActiveTok.startsWith("~") && TILDE_SHORTCUT_TOKENS.any { it.startsWith(lowerActiveTok) })
-        if (isTildeSuggestion) {
-            val capturedNode = obtainPendingVaultNode(source) ?: return false
-            vaultPickerOverlay?.showAtTagBar(TILDE_PILLS) { chosenPill ->
-                val node = consumePendingVaultNode(capturedNode) ?: return@showAtTagBar
-                try {
-                    val (mode, lang) = when (chosenPill) {
-                        "∑ Solve" -> LensMode.SOLVE to null
-                        "⚡ Summary" -> LensMode.SUMMARIZE to null
-                        "💬 Reply" -> LensMode.REPLY to null
-                        "⊞ Scan QR" -> LensMode.QR_SCAN to null
-                        "~teng" -> LensMode.TRANSLATE to "Tenglish"
-                        "~heng" -> LensMode.TRANSLATE to "Hinglish"
-                        "~te" -> LensMode.TRANSLATE to "Telugu"
-                        "~en" -> LensMode.TRANSLATE to "English"
-                        else -> LensMode.TRANSLATE to null
-                    }
-                    triggerSuperLensSession(
-                        targetNode = node,
-                        cleanedText = prefixBeforeToken.trimEnd(),
-                        langOverride = lang,
-                        initialMode = mode
-                    )
-                } finally {
-                    recycleIfUnowned(node)
-                }
-            }
-            return true
-        }
-
         // 4. `@phone <search>` live contact search (async on Dispatchers.IO — zero main-thread IPC!)
         PHONE_SEARCH_REGEX.find(text)?.let { m ->
             val query = m.groupValues[1].trim()
             val beforePhone = text.substring(0, m.range.first)
-            val capturedNode = obtainPendingVaultNode(source) ?: return false
+            clearPendingVaultNode()
+            pendingVaultNode = safeObtainNode(source)
             vaultLookupJob = serviceScope.launch(Dispatchers.IO) {
                 val contacts = store.getItemsForTag("@phone", query)
-                if (!isActive) return@launch
-                handler.post {
-                    if (pendingVaultNode !== capturedNode) return@post
-                    if (contacts.isNotEmpty()) {
+                if (isActive && contacts.isNotEmpty()) {
+                    handler.post {
                         vaultPickerOverlay?.showVaultPicker(
                             tag = "@phone · $query",
                             items = contacts,
                             targetPackage = eventPkg,
                             onSelectText = { selected ->
-                                consumePendingVaultNode(capturedNode)?.let { node ->
+                                val node = pendingVaultNode
+                                pendingVaultNode = null
+                                if (node != null) {
                                     launchPowerReplace(node, beforePhone + selected.value)
-                                    recycleIfUnowned(node)
+                                    node.safeRecycle()
                                 }
                             },
-                            onShareFile = {
-                                consumePendingVaultNode(capturedNode)?.let { recycleIfUnowned(it) }
-                            }
+                            onShareFile = { clearPendingVaultNode() }
                         )
-                    } else {
-                        dismissVaultOverlay()
                     }
                 }
             }
@@ -1734,60 +1729,34 @@ class AssistantService : AccessibilityService() {
                 store.getAvailableAtTags().any { it.equals(activeToken, ignoreCase = true) }
             )
             if (isExactKnownTag) {
-                val capturedNode = obtainPendingVaultNode(source) ?: return false
-                val tokLower = activeToken.lowercase(Locale.ROOT)
+                clearPendingVaultNode()
+                pendingVaultNode = safeObtainNode(source)
+                val tokLower = activeToken.lowercase()
                 vaultLookupJob = serviceScope.launch(Dispatchers.IO) {
                     val exactItems = store.getItemsForTag(activeToken)
-                    if (!isActive) return@launch
-                    handler.post {
-                        if (pendingVaultNode !== capturedNode) return@post
-                        if (exactItems.isNotEmpty()) {
+                    if (isActive && exactItems.isNotEmpty()) {
+                        handler.post {
                             vaultPickerOverlay?.showVaultPicker(
                                 tag = tokLower,
                                 items = exactItems,
                                 targetPackage = eventPkg,
                                 onSelectText = { selected ->
-                                    consumePendingVaultNode(capturedNode)?.let { node ->
+                                    val node = pendingVaultNode
+                                    pendingVaultNode = null
+                                    if (node != null) {
                                         launchPowerReplace(node, prefixBeforeToken + selected.value)
-                                        recycleIfUnowned(node)
+                                        node.safeRecycle()
                                     }
                                 },
                                 onShareFile = {
-                                    consumePendingVaultNode(capturedNode)?.let { node ->
+                                    val node = pendingVaultNode
+                                    pendingVaultNode = null
+                                    if (node != null) {
                                         launchPowerReplace(node, prefixBeforeToken.trimEnd())
-                                        recycleIfUnowned(node)
+                                        node.safeRecycle()
                                     }
                                 }
                             )
-                        } else {
-                            val matchingTags = store.getAvailableAtTags().filter {
-                                it.startsWith(activeToken, ignoreCase = true)
-                            }
-                            if (matchingTags.isNotEmpty()) {
-                                vaultPickerOverlay?.showAtTagBar(matchingTags) { chosenTag ->
-                                    if (pendingVaultNode !== capturedNode) return@showAtTagBar
-                                    val instant = MystxPowerEngine.tryExpandInstantAtVariable("$chosenTag ", store)
-                                    if (instant != null) {
-                                        consumePendingVaultNode(capturedNode)?.let { node ->
-                                            launchPowerReplace(node, prefixBeforeToken + instant.replacement)
-                                            recycleIfUnowned(node)
-                                        }
-                                        return@showAtTagBar
-                                    }
-                                    consumePendingVaultNode(capturedNode)?.let { node ->
-                                        launchPowerReplace(node, "$prefixBeforeToken$chosenTag ")
-                                        recycleIfUnowned(node)
-                                    }
-                                    val tip = if (chosenTag == "@split") {
-                                        "Type @split 2400/4 then Space"
-                                    } else {
-                                        "Add items under $chosenTag in Mystx Vault"
-                                    }
-                                    overlayToast.show(tip)
-                                }
-                            } else {
-                                dismissVaultOverlay()
-                            }
                         }
                     }
                 }
@@ -1799,16 +1768,17 @@ class AssistantService : AccessibilityService() {
                 it.startsWith(activeToken, ignoreCase = true)
             }
             if (matchingTags.isNotEmpty()) {
-                val capturedNode = obtainPendingVaultNode(source) ?: return false
+                clearPendingVaultNode()
+                pendingVaultNode = safeObtainNode(source)
                 vaultPickerOverlay?.showAtTagBar(matchingTags) { chosenTag ->
-                    if (pendingVaultNode !== capturedNode) return@showAtTagBar
+                    val node = pendingVaultNode
+                    if (node == null) return@showAtTagBar
                     // Instant @date / @time
                     val instant = MystxPowerEngine.tryExpandInstantAtVariable("$chosenTag ", store)
                     if (instant != null) {
-                        consumePendingVaultNode(capturedNode)?.let { node ->
-                            launchPowerReplace(node, prefixBeforeToken + instant.replacement)
-                            recycleIfUnowned(node)
-                        }
+                        pendingVaultNode = null
+                        launchPowerReplace(node, prefixBeforeToken + instant.replacement)
+                        node.safeRecycle()
                         return@showAtTagBar
                     }
                     // Load tag items off the main thread before showing glass item list
@@ -1817,36 +1787,36 @@ class AssistantService : AccessibilityService() {
                         val tagItems = store.getItemsForTag(chosenTag)
                         if (!isActive) return@launch
                         handler.post {
-                            if (pendingVaultNode !== capturedNode) return@post
                             if (tagItems.isNotEmpty()) {
                                 vaultPickerOverlay?.showVaultPicker(
                                     tag = chosenTag,
                                     items = tagItems,
                                     targetPackage = eventPkg,
                                     onSelectText = { selected ->
-                                        consumePendingVaultNode(capturedNode)?.let { liveNode ->
+                                        val liveNode = pendingVaultNode
+                                        pendingVaultNode = null
+                                        if (liveNode != null) {
                                             launchPowerReplace(liveNode, prefixBeforeToken + selected.value)
-                                            recycleIfUnowned(liveNode)
+                                            liveNode.safeRecycle()
                                         }
                                     },
                                     onShareFile = {
-                                        consumePendingVaultNode(capturedNode)?.let { liveNode ->
+                                        val liveNode = pendingVaultNode
+                                        pendingVaultNode = null
+                                        if (liveNode != null) {
                                             launchPowerReplace(liveNode, prefixBeforeToken.trimEnd())
-                                            recycleIfUnowned(liveNode)
+                                            liveNode.safeRecycle()
                                         }
                                     }
                                 )
                             } else {
-                                consumePendingVaultNode(capturedNode)?.let { node ->
-                                    launchPowerReplace(node, "$prefixBeforeToken$chosenTag ")
-                                    recycleIfUnowned(node)
+                                val liveNode = pendingVaultNode
+                                pendingVaultNode = null
+                                if (liveNode != null) {
+                                    launchPowerReplace(liveNode, "$prefixBeforeToken$chosenTag ")
+                                    liveNode.safeRecycle()
                                 }
-                                val tip = if (chosenTag == "@split") {
-                                    "Type @split 2400/4 then Space"
-                                } else {
-                                    "Add items under $chosenTag in Mystx Vault"
-                                }
-                                overlayToast.show(tip)
+                                overlayToast.show("Add items under $chosenTag in Mystx Vault")
                             }
                         }
                     }
@@ -1859,19 +1829,21 @@ class AssistantService : AccessibilityService() {
         if (activeToken.startsWith("!")) {
             val suggestions = MystxPowerEngine.getBangSuggestions(store, activeToken)
             if (suggestions.isNotEmpty()) {
-                val capturedNode = obtainPendingVaultNode(source)
+                clearPendingVaultNode()
+                pendingVaultNode = safeObtainNode(source)
                 vaultPickerOverlay?.showBangBar(suggestions) { chosen ->
-                    val node = consumePendingVaultNode(capturedNode)
-                    if (capturedNode != null && node == null) return@showBangBar
+                    val node = pendingVaultNode
+                    pendingVaultNode = null
                     try {
                         when {
                             chosen.packageName != null -> {
                                 launchPowerReplace(node, prefixBeforeToken.trimEnd())
                                 val launched = MystxPowerEngine.launchPackage(this, chosen.packageName)
-                                overlayToast.show(
-                                    if (launched) "Launching ${chosen.label}"
-                                    else "Allow Background Pop-up permission in Settings"
-                                )
+                                if (launched) {
+                                    overlayToast.show("Launching ${chosen.label}")
+                                } else {
+                                    overlayToast.show("Allow Background Pop-up permission in Settings")
+                                }
                             }
                             chosen.trigger == "!flash" -> {
                                 launchPowerReplace(node, prefixBeforeToken.trimEnd())
@@ -1883,278 +1855,493 @@ class AssistantService : AccessibilityService() {
                         }
                     } catch (_: Throwable) {
                     } finally {
-                        node?.let { recycleIfUnowned(it) }
+                        node?.safeRecycle()
                     }
                 }
                 return true
             }
         }
 
-        dismissVaultOverlay()
+        vaultPickerOverlay?.dismissPicker()
+        clearPendingVaultNode()
         return false
     }
 
-    override fun onInterrupt() {
-        flushPendingClipRestore()
-        isProcessing.set(false)
-        currentJob?.cancel()
-        serviceJob.cancelChildren()
-        handler.removeCallbacksAndMessages(null)
-        lastReplacedText = null
-        lastReplacedAt = 0L
-        lastReplacedSource?.safeRecycle()
-        lastReplacedSource = null
-        dismissVaultOverlay()
-        if (overlayToastInitialized) {
-            overlayToast.dismiss()
-        }
-        if (autocompleteOverlayInitialized) {
-            autocompleteOverlay.dismiss()
-        }
-    }
+    private fun openOmniPalette(targetNode: AccessibilityNodeInfo?, prefixBeforeTrigger: String) {
+        val store = vaultStore
+        val cmds = if (::commandStudioStore.isInitialized) commandStudioStore.getRichCommands() else emptyList()
+        val flows = flowStore?.getFlows() ?: emptyList()
+        val vaultItems = store?.getAllItems() ?: emptyList()
 
-    private fun hideSoftKeyboardForLens() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            try {
-                softKeyboardController.setShowMode(SHOW_MODE_HIDDEN)
-                lensHidKeyboard = true
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    private fun restoreSoftKeyboard() {
-        if (!lensHidKeyboard) return
-        lensHidKeyboard = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            try {
-                softKeyboardController.setShowMode(SHOW_MODE_AUTO)
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    private fun cancelPendingLensAndRestoreKeyboard() {
-        lensLaunchSeq++
-        screenTranslateOverlay?.dismiss()
-        restoreSoftKeyboard()
-    }
-
-    private fun triggerSuperLensSession(
-        targetNode: AccessibilityNodeInfo?,
-        cleanedText: String,
-        langOverride: String?,
-        initialMode: LensMode
-    ): Boolean {
-        if (!AccessGateManager.hasAiAccess(applicationContext)) {
-            val now = System.currentTimeMillis()
-            if (now - lastPowerGatePromptAt > 8_000L) {
-                lastPowerGatePromptAt = now
-                overlayToast.show("Watch 1 ad to unlock Mystx for 6 hours")
-                AccessGateManager.launchUnlockPrompt(applicationContext)
-            }
-            return false
-        }
-
-        val mySeq = ++lensLaunchSeq
-        launchPowerReplace(targetNode, cleanedText)
-        hideSoftKeyboardForLens()
-
-        serviceScope.launch {
-            var handedBitmapToOverlay = false
-            var capturedBitmap: Bitmap? = null
-            try {
-                // Wait for keyboard hide animation & text cleanup before taking screenshot.
-                delay(360L)
-                if (mySeq != lensLaunchSeq) return@launch
-
-                val fallbackBlocks = withContext(Dispatchers.Main) {
-                    if (mySeq != lensLaunchSeq) emptyList() else collectVisibleScreenTextBlocks()
-                }
-                if (mySeq != lensLaunchSeq) return@launch
-
-                capturedBitmap = MystxLensOcrEngine.captureScreenBitmap(this@AssistantService)
-                val overlay = screenTranslateOverlay
-                if (mySeq != lensLaunchSeq || overlay == null) return@launch
-
-                handedBitmapToOverlay = true
-                overlay.show(
-                    blocks = fallbackBlocks,
-                    initialLangOverride = langOverride,
-                    initialMode = initialMode,
-                    onDismissed = {
-                        MystxLensOcrEngine.recycleBitmapSafely(capturedBitmap)
-                        restoreSoftKeyboard()
-                    }
-                ) { mode, cropRect, a11yFallback, targetLang, onResult ->
-                    serviceScope.launch {
-                        try {
-                            if (mode == LensMode.QR_SCAN) {
-                                val qrFound = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
-                                    MystxLensOcrEngine.scanQrInCrop(capturedBitmap, cropRect)
-                                } else emptyList()
-                                val scanBlocks = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
-                                    MystxLensOcrEngine.recognizeTextInCrop(capturedBitmap, cropRect)
-                                } else a11yFallback
-                                val urlRegex = Regex("""(?:https?://|upi://)[^\s"'<>]+""", RegexOption.IGNORE_CASE)
-                                val textLinks = scanBlocks
-                                    .flatMap { urlRegex.findAll(it.text).map { m -> m.value.trimEnd('.', ',', ')') }.toList() }
-                                    .distinct()
-                                    .map { ScannedQrItem(it, if (it.startsWith("upi://", true)) "UPI Link" else "Detected Link", true) }
-                                val all = (qrFound + textLinks).distinctBy { it.rawValue }
-                                onResult(
-                                    if (all.isEmpty()) LensResult.Error("No QR code or link found in selected box")
-                                    else LensResult.QrResults(all)
-                                )
-                                return@launch
+        omniOverlay?.show(
+            commands = cmds,
+            flows = flows,
+            vaultItems = vaultItems,
+            onSelect = { action ->
+                when (action) {
+                    is OmniAction.RunAiCommand -> {
+                        if (targetNode != null) {
+                            val inputText = prefixBeforeTrigger.ifBlank {
+                                (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                                    ?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
                             }
-
-                            val ocrBlocks = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
-                                MystxLensOcrEngine.recognizeTextInCrop(capturedBitmap, cropRect)
-                                    .sortedWith(compareBy<ScreenTextBlock> { it.bounds.top / 24 }.thenBy { it.bounds.left })
-                                    .take(24)
-                            } else emptyList()
-                            val selectedBlocks = if (ocrBlocks.isNotEmpty()) ocrBlocks else a11yFallback
-                            if (selectedBlocks.isEmpty()) {
-                                onResult(LensResult.Error("No text found inside the box"))
-                                return@launch
+                            if (inputText.isBlank()) {
+                                overlayToast.show("Type or copy text first, then run ${action.command.trigger}")
+                                targetNode.safeRecycle()
+                            } else {
+                                processCommand(targetNode, "$inputText ${action.command.trigger}", action.command)
                             }
-
-                            val combinedText = selectedBlocks.joinToString("\n") { it.text.trim() }
-
-                            val result = when (mode) {
-                                LensMode.TRANSLATE -> {
-                                    val numberedPayload = selectedBlocks.mapIndexed { idx, b ->
-                                        val cleanBlock = b.text
-                                            .replace("\r", " ")
-                                            .replace("\n", " ")
-                                            .replace("|||", "|")
-                                            .trim()
-                                        "${idx + 1}|||$cleanBlock"
-                                    }.joinToString("\n")
-                                    runLensCommand(
-                                        prompt = buildLensTranslatePrompt(targetLang),
-                                        input = numberedPayload,
-                                        refusalMessage = "Could not translate"
-                                    ) { out ->
-                                        LensResult.InPlaceTranslations(parseBatchTranslations(selectedBlocks, out))
+                        } else {
+                            val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                                ?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                            if (clip.isBlank()) {
+                                overlayToast.show("Copy text first to run ${action.command.trigger} from Omni")
+                            } else {
+                                serviceScope.launch {
+                                    overlayToast.show("Running ${action.command.name}…")
+                                    val outcome = runTextCommand(
+                                        applicationContext, keyManager, client, openAIClient,
+                                        action.command.prompt, clip, action.command.modelOverride, action.command.temperatureOverride
+                                    )
+                                    when (outcome) {
+                                        is CommandOutcome.Success -> {
+                                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("Mystx Omni", outcome.text))
+                                            overlayToast.show("${action.command.name} copied to clipboard ✓")
+                                        }
+                                        is CommandOutcome.Failure -> overlayToast.show(outcome.message)
+                                        is CommandOutcome.Unavailable -> overlayToast.show(outcome.message)
+                                        is CommandOutcome.Refusal -> overlayToast.show("Model declined request")
                                     }
                                 }
-                                LensMode.SOLVE -> runLensCommand(
-                                    prompt = "Solve the following math, MCQ, exam, or coding problem clearly. Lead with the exact final answer, followed by 2-3 short step-by-step lines.",
-                                    input = combinedText,
-                                    refusalMessage = "Could not solve this"
-                                ) { out -> LensResult.TextCard("∑ Solution", out) }
-                                LensMode.SUMMARIZE -> runLensCommand(
-                                    prompt = "Summarize the following text into exactly 3 crisp, easy-to-read bullet points. No intro or outro.",
-                                    input = combinedText,
-                                    refusalMessage = "Could not summarize"
-                                ) { out -> LensResult.TextCard("⚡ 3-Point Summary", out) }
-                                LensMode.REPLY -> runLensCommand(
-                                    prompt = "Based on this chat conversation, write exactly 3 short, natural reply options in $targetLang (1: Short & Chill, 2: Friendly, 3: Witty). Output ONLY the 3 replies, one per line, without numbering or quotes.",
-                                    input = combinedText,
-                                    refusalMessage = "Could not generate replies"
-                                ) { out ->
-                                    val replies = out.lines()
-                                        .map { it.trim().removePrefix("-").removePrefix("•").replace(Regex("""^\d+[.)]\s*"""), "").trim() }
-                                        .filter { it.isNotBlank() }
-                                        .take(3)
-                                    if (replies.isEmpty()) LensResult.Error("No replies generated")
-                                    else LensResult.ReplyOptions(replies)
-                                }
-                                LensMode.QR_SCAN -> LensResult.Error("No QR code found")
                             }
-                            onResult(result)
-                        } catch (e: Throwable) {
-                            onResult(LensResult.Error(e.message ?: "Lens failed"))
+                        }
+                    }
+                    is OmniAction.RunFlow -> {
+                        if (targetNode != null) {
+                            val inputText = prefixBeforeTrigger.ifBlank {
+                                (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                                    ?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                            }
+                            if (inputText.isBlank()) {
+                                overlayToast.show("Type or copy text first to run ${action.flow.name}")
+                                targetNode.safeRecycle()
+                            } else {
+                                executeInlineFlow(targetNode, action.flow, inputText)
+                            }
+                        } else {
+                            val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                                ?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                            if (clip.isBlank()) {
+                                overlayToast.show("Copy text first to run flow ${action.flow.name}")
+                            } else {
+                                executeClipboardFlow(action.flow, clip)
+                            }
+                        }
+                    }
+                    is OmniAction.InsertVaultItem -> {
+                        if (targetNode != null) {
+                            val prefix = if (prefixBeforeTrigger.isBlank()) "" else "$prefixBeforeTrigger "
+                            launchPowerReplace(targetNode, prefix + action.item.value)
+                            targetNode.safeRecycle()
+                        } else {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText(action.item.label, action.item.value))
+                            overlayToast.show("${action.item.label} copied ✓")
+                        }
+                    }
+                    is OmniAction.RunPowerAction -> {
+                        when (action.key) {
+                            "lens_ocr" -> {
+                                targetNode?.safeRecycle()
+                                if (!AccessGateManager.hasAiAccess(applicationContext)) {
+                                    overlayToast.show("Watch 1 ad to unlock Mystx for 6 hours")
+                                    AccessGateManager.launchUnlockPrompt(applicationContext)
+                                } else {
+                                    launchSuperLensSession(null, LensMode.EXTRACT_OCR)
+                                }
+                            }
+                            "lens_qr" -> {
+                                targetNode?.safeRecycle()
+                                if (!AccessGateManager.hasAiAccess(applicationContext)) {
+                                    overlayToast.show("Watch 1 ad to unlock Mystx for 6 hours")
+                                    AccessGateManager.launchUnlockPrompt(applicationContext)
+                                } else {
+                                    launchSuperLensSession(null, LensMode.QR_SCAN)
+                                }
+                            }
+                            "insert_date", "insert_time" -> {
+                                val tag = if (action.key == "insert_date") "@date " else "@time "
+                                val expanded = store?.let { MystxPowerEngine.tryExpandInstantAtVariable(tag, it)?.replacement }.orEmpty()
+                                if (expanded.isNotBlank()) {
+                                    if (targetNode != null) {
+                                        val prefix = if (prefixBeforeTrigger.isBlank()) "" else "$prefixBeforeTrigger "
+                                        launchPowerReplace(targetNode, prefix + expanded)
+                                        targetNode.safeRecycle()
+                                    } else {
+                                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("Mystx", expanded))
+                                        overlayToast.show("$expanded copied ✓")
+                                    }
+                                } else {
+                                    targetNode?.safeRecycle()
+                                }
+                            }
+                            "toggle_flash" -> {
+                                targetNode?.safeRecycle()
+                                MystxPowerEngine.toggleFlashlight(applicationContext)
+                            }
+                            else -> targetNode?.safeRecycle()
+                        }
+                    }
+                }
+            },
+            onDismissed = {
+                targetNode?.safeRecycle()
+            }
+        )
+    }
+
+    private fun executeInlineFlow(source: AccessibilityNodeInfo, flow: MystxFlow, inputText: String) {
+        if (!::commandStudioStore.isInitialized) return
+        val ownedNode = safeObtainNode(source) ?: return
+        activeFlowJob?.cancel()
+        activeFlowJob = serviceScope.launch {
+            try {
+                val outcome = MystxFlowEngine.executeFlow(
+                    context = applicationContext,
+                    flow = flow,
+                    initialInput = inputText,
+                    studioStore = commandStudioStore,
+                    keyManager = keyManager,
+                    geminiClient = client,
+                    openAIClient = openAIClient,
+                    onStepProgress = { stepIdx, total, label ->
+                        handler.post {
+                            overlayToast.show("${flow.name} · Step $stepIdx/$total: $label")
+                        }
+                    }
+                )
+                when (outcome) {
+                    is FlowOutcome.Success -> {
+                        replaceText(ownedNode, outcome.finalText)
+                        showToast("${flow.name} done (${outcome.stepsCompleted} steps) ✓")
+                    }
+                    is FlowOutcome.Cancelled -> {
+                        showToast("${flow.name} cancelled")
+                    }
+                    is FlowOutcome.Failed -> {
+                        if (!outcome.partialOutput.isNullOrBlank()) {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText(flow.name, outcome.partialOutput))
+                            showToast("Step ${outcome.stepIndex} failed (${outcome.message}) · Partial output copied")
+                        } else {
+                            showToast("Flow failed at step ${outcome.stepIndex}: ${outcome.message}")
                         }
                     }
                 }
             } finally {
-                if (!handedBitmapToOverlay) {
-                    MystxLensOcrEngine.recycleBitmapSafely(capturedBitmap)
-                    restoreSoftKeyboard()
+                ownedNode.safeRecycle()
+            }
+        }
+    }
+
+    private fun executeClipboardFlow(flow: MystxFlow, inputText: String) {
+        if (!::commandStudioStore.isInitialized) return
+        activeFlowJob?.cancel()
+        activeFlowJob = serviceScope.launch {
+            val outcome = MystxFlowEngine.executeFlow(
+                context = applicationContext,
+                flow = flow,
+                initialInput = inputText,
+                studioStore = commandStudioStore,
+                keyManager = keyManager,
+                geminiClient = client,
+                openAIClient = openAIClient,
+                onStepProgress = { stepIdx, total, label ->
+                    handler.post {
+                        overlayToast.show("${flow.name} · Step $stepIdx/$total: $label")
+                    }
+                }
+            )
+            when (outcome) {
+                is FlowOutcome.Success -> {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText(flow.name, outcome.finalText))
+                    showToast("${flow.name} copied to clipboard ✓")
+                }
+                is FlowOutcome.Cancelled -> showToast("${flow.name} cancelled")
+                is FlowOutcome.Failed -> showToast("Flow failed at step ${outcome.stepIndex}: ${outcome.message}")
+            }
+        }
+    }
+
+    private fun launchSuperLensSession(initialLangOverride: String?, initialMode: LensMode) {
+        edgeOverlay?.setTemporarilyHidden(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                softKeyboardController.setShowMode(SHOW_MODE_HIDDEN)
+            } catch (_: Throwable) {
+            }
+        }
+        serviceScope.launch {
+            kotlinx.coroutines.delay(360L)
+            val fallbackBlocks = collectVisibleScreenTextBlocks()
+            val capturedBitmap = MystxLensOcrEngine.captureScreenBitmap(this@AssistantService)
+
+            screenTranslateOverlay?.show(
+                blocks = fallbackBlocks,
+                initialLangOverride = initialLangOverride,
+                initialMode = initialMode,
+                onDismissed = {
+                    edgeOverlay?.setTemporarilyHidden(false)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        try { softKeyboardController.setShowMode(SHOW_MODE_AUTO) } catch (_: Throwable) {}
+                    }
+                    try { capturedBitmap?.recycle() } catch (_: Throwable) {}
+                }
+            ) { mode, cropRect, a11yFallback, targetLang, useVision, onResult ->
+                serviceScope.launch {
+                    try {
+                        // Mode: Scan QR / Links (ML Kit Barcode + OCR 2.0 URL extraction)
+                        if (mode == LensMode.QR_SCAN) {
+                            val qrFound = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
+                                MystxLensOcrEngine.scanQrInCrop(capturedBitmap, cropRect)
+                            } else emptyList()
+                            val ocrBlocks = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
+                                MystxLensOcrEngine.recognizeTextInCrop(capturedBitmap, cropRect, applicationContext)
+                            } else a11yFallback
+                            val urlRegex = Regex("""https?://[^\s]+""", RegexOption.IGNORE_CASE)
+                            val textLinks = ocrBlocks.flatMap { urlRegex.findAll(it.text).map { m -> m.value }.toList() }
+                                .distinct()
+                                .map { ScannedQrItem(it, "Detected Link", true) }
+                            val all = (qrFound + textLinks).distinctBy { it.rawValue }
+                            if (all.isEmpty()) {
+                                onResult(LensResult.Error("No QR code or link found in selected box"))
+                            } else {
+                                onResult(LensResult.QrResults(all))
+                            }
+                            return@launch
+                        }
+
+                        // Optional Gemini Vision multimodal path for diagrams, handwriting, Telugu/Tamil & complex images
+                        if (useVision && capturedBitmap != null && !capturedBitmap.isRecycled) {
+                            val jpegBytes = MystxLensOcrEngine.encodeCropToJpegBytes(capturedBitmap, cropRect)
+                            if (jpegBytes != null) {
+                                val visionPrompt = when (mode) {
+                                    LensMode.EXTRACT_OCR ->
+                                        "Extract ALL text from this image accurately (including Hindi, Telugu, Tamil, English, math symbols, and line breaks). Preserve exact formatting and repeated text. Output ONLY the extracted text."
+                                    LensMode.TRANSLATE ->
+                                        "Read all text in this image and translate it naturally into $targetLang. Preserve line structure cleanly."
+                                    LensMode.SOLVE ->
+                                        "Analyze the problem, diagram, equation, or MCQ in this image and solve it clearly. Lead with the exact final answer, followed by concise step-by-step reasoning."
+                                    LensMode.SUMMARIZE ->
+                                        "Read this image/diagram and summarize the key information in exactly 3 crisp bullet points."
+                                    LensMode.REPLY ->
+                                        "Read this chat screenshot and write exactly 3 short, natural reply options in $targetLang (1: Short & Chill, 2: Friendly, 3: Witty). Output ONLY the 3 replies, one per line."
+                                    LensMode.QR_SCAN -> ""
+                                }
+                                val vOutcome = withTimeout(60_000) {
+                                    runVisionCommand(applicationContext, keyManager, client, visionPrompt, jpegBytes)
+                                }
+                                when (vOutcome) {
+                                    is CommandOutcome.Success -> {
+                                        when (mode) {
+                                            LensMode.EXTRACT_OCR -> {
+                                                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                cm?.setPrimaryClip(ClipData.newPlainText("Mystx OCR", vOutcome.text))
+                                                onResult(LensResult.TextCard("✦ Vision OCR (Copied ✓)", vOutcome.text))
+                                            }
+                                            LensMode.REPLY -> {
+                                                val replies = vOutcome.text.lines()
+                                                    .map { it.trim().removePrefix("-").removePrefix("•").replace(Regex("""^\d+[.)]\s*"""), "").trim() }
+                                                    .filter { it.isNotBlank() }
+                                                    .take(3)
+                                                if (replies.isEmpty()) onResult(LensResult.Error("No replies generated"))
+                                                else onResult(LensResult.ReplyOptions(replies))
+                                            }
+                                            LensMode.SOLVE -> onResult(LensResult.TextCard("✦ Vision Solution", vOutcome.text))
+                                            LensMode.SUMMARIZE -> onResult(LensResult.TextCard("✦ Vision Summary", vOutcome.text))
+                                            LensMode.TRANSLATE -> onResult(LensResult.TextCard("✦ Vision Translation ($targetLang)", vOutcome.text))
+                                            LensMode.QR_SCAN -> Unit
+                                        }
+                                        return@launch
+                                    }
+                                    is CommandOutcome.Failure -> {
+                                        onResult(LensResult.Error(vOutcome.message))
+                                        return@launch
+                                    }
+                                    is CommandOutcome.Unavailable -> {
+                                        onResult(LensResult.Error(vOutcome.message))
+                                        return@launch
+                                    }
+                                    is CommandOutcome.Refusal -> {
+                                        onResult(LensResult.Error("Vision model declined this image"))
+                                        return@launch
+                                    }
+                                }
+                            }
+                        }
+
+                        // Super Lens OCR 2.0 on cropped bitmap (2200px adaptive, dark-mode boost, Hindi Devanagari, zero raw limits)
+                        val detailed = if (capturedBitmap != null && !capturedBitmap.isRecycled) {
+                            MystxLensOcrEngine.recognizeTextDetailed(capturedBitmap, cropRect, applicationContext)
+                        } else {
+                            OcrExtractionResult(a11yFallback, a11yFallback.joinToString("
+") { it.text }, false, false)
+                        }
+                        val rawSelected = if (detailed.blocks.isNotEmpty()) detailed.blocks else a11yFallback
+                        if (rawSelected.isEmpty()) {
+                            onResult(LensResult.Error("No text found inside the box (try ✦ Vision for handwriting/diagrams)"))
+                            return@launch
+                        }
+
+                        // Mode: Dedicated Local OCR Extraction & Copy (zero AI call, preserves line breaks, math & repeated text)
+                        if (mode == LensMode.EXTRACT_OCR) {
+                            val fullRawText = if (detailed.blocks.isNotEmpty()) {
+                                detailed.rawText
+                            } else {
+                                rawSelected.joinToString("
+
+") { it.text }
+                            }
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("Mystx OCR", fullRawText))
+                            val tags = buildList {
+                                if (detailed.usedDarkModeBoost) add("Dark Boost")
+                                if (detailed.usedDevanagari) add("Hindi")
+                            }
+                            val suffix = if (tags.isNotEmpty()) " · ${tags.joinToString(" + ")}" else ""
+                            onResult(LensResult.TextCard("⎙ Extracted Text (Copied ✓)$suffix", fullRawText))
+                            return@launch
+                        }
+
+                        val uiNoise = setOf("reply", "see translation", "hide translation", "like", "share", "send")
+                        val filtered = if (mode == LensMode.TRANSLATE && rawSelected.size > 6) {
+                            val clean = rawSelected.filter { b ->
+                                val t = b.text.trim()
+                                val low = t.lowercase()
+                                t.length >= 2 &&
+                                    low !in uiNoise &&
+                                    !t.matches(Regex("""^\d+[smhdw]?$""", RegexOption.IGNORE_CASE))
+                            }
+                            if (clean.isNotEmpty()) clean else rawSelected
+                        } else {
+                            rawSelected
+                        }
+                        val selectedBlocks = filtered.sortedWith(compareBy<ScreenTextBlock>({ it.bounds.top / 24 }, { it.bounds.left }))
+                        val combinedText = selectedBlocks.joinToString("
+
+") { it.text }
+
+                        when (mode) {
+                            LensMode.TRANSLATE -> {
+                                val numberedPayload = selectedBlocks.mapIndexed { idx, b ->
+                                    "${idx + 1}|||${b.text.replace("
+", " ").trim()}"
+                                }.joinToString("
+")
+                                val styleRule = when (targetLang) {
+                                    "Tenglish" -> "natural conversational Tenglish (Telugu written in English letters, everyday friendly tone)"
+                                    "Hinglish" -> "natural conversational Hinglish (Hindi written in English letters, everyday friendly tone)"
+                                    "Tanglish" -> "natural conversational Tanglish (Tamil written in English letters, everyday friendly tone)"
+                                    else -> "natural $targetLang"
+                                }
+                                val prompt = "Translate each numbered line below into $styleRule. Keep the EXACT same `N|||translation` format with one line per item, no extra commentary."
+                                val outcome = withTimeout(60_000) {
+                                    runTextCommand(applicationContext, keyManager, client, openAIClient, prompt, numberedPayload)
+                                }
+                                when (outcome) {
+                                    is CommandOutcome.Success -> {
+                                        val parsed = HashMap<Int, String>()
+                                        outcome.text.lines().forEach { line ->
+                                            val clean = line.trim()
+                                            val sep = clean.indexOf("|||")
+                                            if (sep > 0) {
+                                                val idx = clean.substring(0, sep).filter { it.isDigit() }.toIntOrNull()
+                                                val value = clean.substring(sep + 3).trim()
+                                                if (idx != null && value.isNotBlank()) parsed[idx] = value
+                                            }
+                                        }
+                                        val pairs = selectedBlocks.mapIndexed { idx, b ->
+                                            b to (parsed[idx + 1] ?: outcome.text.lines().getOrNull(idx)?.trim().orEmpty().ifBlank { b.text })
+                                        }
+                                        onResult(LensResult.InPlaceTranslations(pairs))
+                                    }
+                                    is CommandOutcome.Failure -> onResult(LensResult.Error(outcome.message))
+                                    is CommandOutcome.Unavailable -> onResult(LensResult.Error(outcome.message))
+                                    is CommandOutcome.Refusal -> onResult(LensResult.Error("Could not translate"))
+                                }
+                            }
+                            LensMode.SOLVE -> {
+                                val prompt = "Solve the following math, MCQ, exam, or coding problem clearly. Lead with the exact final answer, followed by 2-3 short step-by-step lines."
+                                val outcome = withTimeout(60_000) {
+                                    runTextCommand(applicationContext, keyManager, client, openAIClient, prompt, combinedText)
+                                }
+                                when (outcome) {
+                                    is CommandOutcome.Success -> onResult(LensResult.TextCard("∑ Solution", outcome.text))
+                                    is CommandOutcome.Failure -> onResult(LensResult.Error(outcome.message))
+                                    is CommandOutcome.Unavailable -> onResult(LensResult.Error(outcome.message))
+                                    is CommandOutcome.Refusal -> onResult(LensResult.Error("Could not solve this"))
+                                }
+                            }
+                            LensMode.SUMMARIZE -> {
+                                val prompt = "Summarize the following text into exactly 3 crisp, easy-to-read bullet points. No intro or outro."
+                                val outcome = withTimeout(60_000) {
+                                    runTextCommand(applicationContext, keyManager, client, openAIClient, prompt, combinedText)
+                                }
+                                when (outcome) {
+                                    is CommandOutcome.Success -> onResult(LensResult.TextCard("⚡ 3-Point Summary", outcome.text))
+                                    is CommandOutcome.Failure -> onResult(LensResult.Error(outcome.message))
+                                    is CommandOutcome.Unavailable -> onResult(LensResult.Error(outcome.message))
+                                    is CommandOutcome.Refusal -> onResult(LensResult.Error("Could not summarize"))
+                                }
+                            }
+                            LensMode.REPLY -> {
+                                val prompt = "Based on this chat conversation, write exactly 3 short, natural reply options in $targetLang (1: Short & Chill, 2: Friendly, 3: Witty). Output ONLY the 3 replies, one per line, without numbering or quotes."
+                                val outcome = withTimeout(60_000) {
+                                    runTextCommand(applicationContext, keyManager, client, openAIClient, prompt, combinedText)
+                                }
+                                when (outcome) {
+                                    is CommandOutcome.Success -> {
+                                        val replies = outcome.text.lines()
+                                            .map { it.trim().removePrefix("-").removePrefix("•").replace(Regex("""^\d+[.)]\s*"""), "").trim() }
+                                            .filter { it.isNotBlank() }
+                                            .take(3)
+                                        if (replies.isEmpty()) {
+                                            onResult(LensResult.Error("No replies generated"))
+                                        } else {
+                                            onResult(LensResult.ReplyOptions(replies))
+                                        }
+                                    }
+                                    is CommandOutcome.Failure -> onResult(LensResult.Error(outcome.message))
+                                    is CommandOutcome.Unavailable -> onResult(LensResult.Error(outcome.message))
+                                    is CommandOutcome.Refusal -> onResult(LensResult.Error("Could not generate replies"))
+                                }
+                            }
+                            LensMode.EXTRACT_OCR, LensMode.QR_SCAN -> Unit
+                        }
+                    } catch (e: Throwable) {
+                        onResult(LensResult.Error(e.message ?: "Lens failed"))
+                    }
                 }
             }
         }
-        return true
     }
 
-    private suspend fun runLensCommand(
-        prompt: String,
-        input: String,
-        refusalMessage: String,
-        onSuccess: (String) -> LensResult
-    ): LensResult {
-        val outcome = withTimeout(60_000) {
-            runTextCommand(applicationContext, keyManager, client, openAIClient, prompt, input)
-        }
-        return when (outcome) {
-            is CommandOutcome.Success -> onSuccess(outcome.text)
-            is CommandOutcome.Failure -> LensResult.Error(outcome.message)
-            is CommandOutcome.Unavailable -> LensResult.Error(outcome.message)
-            is CommandOutcome.Refusal -> LensResult.Error(refusalMessage)
-        }
-    }
-
-    private fun buildLensTranslatePrompt(targetLang: String): String {
-        val styleRule = when (targetLang) {
-            "Tenglish" -> "natural conversational Tenglish (Telugu written in English letters, friendly everyday tone)"
-            "Hinglish" -> "natural conversational Hinglish (Hindi written in English letters, friendly everyday tone)"
-            "Tanglish" -> "natural conversational Tanglish (Tamil written in English letters, friendly everyday tone)"
-            else -> "natural $targetLang"
-        }
-        return "Translate each numbered line below into $styleRule. Keep the EXACT same `N|||translation` format with one line per item, no extra commentary."
-    }
-
-    private fun parseBatchTranslations(
-        selectedBlocks: List<ScreenTextBlock>,
-        responseText: String
-    ): List<Pair<ScreenTextBlock, String>> {
-        val parsed = HashMap<Int, String>()
-        val nonEmptyLines = responseText.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        nonEmptyLines.forEach { clean ->
-            val sep = clean.indexOf("|||")
-            if (sep > 0) {
-                val idx = clean.substring(0, sep).filter { it.isDigit() }.toIntOrNull()
-                val value = clean.substring(sep + 3).trim()
-                if (idx != null && value.isNotBlank()) parsed[idx] = value
-            }
-        }
-        return selectedBlocks.mapIndexed { idx, b ->
-            val fallbackLine = nonEmptyLines.getOrNull(idx)
-                ?.replace(Regex("""^\d+\s*(?:\|\|\||[.):-])\s*"""), "")
-                ?.trim()
-                .orEmpty()
-            b to (parsed[idx + 1] ?: fallbackLine.ifBlank { b.text })
-        }
-    }
-
-    private fun collectVisibleScreenTextBlocks(skipSource: AccessibilityNodeInfo? = null): List<ScreenTextBlock> {
+    private fun collectVisibleScreenTextBlocks(): List<ScreenTextBlock> {
         val out = ArrayList<ScreenTextBlock>()
         val root = try { rootInActiveWindow } catch (_: Throwable) { null } ?: return out
-        val rootPkg = try { root.packageName?.toString() } catch (_: Throwable) { null }
-        if (isSensitivePackage(rootPkg)) {
-            if (root !== skipSource) root.safeRecycle()
-            return out
-        }
-        val dm = resources.displayMetrics
 
-        fun walk(node: AccessibilityNodeInfo, depth: Int) {
-            if (depth > 24 || out.size >= 160) return
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 24 || out.size >= 160) return
             try {
-                val isSkipped = try {
-                    skipSource != null && (node === skipSource || node == skipSource)
-                } catch (_: Throwable) {
-                    false
-                }
-                if (isSkipped) return
-                val isVisible = try { node.isVisibleToUser } catch (_: Throwable) { true }
-                if (!isVisible) return
+                if (!node.isVisibleToUser) return
                 val txt = node.text?.toString()?.trim().orEmpty()
                 if (txt.isNotEmpty() && !node.isPassword && !node.isEditable && txt.length <= 500) {
                     val r = Rect()
                     node.getBoundsInScreen(r)
+                    val dm = resources.displayMetrics
                     val onScreen = r.right > 0 && r.bottom > 0 && r.left < dm.widthPixels && r.top < dm.heightPixels
                     if (!r.isEmpty && onScreen && r.width() > 10 && r.height() > 10 && r.height() < (dm.heightPixels * 0.65f)) {
                         out.add(ScreenTextBlock(txt, r))
@@ -2162,11 +2349,9 @@ class AssistantService : AccessibilityService() {
                 }
                 val count = node.childCount
                 for (i in 0 until count) {
-                    if (out.size >= 160) break
-                    val child = try { node.getChild(i) } catch (_: Throwable) { null } ?: continue
-                    try {
+                    val child = try { node.getChild(i) } catch (_: Throwable) { null }
+                    if (child != null) {
                         walk(child, depth + 1)
-                    } finally {
                         child.safeRecycle()
                     }
                 }
@@ -2177,7 +2362,7 @@ class AssistantService : AccessibilityService() {
         try {
             walk(root, 0)
         } finally {
-            if (root !== skipSource) root.safeRecycle()
+            root.safeRecycle()
         }
         return out
     }
@@ -2187,45 +2372,49 @@ class AssistantService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        setConnectedLive(false)
+        isConnectedLive = false
+        activeInstance = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        setConnectedLive(false)
+        isConnectedLive = false
         try {
-            upiSafeManager?.detachOverlay()
-            vaultPickerOverlay?.dismissAll()
-            cancelPendingLensAndRestoreKeyboard()
-            screenTranslateOverlay = null
-            clearPendingVaultNode()
-            vaultPickerOverlay = null
-            vaultStore = null
-            upiSafeManager = null
-        } catch (_: Throwable) {
-        }
+        upiSafeManager?.detachOverlay()
+        vaultPickerOverlay?.dismissAll()
+        screenTranslateOverlay?.dismiss()
+        edgeOverlay?.detach()
+        omniOverlay?.dismiss()
+        activeFlowJob?.cancel()
+        edgeOverlay = null
+        omniOverlay = null
+        activeInstance = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) { try { softKeyboardController.setShowMode(SHOW_MODE_AUTO) } catch (_: Throwable) {} }
+        screenTranslateOverlay = null
+        clearPendingVaultNode()
+        vaultPickerOverlay = null
+        upiSafeManager = null
         super.onDestroy()
-        try {
-            commandsPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
-            studioPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
-            settingsPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
-            commandsPrefs = null
-            studioPrefs = null
-            settingsPrefs = null
-            flushPendingClipRestore()
-            isProcessing.set(false)
-            lastReplacedText = null
-            lastReplacedAt = 0L
-            lastReplacedSource?.safeRecycle()
-            lastReplacedSource = null
-            handler.removeCallbacksAndMessages(null)
-            if (overlayToastInitialized) {
-                overlayToast.dismiss()
-            }
-            if (autocompleteOverlayInitialized) {
-                autocompleteOverlay.dismiss()
-            }
-            serviceScope.cancel()
+        commandsPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
+        studioPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
+        settingsPrefs?.unregisterOnSharedPreferenceChangeListener(prefChangeListener)
+        commandsPrefs = null
+        studioPrefs = null
+        settingsPrefs = null
+        flushPendingClipRestore()
+        isProcessing.set(false)
+        lastReplacedText = null
+        lastReplacedAt = 0L
+        lastReplacedSource?.safeRecycle()
+        lastReplacedSource = null
+        handler.removeCallbacksAndMessages(null)
+        if (overlayToastInitialized) {
+            overlayToast.dismiss()
+        }
+        if (autocompleteOverlayInitialized) {
+            autocompleteOverlay.dismiss()
+        }
+        serviceScope.cancel()
         } catch (_: Throwable) {
         }
     }

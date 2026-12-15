@@ -30,6 +30,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.mystx.app.model.PrefKeys
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -40,6 +41,7 @@ data class ScreenTextBlock(
 )
 
 enum class LensMode(val badge: String, val actionLabel: String) {
+    EXTRACT_OCR("⎙ Copy OCR", "⎙  Extract & Copy Text"),
     TRANSLATE("文A Translate", "文A  Translate Area"),
     SOLVE("∑ Solve", "∑  Solve Selected"),
     SUMMARIZE("⚡ Summary", "⚡  Summarize Area"),
@@ -94,19 +96,14 @@ class ScreenTranslateOverlay(
             cropRect: Rect,
             fallbackBlocks: List<ScreenTextBlock>,
             targetLang: String,
+            useVision: Boolean,
             onResult: (LensResult) -> Unit
         ) -> Unit
     ) {
         mainHandler.post {
             dismiss()
-            val manager = wm ?: run {
-                onDismissed?.invoke()
-                return@post
-            }
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) {
-                onDismissed?.invoke()
-                return@post
-            }
+            val manager = wm ?: return@post
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) return@post
 
             dismissCallback = onDismissed
             MystxLensOcrEngine.warmUp()
@@ -186,7 +183,7 @@ class ScreenTranslateOverlay(
                 val placedBottoms = ArrayList<Pair<Int, Int>>() // (leftX, bottomY) to prevent overlap
                 val minGapY = dp(34)
 
-                pairs.take(28).forEachIndexed { idx, (block, translated) ->
+                pairs.forEachIndexed { idx, (block, translated) ->
                     if (translated.isBlank()) return@forEachIndexed
                     val b = block.bounds
                     val clampedLeft = if (maxLeft <= minLeft) minLeft else b.left.coerceIn(minLeft, maxLeft)
@@ -314,6 +311,38 @@ class ScreenTranslateOverlay(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
+            val settingsPrefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            var useVisionAi = settingsPrefs.getBoolean(PrefKeys.LENS_VISION_AI_ENABLED, false)
+            val visionToggle = TextView(context).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+            }
+            fun refreshVisionToggle() {
+                visionToggle.text = if (useVisionAi) "✦ Vision ON" else "✦ Vision"
+                visionToggle.background = pillBg(
+                    if (useVisionAi) "#297E92" else "#CC031820",
+                    14,
+                    if (useVisionAi) "#80C6D0" else "#4D80C6D0"
+                )
+                visionToggle.setTextColor(if (useVisionAi) Color.WHITE else Color.parseColor("#B8E9EE"))
+            }
+            refreshVisionToggle()
+            visionToggle.setOnClickListener {
+                useVisionAi = !useVisionAi
+                settingsPrefs.edit().putBoolean(PrefKeys.LENS_VISION_AI_ENABLED, useVisionAi).apply()
+                refreshVisionToggle()
+                Toast.makeText(
+                    context,
+                    if (useVisionAi) "Gemini Vision ON (diagrams, handwriting, Telugu/Tamil)" else "Local OCR 2.0 mode (fast offline)",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+
             val titlePill = TextView(context).apply {
                 text = "Mystx Super Lens"
                 setTextColor(Color.parseColor("#1C1917"))
@@ -323,6 +352,7 @@ class ScreenTranslateOverlay(
                 setPadding(dp(14), dp(7), dp(14), dp(7))
             }
             titleRow.addView(titlePill)
+            titleRow.addView(visionToggle)
             titleRow.addView(View(context).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
             titleRow.addView(
                 TextView(context).apply {
@@ -366,7 +396,7 @@ class ScreenTranslateOverlay(
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = pillBg("#0F766E", 24, "#99F6E4")
+                background = pillBg("#297E92", 24, "#80C6D0")
                 setPadding(dp(16), dp(12), dp(16), dp(12))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = dp(8)
@@ -377,11 +407,11 @@ class ScreenTranslateOverlay(
                 modeButtons.forEach { (m, tv) ->
                     val sel = m == activeMode
                     tv.background = pillBg(
-                        if (sel) "#0F766E" else "#F0FAF8F3",
+                        if (sel) "#297E92" else "#D9031820",
                         16,
-                        if (sel) "#0F766E" else "#590F766E"
+                        if (sel) "#80C6D0" else "#4D80C6D0"
                     )
-                    tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#1C1917"))
+                    tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#D2F2F8"))
                 }
                 langScroll.visibility = if (activeMode == LensMode.TRANSLATE || activeMode == LensMode.REPLY) {
                     View.VISIBLE
@@ -418,11 +448,11 @@ class ScreenTranslateOverlay(
                 langButtons.forEach { (lang, tv) ->
                     val selected = lang == activeLang
                     tv.background = pillBg(
-                        if (selected) "#0F766E" else "#EBFAF8F3",
+                        if (selected) "#297E92" else "#CC031820",
                         14,
-                        if (selected) "#0F766E" else "#4D0F766E"
+                        if (selected) "#80C6D0" else "#4D80C6D0"
                     )
-                    tv.setTextColor(if (selected) Color.WHITE else Color.parseColor("#1C1917"))
+                    tv.setTextColor(if (selected) Color.WHITE else Color.parseColor("#D2F2F8"))
                 }
             }
 
@@ -480,9 +510,10 @@ class ScreenTranslateOverlay(
                 primaryBtn.text = "Processing…"
                 titlePill.text = "${activeMode.badge}…"
 
-                onRunLensAction(activeMode, cropRect, fallback, activeLang) { result ->
+                onRunLensAction(activeMode, cropRect, fallback, activeLang, useVisionAi) { result ->
                     mainHandler.post {
                         if (rootOverlay !== root) return@post
+                        try {
                         primaryBtn.isEnabled = true
                         when (result) {
                             is LensResult.InPlaceTranslations -> {
@@ -607,13 +638,8 @@ class ScreenTranslateOverlay(
                                                             val i = Intent(Intent.ACTION_VIEW, Uri.parse(qr.rawValue)).apply {
                                                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                             }
-                                                            if (i.resolveActivity(context.packageManager) != null &&
-                                                                MystxPowerEngine.startActivitySafely(context, i)
-                                                            ) {
-                                                                dismiss()
-                                                                return@setOnClickListener
-                                                            }
-                                                            Toast.makeText(context, "No app available to open link", Toast.LENGTH_SHORT).show()
+                                                            context.startActivity(i)
+                                                            dismiss()
                                                         } catch (_: Exception) {
                                                             Toast.makeText(context, "No app available to open link", Toast.LENGTH_SHORT).show()
                                                         }
@@ -633,6 +659,12 @@ class ScreenTranslateOverlay(
                                 titlePill.text = "Mystx Super Lens"
                                 Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
                             }
+                        }
+                        } catch (_: Throwable) {
+                            primaryBtn.isEnabled = true
+                            primaryBtn.text = activeMode.actionLabel
+                            titlePill.text = "Mystx Super Lens"
+                            Toast.makeText(context, "Could not render selection — try a smaller area", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -707,9 +739,6 @@ class ScreenTranslateOverlay(
                 rootOverlay = root
             } catch (_: Exception) {
                 rootOverlay = null
-                val cb = dismissCallback
-                dismissCallback = null
-                cb?.invoke()
             }
         }
     }
@@ -867,40 +896,52 @@ class ScreenTranslateOverlay(
                     return dragMode != DragMode.NONE
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = x - lastX
-                    val dy = y - lastY
-                    val maxW = width.toFloat()
-                    val maxH = height.toFloat()
-                    when (dragMode) {
-                        DragMode.TL -> {
-                            crop.left = (crop.left + dx).coerceIn(dp(8).toFloat(), crop.right - minBoxPx)
-                            crop.top = (crop.top + dy).coerceIn(dp(146).toFloat(), crop.bottom - minBoxPx)
+                    try {
+                        val dx = x - lastX
+                        val dy = y - lastY
+                        val maxW = width.toFloat().coerceAtLeast(minBoxPx + dp(16))
+                        val maxH = height.toFloat().coerceAtLeast(minBoxPx + dp(250))
+                        fun safeClamp(v: Float, lo: Float, hi: Float): Float =
+                            if (hi <= lo) lo else v.coerceIn(lo, hi)
+
+                        val minX = dp(8).toFloat()
+                        val maxX = (maxW - dp(8)).coerceAtLeast(minX + minBoxPx)
+                        val minY = dp(146).toFloat()
+                        val maxY = (maxH - dp(92)).coerceAtLeast(minY + minBoxPx)
+
+                        when (dragMode) {
+                            DragMode.TL -> {
+                                crop.left = safeClamp(crop.left + dx, minX, crop.right - minBoxPx)
+                                crop.top = safeClamp(crop.top + dy, minY, crop.bottom - minBoxPx)
+                            }
+                            DragMode.TR -> {
+                                crop.right = safeClamp(crop.right + dx, crop.left + minBoxPx, maxX)
+                                crop.top = safeClamp(crop.top + dy, minY, crop.bottom - minBoxPx)
+                            }
+                            DragMode.BL -> {
+                                crop.left = safeClamp(crop.left + dx, minX, crop.right - minBoxPx)
+                                crop.bottom = safeClamp(crop.bottom + dy, crop.top + minBoxPx, maxY)
+                            }
+                            DragMode.BR -> {
+                                crop.right = safeClamp(crop.right + dx, crop.left + minBoxPx, maxX)
+                                crop.bottom = safeClamp(crop.bottom + dy, crop.top + minBoxPx, maxY)
+                            }
+                            DragMode.MOVE -> {
+                                val w = crop.width().coerceAtMost(maxX - minX)
+                                val h = crop.height().coerceAtMost(maxY - minY)
+                                val newL = safeClamp(crop.left + dx, minX, maxX - w)
+                                val newT = safeClamp(crop.top + dy, minY, maxY - h)
+                                crop.set(newL, newT, newL + w, newT + h)
+                            }
+                            DragMode.NONE -> return false
                         }
-                        DragMode.TR -> {
-                            crop.right = (crop.right + dx).coerceIn(crop.left + minBoxPx, maxW - dp(8))
-                            crop.top = (crop.top + dy).coerceIn(dp(146).toFloat(), crop.bottom - minBoxPx)
-                        }
-                        DragMode.BL -> {
-                            crop.left = (crop.left + dx).coerceIn(dp(8).toFloat(), crop.right - minBoxPx)
-                            crop.bottom = (crop.bottom + dy).coerceIn(crop.top + minBoxPx, maxH - dp(92))
-                        }
-                        DragMode.BR -> {
-                            crop.right = (crop.right + dx).coerceIn(crop.left + minBoxPx, maxW - dp(8))
-                            crop.bottom = (crop.bottom + dy).coerceIn(crop.top + minBoxPx, maxH - dp(92))
-                        }
-                        DragMode.MOVE -> {
-                            val w = crop.width()
-                            val h = crop.height()
-                            val newL = (crop.left + dx).coerceIn(dp(8).toFloat(), maxW - w - dp(8))
-                            val newT = (crop.top + dy).coerceIn(dp(146).toFloat(), maxH - h - dp(92))
-                            crop.set(newL, newT, newL + w, newT + h)
-                        }
-                        DragMode.NONE -> return false
+                        lastX = x
+                        lastY = y
+                        invalidate()
+                        return true
+                    } catch (_: Throwable) {
+                        return true
                     }
-                    lastX = x
-                    lastY = y
-                    invalidate()
-                    return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     dragMode = DragMode.NONE

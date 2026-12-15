@@ -53,9 +53,9 @@ import androidx.compose.ui.unit.sp
 import com.mystx.app.model.AppShortcutItem
 import com.mystx.app.model.InstalledAppEntry
 import com.mystx.app.model.MystxVaultStore
+import com.mystx.app.service.MystxPowerEngine
 import com.mystx.app.model.VaultItem
 import com.mystx.app.model.VaultItemType
-import com.mystx.app.service.MystxPowerEngine
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.components.MystPill
@@ -227,7 +227,7 @@ fun VaultScreen(onBack: () -> Unit) {
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val filterChips = (listOf("ALL") + MystxVaultStore.PRESET_TAGS + manualItems.map { it.tag }).distinct()
+                        val filterChips = listOf("ALL") + MystxVaultStore.PRESET_TAGS
                         filterChips.forEach { tag ->
                             val active = selectedFilterTag == tag
                             Surface(
@@ -288,14 +288,7 @@ fun VaultScreen(onBack: () -> Unit) {
                                         }
                                         MystTonalButton(
                                             text = "Sync",
-                                            onClick = {
-                                                contactsPermLauncher.launch(
-                                                    arrayOf(
-                                                        Manifest.permission.READ_CONTACTS,
-                                                        Manifest.permission.WRITE_CONTACTS
-                                                    )
-                                                )
-                                            }
+                                            onClick = { contactsPermLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)) }
                                         )
                                     }
                                 }
@@ -449,7 +442,6 @@ fun VaultScreen(onBack: () -> Unit) {
                                 }
                             }
                         }
-                        item { Spacer(modifier = Modifier.height(24.dp)) }
                     }
                 }
 
@@ -478,7 +470,6 @@ fun VaultScreen(onBack: () -> Unit) {
                                 Text(desc, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        item { Spacer(modifier = Modifier.height(24.dp)) }
                     }
                 }
             }

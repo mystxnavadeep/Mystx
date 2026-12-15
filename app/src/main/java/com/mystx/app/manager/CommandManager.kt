@@ -50,9 +50,6 @@ class CommandManager(context: Context) {
         const val MAX_PROMPT_LENGTH = 5_000
         const val MAX_CUSTOM_COMMANDS = 100
 
-        /** Ending characters for built-in shorthand translation commands resolved in [findCommand]. */
-        val QUICK_TRANSLATE_LAST_CHARS = setOf('n', 'e', 'i', 'g')
-
         /**
          * Whether a custom command is storable. Applied by both [saveCustomCommand] and
          * [importCommands]: the limits used to live only in the import path, so the UI could
@@ -64,15 +61,6 @@ class CommandManager(context: Context) {
                 trigger.startsWith(prefix) && trigger.length > prefix.length &&
                 trigger.substring(prefix.length).isNotBlank()
     }
-
-    // Inbuilt shorthand translation commands (resolved in findCommand without breaking 14-command defaults)
-    private val quickTranslateDefinitions = listOf(
-        "teng" to "Translate the text into natural conversational Tenglish (Telugu written in English letters). Output only the translation.",
-        "heng" to "Translate the text into natural conversational Hinglish (Hindi written in English letters). Output only the translation.",
-        "en" to "Translate the text into clear, natural English. Output only the translation.",
-        "te" to "Translate the text into natural Telugu script. Output only the translation.",
-        "hi" to "Translate the text into natural Hindi (Devanagari). Output only the translation."
-    )
 
     // System commands — local operations that cannot be edited or deleted
     private val systemDefinitions = listOf(
@@ -93,7 +81,12 @@ class CommandManager(context: Context) {
         "casual" to "Rewrite in a casual, friendly tone.",
         "emoji" to "Rewrite the text, inserting highly relevant emojis throughout. Always output actual unicode emojis.",
         "human" to "Rewrite to sound naturally human, not AI-generated. Never use emdashes or semicolons, use commas or periods instead. Drop AI clichés and filler phrases. Use contractions, everyday words, and varied sentence lengths. Keep all facts, names, and numbers intact.",
-        "reply" to "Generate a contextual reply to this message."
+        "reply" to "Generate a contextual reply to this message.",
+        "en" to "Translate the text into clear, natural English. Output only the translation.",
+        "te" to "Translate the text into natural Telugu script. Output only the translation.",
+        "hi" to "Translate the text into natural Hindi (Devanagari). Output only the translation.",
+        "teng" to "Translate the text into natural conversational Tenglish (Telugu written in English letters). Output only the translation.",
+        "heng" to "Translate the text into natural conversational Hinglish (Hindi written in English letters). Output only the translation."
     )
 
     /** Drops the cache and its validity key so the next [getCommands] rebuilds from prefs. */
@@ -376,15 +369,6 @@ class CommandManager(context: Context) {
             if (!isTriggerBoundary(text, startIdx, prefix)) continue
             if (!isTriggerEnabled(cmd.trigger)) continue
             return cmd
-        }
-        // Inbuilt quick translations (?en, ?te, ?hi, ?teng, ?heng or /en, /te, etc.)
-        for ((suffix, prompt) in quickTranslateDefinitions) {
-            val trigger = "$prefix$suffix"
-            if (!text.endsWith(trigger)) continue
-            val startIdx = text.length - trigger.length
-            if (!isTriggerBoundary(text, startIdx, prefix)) continue
-            if (!isTriggerEnabled(trigger)) continue
-            return Command(trigger, prompt, true)
         }
         // Translate trigger — intentionally accepts any 2-5 char alphanumeric language code
         // containing at least one ASCII letter (e.g. "en", "fr", "zh", "ptBR"), rejecting

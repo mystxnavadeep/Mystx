@@ -11,7 +11,6 @@ import androidx.core.app.NotificationCompat
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import com.mystx.app.BuildConfig
 import com.mystx.app.MainActivity
 import com.mystx.app.R
 import com.mystx.app.manager.ForceUpdateManager
@@ -29,11 +28,6 @@ class MystxMessagingService : FirebaseMessagingService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    override fun onNewToken(token: String) {
-        super.onNewToken(token)
-        subscribeToUpdatesTopic()
-    }
-
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
         val appCtx = applicationContext
@@ -43,16 +37,12 @@ class MystxMessagingService : FirebaseMessagingService() {
         val linkUrl = message.data["url"]?.trim().orEmpty()
 
         if (pushType == "update") {
-            if (!BuildConfig.ENABLE_UPDATER) return
             scope.launch {
-                try {
-                    val policy = ForceUpdateManager.fetchUpdatePolicy(appCtx, notifyIfBackground = false)
-                    if (policy != null && policy.isUpdateRequired) {
-                        ForceUpdateManager.postUpdateAvailableNotification(appCtx, policy, forceShow = true)
-                    } else {
-                        showGeneralNotification(appCtx, title, body.ifBlank { "A new Mystx update is available." }, linkUrl)
-                    }
-                } catch (_: Exception) {
+                val policy = ForceUpdateManager.fetchUpdatePolicy(appCtx, notifyIfBackground = false)
+                if (policy != null && policy.isUpdateRequired) {
+                    ForceUpdateManager.postUpdateAvailableNotification(appCtx, policy, forceShow = true)
+                } else {
+                    showGeneralNotification(appCtx, title, body.ifBlank { "A new Mystx update is available." }, linkUrl)
                 }
             }
         } else {
@@ -63,7 +53,6 @@ class MystxMessagingService : FirebaseMessagingService() {
     private fun showGeneralNotification(context: Context, title: String, body: String, linkUrl: String) {
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !nm.areNotificationsEnabled()) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     CHANNEL_GENERAL,
@@ -88,7 +77,7 @@ class MystxMessagingService : FirebaseMessagingService() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val notif = NotificationCompat.Builder(context, CHANNEL_GENERAL)
-                .setSmallIcon(R.drawable.ic_notification)
+                .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -114,9 +103,7 @@ class MystxMessagingService : FirebaseMessagingService() {
         fun subscribeToUpdatesTopic() {
             try {
                 val fcm = FirebaseMessaging.getInstance()
-                if (BuildConfig.ENABLE_UPDATER) {
-                    fcm.subscribeToTopic(TOPIC_UPDATES)
-                }
+                fcm.subscribeToTopic(TOPIC_UPDATES)
                 fcm.subscribeToTopic(TOPIC_ALL_USERS)
             } catch (_: Exception) {
             }

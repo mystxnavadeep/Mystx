@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
@@ -125,7 +124,6 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .graphicsLayer { }
             .padding(horizontal = 16.dp)
             .padding(top = 12.dp, bottom = 12.dp),
@@ -264,6 +262,7 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
                 )
             }
         }
+
 
         if (!keyManager.keystoreAvailable) {
             MystCard {
@@ -488,7 +487,10 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
             }
         }
 
-        // Expandable Roman-Script Multi-Language Guide (visible even with 0 keys)
+        if (keys.isNotEmpty()) {
+            MystCard(modifier = Modifier.weight(1f)) {
+        
+        // Expandable Roman-Script Multi-Language Guide (English, Tenglish, Hinglish, Tanglish, Kanglish, Manglish)
         var showKeyGuide by remember { mutableStateOf(false) }
         var guideLang by remember { mutableStateOf("Tenglish") }
         MystCard {
@@ -564,13 +566,8 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
             }
         }
 
-        if (keys.isNotEmpty()) {
-            MystCard {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .clip(RoundedCornerShape(8.dp)),
+        LazyColumn(
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 4.dp)
                 ) {
@@ -636,11 +633,9 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
                 }
             }
         } else {
-            MystCard {
+            MystCard(modifier = Modifier.weight(1f)) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 24.dp),
+                    modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     MystEmptyState(

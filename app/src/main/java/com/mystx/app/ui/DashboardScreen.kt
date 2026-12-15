@@ -24,9 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,7 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -46,16 +43,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.mystx.app.BuildConfig
 import com.mystx.app.MystxApp
-import com.mystx.app.R
 import com.mystx.app.api.CloudAnnouncement
 import com.mystx.app.api.MystxCloudClient
+import com.mystx.app.service.AssistantService
+import com.mystx.app.R
 import com.mystx.app.api.UpdateChecker
 import com.mystx.app.manager.AccessGateManager
+import com.mystx.app.model.PrefKeys
+import kotlinx.coroutines.delay
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
-import com.mystx.app.manager.UpdatePolicy
-import com.mystx.app.service.AssistantService
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystCardShape
 import com.mystx.app.ui.components.MystDialog
@@ -156,18 +154,9 @@ private fun clearCrashMarker(context: Context) {
 
 private fun openXiaomiAutostartSettings(context: Context) {
     val intents = listOf(
-        Intent().setClassName(
-            "com.miui.securitycenter",
-            "com.miui.permcenter.autostart.AutoStartManagementActivity"
-        ),
-        Intent().setClassName(
-            "com.miui.securitycenter",
-            "com.miui.permcenter.autostart.AutoStartManagementActivity"
-        ).putExtra("package_name", context.packageName),
-        Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", context.packageName, null)
-        )
+        Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+        Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity").putExtra("package_name", context.packageName),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
     )
     for (intent in intents) {
         try {
@@ -187,8 +176,7 @@ fun DashboardScreen(
     onOpenPro: () -> Unit = {},
     onOpenGuide: () -> Unit = {},
     onOpenVault: () -> Unit = {},
-    onOpenCommunity: () -> Unit = {},
-    onOpenOptionalUpdate: (UpdatePolicy) -> Unit = {}
+    onOpenCommunity: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -196,7 +184,6 @@ fun DashboardScreen(
     var keyCount by remember { mutableIntStateOf(0) }
     var showKilledBanner by remember { mutableStateOf(false) }
     var batteryUnrestricted by remember { mutableStateOf(isBatteryUnrestricted(context)) }
-    val isServiceLive by AssistantService.connectedFlow.collectAsState()
 
     var monthlyRequests by remember { mutableIntStateOf(statsManager.monthlyRequests) }
     var favoriteCommand by remember { mutableStateOf(statsManager.favoriteCommand) }
@@ -205,7 +192,6 @@ fun DashboardScreen(
     var updateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
     val uriHandler = LocalUriHandler.current
     var showAccessibilityDisclosure by remember { mutableStateOf(false) }
-    var showDonateDialog by remember { mutableStateOf(false) }
 
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -271,8 +257,18 @@ fun DashboardScreen(
     }
 
     val noData = stringResource(R.string.dashboard_no_data)
-    val isProUser = AccessGateManager.isPro(context)
-    val passRemaining = AccessGateManager.remainingPassFormatted(context)
+    var liveAccess by remember { mutableStateOf(AccessGateManager.getAccessStatus(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            liveAccess = AccessGateManager.getAccessStatus(context)
+            delay(1_000L)
+        }
+    }
+    val isProUser = liveAccess.isPro
+    val passRemaining = liveAccess.hmsFormatted ?: liveAccess.shortFormatted
+    val settingsPrefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    var edgeEnabled by remember { mutableStateOf(settingsPrefs.getBoolean(PrefKeys.EDGE_HANDLE_ENABLED, false)) }
+    var smartRouterEnabled by remember { mutableStateOf(settingsPrefs.getBoolean(PrefKeys.SMART_ROUTER_ENABLED, true)) }
 
     activePopupAnnouncement?.let { pop ->
         AlertDialog(
@@ -329,71 +325,58 @@ fun DashboardScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text(
-                    text = "Mystx",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { showDonateDialog = true }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Mystx",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = if (isProUser || liveAccess.hasAccess) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.clickable { onOpenPro() }
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FavoriteBorder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
                         Text(
-                            text = "Donate",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = when {
+                                isProUser -> "PRO · AD-FREE"
+                                liveAccess.hmsFormatted != null -> "PASS ${liveAccess.hmsFormatted}"
+                                else -> "UNLOCK 6H"
+                            },
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isProUser || liveAccess.hasAccess) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onOpenGuide() }
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onOpenGuide() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.HelpOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Guide",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Outlined.HelpOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Guide",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }
@@ -507,7 +490,7 @@ fun DashboardScreen(
         }
 
         // HyperOS / MIUI / POCO Anti-Malfunction Protection + Battery Keep-Alive
-        val isZombieMalfunction = isServiceEnabled && !isServiceLive
+        val isZombieMalfunction = isServiceEnabled && !AssistantService.isConnectedLive
         if (isZombieMalfunction) {
             MystCard {
                 Text(
@@ -586,8 +569,87 @@ fun DashboardScreen(
             }
         }
 
-        // Killed service warning banner (only when needed and not already covered by malfunction card)
-        if (showKilledBanner && !isZombieMalfunction) {
+        // Killed service warning banner (only when needed)
+        // V4.0 Quick Platform Strip: Mystx Omni · Mystx Edge OCR · Smart Router · 5 Symbols
+        MystCard(modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "System-Wide Layer",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "/  @  !  =  ~",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (edgeEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                edgeEnabled = !edgeEnabled
+                                settingsPrefs.edit().putBoolean(PrefKeys.EDGE_HANDLE_ENABLED, edgeEnabled).apply()
+                                AssistantService.requestEdgeRefresh()
+                            }
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+                            Text("Mystx Edge", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(if (edgeEnabled) "OCR Handle ON" else "OCR Handle OFF", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (smartRouterEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                smartRouterEnabled = !smartRouterEnabled
+                                settingsPrefs.edit().putBoolean(PrefKeys.SMART_ROUTER_ENABLED, smartRouterEnabled).apply()
+                            }
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+                            Text("Smart Router", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(if (smartRouterEnabled) "Auto Model ON" else "Manual Model", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                if (AssistantService.isConnectedLive) {
+                                    AssistantService.requestOpenOmniPalette()
+                                }
+                            }
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+                            Text("Mystx Omni", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text("Type // or Tap", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showKilledBanner) {
             MystCard {
                 Text(
                     text = stringResource(R.string.dashboard_service_killed_title),
@@ -680,6 +742,7 @@ fun DashboardScreen(
             }
         }
 
+        // Live Announcement / News Banner from api.mystx.in
         // Mystx AI Daily Usage & Mode Card (Pro: Mystx AI vs BYOK · Expired: Renew CTA)
         if (mystxAiUsage.isProActive || mystxAiUsage.isExpired || mystxAiUsage.usedToday > 0) {
             MystCard {
@@ -718,7 +781,7 @@ fun DashboardScreen(
                     } else {
                         MystTonalButton(
                             text = "Renew Pro",
-                            onClick = onOpenPro
+                            onClick = onOpenProUpgrade
                         )
                     }
                 }
@@ -736,7 +799,6 @@ fun DashboardScreen(
             }
         }
 
-        // Live Announcement / News Banner from api.mystx.in
         latestAnnouncement?.let { ann ->
             MystCard {
                 Row(
@@ -792,59 +854,6 @@ fun DashboardScreen(
                     text = "Vault (@)",
                     onClick = onOpenVault,
                     modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // Sleek clickable Mystx Vault & Power OS row
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(MystCardShape)
-                .clickable { onOpenVault() },
-            shape = MystCardShape,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Mystx Vault & Power OS",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Save @mail, @upi, @resume PDF & view !app / =math triggers",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Open Vault",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -1008,27 +1017,14 @@ fun DashboardScreen(
     updateInfo?.let { info ->
         MystDialog(
             title = "Update Available",
-            message = "A new version of Mystx (${info.version}) is available. Would you like to update now?",
+            message = "A new version of Mystx (${info.version}) is available. Would you like to download it now?",
             confirmLabel = "Update",
             dismissLabel = "Later",
             onConfirm = {
-                val directApk = info.apkUrl
-                if (!directApk.isNullOrBlank()) {
-                    onOpenOptionalUpdate(
-                        UpdatePolicy(
-                            minVersionCode = BuildConfig.VERSION_CODE + 1,
-                            latestVersionName = info.version.removePrefix("v"),
-                            apkUrl = directApk,
-                            changelog = info.body.ifBlank { "New features, speed improvements, and bug fixes." },
-                            forceUpdate = false
-                        )
-                    )
-                } else {
-                    try {
-                        uriHandler.openUri(info.url)
-                    } catch (_: ActivityNotFoundException) {
-                    } catch (_: Exception) {
-                    }
+                try {
+                    uriHandler.openUri(info.url)
+                } catch (_: ActivityNotFoundException) {
+                } catch (_: Exception) {
                 }
                 updateInfo = null
             },
@@ -1052,9 +1048,5 @@ fun DashboardScreen(
             },
             onDismissRequest = { showAccessibilityDisclosure = false }
         )
-    }
-
-    if (showDonateDialog) {
-        DonateDialog(onDismiss = { showDonateDialog = false })
     }
 }

@@ -5,9 +5,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.os.Build
 import android.content.ContextWrapper
 import android.content.Intent
-import android.os.Build
 import android.icu.text.DecimalFormatSymbols
 import android.icu.text.NumberFormat
 import android.util.Log
