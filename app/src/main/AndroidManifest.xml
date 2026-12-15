@@ -81,6 +81,14 @@
 
         <activity android:name=".ui.billing.AdUnlockActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/Theme.Mystx.Dialog" />
 
+        <activity android:name=".service.OcrShortcutActivity"
+            android:exported="false" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <service android:name=".service.OcrTileService" android:exported="true"
+            android:label="Mystx OCR" android:icon="@drawable/ic_mystx_ocr_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
         <service android:name=".service.AssistantService" android:exported="true" android:stopWithTask="false" android:label="@string/accessibility_service_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

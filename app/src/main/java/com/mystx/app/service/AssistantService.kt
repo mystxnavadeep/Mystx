@@ -125,7 +125,62 @@ class AssistantService : AccessibilityService() {
     private var commandsPrefs: SharedPreferences? = null
     private var studioPrefs: SharedPreferences? = null
     private var settingsPrefs: SharedPreferences? = null
-    private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+    private var ocrEdge: OcrEdgeHandle? = null
+    private var ocrShortcutActive = false
+    private var lensSessionActive = false
+
+    /** Fail closed for a missing window, lock screen, system UI, banking or password fields. */
+    private fun canOpenOcrShortcut(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        val lock = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        if (lock == null || lock.isKeyguardLocked) return false
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return false
+        try {
+            val pkg = root.packageName?.toString() ?: return false
+            if (pkg == packageName || pkg == "com.android.systemui" || isSensitivePackage(pkg)) return false
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            try {
+                if (root.isPassword || focused?.isPassword == true) return false
+            } finally {
+                if (focused != null && focused !== root) focused.safeRecycle()
+            }
+            return true
+        } catch (_: Exception) {
+            return false
+        } finally {
+            root.safeRecycle()
+        }
+    }
+
+    private fun refreshOcrEdge() {
+        val enabled = settingsPrefs?.getBoolean(OcrEdgeHandle.PREF_ENABLED, false) == true
+        if (!isConnectedLive || !enabled || lensSessionActive || !canOpenOcrShortcut()) {
+            ocrEdge?.hide()
+            return
+        }
+        val edge = ocrEdge ?: OcrEdgeHandle(this) { openOcrShortcut() }.also { ocrEdge = it }
+        edge.show()
+    }
+
+    private fun openOcrShortcut() {
+        if (!isConnectedLive || lensSessionActive || screenTranslateOverlay == null || isProcessing.get()) return
+        if (!canOpenOcrShortcut()) {
+            android.widget.Toast.makeText(this, "OCR unavailable on this screen", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        dismissAutocompleteOverlay()
+        dismissVaultOverlay()
+        ocrEdge?.hide()
+        ocrShortcutActive = true
+        val started = triggerSuperLensSession(null, "", null, LensMode.OCR, shortcutOnly = true)
+        if (!started) {
+            ocrShortcutActive = false
+            refreshOcrEdge()
+        }
+    }
+
+    private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
+        if (changedKey == OcrEdgeHandle.PREF_ENABLED) handler.post { refreshOcrEdge() }
         try {
             if (::commandManager.isInitialized) {
                 lastTriggerRefresh = 0L
@@ -161,6 +216,18 @@ class AssistantService : AccessibilityService() {
     private fun sourceId(source: AccessibilityNodeInfo): String = source.hashCode().toString()
 
     companion object {
+        private var shortcutService: java.lang.ref.WeakReference<AssistantService>? = null
+
+        /** Invoked only by the non-exported tile trampoline; no external broadcast. */
+        fun requestOcrShortcut(): Boolean {
+            val service = shortcutService?.get() ?: return false
+            if (!isConnectedLive) return false
+            service.handler.postDelayed({
+                if (isConnectedLive && shortcutService?.get() === service) service.openOcrShortcut()
+            }, 650L)
+            return true
+        }
+
         private val _connectedFlow = MutableStateFlow(false)
         val connectedFlow: StateFlow<Boolean> = _connectedFlow.asStateFlow()
 
@@ -299,6 +366,8 @@ class AssistantService : AccessibilityService() {
                 cancelPendingLensAndRestoreKeyboard()
                 vaultPickerOverlay = VaultPickerOverlay(this, handler, store)
                 screenTranslateOverlay = ScreenTranslateOverlay(this, handler)
+                shortcutService = java.lang.ref.WeakReference(this)
+                handler.post { refreshOcrEdge() }
                 serviceScope.launch(Dispatchers.IO) {
                     try { store.refreshInstalledAppsCache(force = true) } catch (_: Throwable) {}
                 }
@@ -383,6 +452,10 @@ class AssistantService : AccessibilityService() {
     private fun handleAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             upiSafeManager?.onForegroundPackageChanged(event.packageName?.toString())
+            if (ocrShortcutActive && isSensitivePackage(event.packageName?.toString())) {
+                cancelPendingLensAndRestoreKeyboard()
+            }
+            handler.post { refreshOcrEdge() }
             val elapsed = SystemClock.elapsedRealtime()
             if (elapsed - lastBgUpdateCheckElapsed >= 15L * 60L * 1000L) {
                 lastBgUpdateCheckElapsed = elapsed
@@ -1896,6 +1969,8 @@ class AssistantService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        cancelPendingLensAndRestoreKeyboard()
+        ocrEdge?.hide()
         flushPendingClipRestore()
         isProcessing.set(false)
         currentJob?.cancel()
@@ -1938,14 +2013,18 @@ class AssistantService : AccessibilityService() {
     private fun cancelPendingLensAndRestoreKeyboard() {
         lensLaunchSeq++
         screenTranslateOverlay?.dismiss()
+        lensSessionActive = false
+        ocrShortcutActive = false
         restoreSoftKeyboard()
+        handler.post { refreshOcrEdge() }
     }
 
     private fun triggerSuperLensSession(
         targetNode: AccessibilityNodeInfo?,
         cleanedText: String,
         langOverride: String?,
-        initialMode: LensMode
+        initialMode: LensMode,
+        shortcutOnly: Boolean = false
     ): Boolean {
         if (!AccessGateManager.hasAiAccess(applicationContext)) {
             val now = System.currentTimeMillis()
@@ -1958,8 +2037,13 @@ class AssistantService : AccessibilityService() {
         }
 
         val mySeq = ++lensLaunchSeq
-        launchPowerReplace(targetNode, cleanedText)
-        hideSoftKeyboardForLens()
+        lensSessionActive = true
+        ocrEdge?.hide()
+        // A global OCR shortcut must never replace/clear the user's focused field.
+        if (!shortcutOnly) {
+            launchPowerReplace(targetNode, cleanedText)
+            hideSoftKeyboardForLens()
+        }
 
         serviceScope.launch {
             var handedBitmapToOverlay = false
@@ -1973,6 +2057,7 @@ class AssistantService : AccessibilityService() {
                     if (mySeq != lensLaunchSeq) emptyList() else collectVisibleScreenTextBlocks()
                 }
                 if (mySeq != lensLaunchSeq) return@launch
+                if (shortcutOnly && !withContext(Dispatchers.Main) { canOpenOcrShortcut() }) return@launch
 
                 capturedBitmap = MystxLensOcrEngine.captureScreenBitmap(this@AssistantService)
                 val overlay = screenTranslateOverlay
@@ -1983,9 +2068,15 @@ class AssistantService : AccessibilityService() {
                     blocks = fallbackBlocks,
                     initialLangOverride = langOverride,
                     initialMode = initialMode,
+                    ocrOnly = shortcutOnly,
                     onDismissed = {
                         MystxLensOcrEngine.recycleBitmapSafely(capturedBitmap)
-                        restoreSoftKeyboard()
+                        if (mySeq == lensLaunchSeq) {
+                            lensSessionActive = false
+                            ocrShortcutActive = false
+                            restoreSoftKeyboard()
+                            handler.post { refreshOcrEdge() }
+                        }
                     }
                 ) { mode, cropRect, a11yFallback, targetLang, script, onResult ->
                     serviceScope.launch {
@@ -2083,7 +2174,12 @@ class AssistantService : AccessibilityService() {
             } finally {
                 if (!handedBitmapToOverlay) {
                     MystxLensOcrEngine.recycleBitmapSafely(capturedBitmap)
-                    restoreSoftKeyboard()
+                    if (mySeq == lensLaunchSeq) {
+                        lensSessionActive = false
+                        ocrShortcutActive = false
+                        restoreSoftKeyboard()
+                        handler.post { refreshOcrEdge() }
+                    }
                 }
             }
         }
@@ -2198,11 +2294,17 @@ class AssistantService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         setConnectedLive(false)
+        shortcutService = null
+        ocrEdge?.hide()
+        cancelPendingLensAndRestoreKeyboard()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         setConnectedLive(false)
+        shortcutService = null
+        ocrEdge?.hide()
+        ocrEdge = null
         try {
             upiSafeManager?.detachOverlay()
             vaultPickerOverlay?.dismissAll()

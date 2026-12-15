@@ -89,6 +89,7 @@ class ScreenTranslateOverlay(
         blocks: List<ScreenTextBlock>,
         initialLangOverride: String? = null,
         initialMode: LensMode = LensMode.TRANSLATE,
+        ocrOnly: Boolean = false,
         onDismissed: (() -> Unit)? = null,
         onRunLensAction: (
             mode: LensMode,
@@ -417,7 +418,7 @@ class ScreenTranslateOverlay(
                 }
             }
             modeRow.addView(scriptButton)
-            LensMode.entries.forEach { mode ->
+            LensMode.entries.filter { !ocrOnly || it == LensMode.OCR }.forEach { mode ->
                 val btn = TextView(context).apply {
                     text = mode.badge
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)

@@ -87,6 +87,7 @@ fun SettingsScreen(
     val haptic = LocalHapticFeedback.current
     val uriHandler = LocalUriHandler.current
 
+    var ocrEdgeEnabled by remember { mutableStateOf(prefs.getBoolean(com.mystx.app.service.OcrEdgeHandle.PREF_ENABLED, false)) }
     val scope = rememberCoroutineScope()
     var saveEndpointJob by remember { mutableStateOf<Job?>(null) }
     var saveModelJob by remember { mutableStateOf<Job?>(null) }
@@ -270,6 +271,23 @@ fun SettingsScreen(
             .padding(horizontal = 20.dp).padding(top = 16.dp).padding(bottom = 28.dp)
     ) {
         ScreenTitle(stringResource(R.string.settings_title))
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            MystCard {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Mystx Edge · OCR only")
+                        Text("Tap the side handle to select and copy screen text without a keyboard.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = ocrEdgeEnabled, onCheckedChange = {
+                        ocrEdgeEnabled = it
+                        prefs.edit().putBoolean(com.mystx.app.service.OcrEdgeHandle.PREF_ENABLED, it).apply()
+                    })
+                }
+                Text("You can also add Mystx OCR from the Quick Settings tile editor.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
 
         // Account & Pro Status Card
         var userAccount by remember { mutableStateOf(AuthManager.currentUser(context)) }
