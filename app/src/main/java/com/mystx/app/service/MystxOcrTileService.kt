@@ -1,5 +1,6 @@
 package com.mystx.app.service
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.Intent
@@ -66,6 +67,7 @@ class MystxOcrTileService : TileService() {
         }
     }
 
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         super.onClick()
         val intent = Intent(this, MystxTileTrampolineActivity::class.java).apply {
