@@ -809,7 +809,7 @@ private fun createWebViewClient(context: Context, viewModel: PdfViewModel): WebV
             view: WebView,
             detail: RenderProcessGoneDetail
         ): Boolean {
-            if (detail.didCrash()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && detail.didCrash()) {
                 viewModel.setWebViewCrashed(true)
                 return true
             }
