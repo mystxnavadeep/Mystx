@@ -44,7 +44,8 @@ enum class LensMode(val badge: String, val actionLabel: String) {
     SOLVE("∑ Solve", "∑  Solve Selected"),
     SUMMARIZE("⚡ Summary", "⚡  Summarize Area"),
     REPLY("💬 Reply", "💬  Generate Replies"),
-    QR_SCAN("⊞ Scan QR", "⊞  Scan QR / Links")
+    QR_SCAN("⊞ Scan QR", "⊞  Scan QR / Links"),
+    VISION("AI Vision", "Send Selected Image to Gemini")
 }
 
 sealed class LensResult {

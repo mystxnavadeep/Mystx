@@ -81,6 +81,24 @@
 
         <activity android:name=".ui.billing.AdUnlockActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/Theme.Mystx.Dialog" />
 
+        <activity android:name=".ui.omni.OmniActivity" android:exported="true" android:label="Mystx Omni" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <service android:name=".ui.omni.OmniTileService" android:exported="true"
+            android:label="Mystx Omni" android:icon="@mipmap/ic_launcher"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+
         <service android:name=".service.AssistantService" android:exported="true" android:stopWithTask="false" android:label="@string/accessibility_service_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

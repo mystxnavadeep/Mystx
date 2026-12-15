@@ -138,6 +138,18 @@ object MystxLensOcrEngine {
         }
     }
 
+    /** Encodes only the explicitly selected region; never uploads the full screenshot. */
+    fun encodeVisionCrop(fullScreenBitmap: Bitmap, cropRect: Rect): ByteArray? {
+        val crop = cropSafely(fullScreenBitmap, cropRect, maxEdgePx = 1280) ?: return null
+        return try {
+            val out = java.io.ByteArrayOutputStream()
+            if (!crop.bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)) null
+            else out.toByteArray().takeIf { it.isNotEmpty() && it.size <= 4 * 1024 * 1024 }
+        } finally {
+            recycleBitmapSafely(crop.bitmap)
+        }
+    }
+
     private fun isMeaningfulOcrText(raw: String): Boolean {
         val cleaned = raw.trim()
         if (cleaned.isEmpty()) return false
