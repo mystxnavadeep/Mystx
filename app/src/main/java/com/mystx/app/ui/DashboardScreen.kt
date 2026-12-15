@@ -739,7 +739,7 @@ fun DashboardScreen(
                     } else {
                         MystTonalButton(
                             text = "Renew Pro",
-                            onClick = onOpenProUpgrade
+                            onClick = onOpenPro
                         )
                     }
                 }
