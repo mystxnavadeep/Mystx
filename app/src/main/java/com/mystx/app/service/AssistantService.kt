@@ -926,7 +926,7 @@ class AssistantService : AccessibilityService() {
 
                 // Bypass cache whenever screen context is involved to prevent cross-conversation
                 // cache collisions on ?reply or {screen_text} commands.
-                val cachedResponse = if (needsScreenText) {
+                val cachedResponse = if (needsScreenText || !AccessGateManager.hasAiAccess(applicationContext)) {
                     null
                 } else {
                     com.mystx.app.model.HistoryManager.findCachedResponse(applicationContext, originalText, command.trigger)

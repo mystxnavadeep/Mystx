@@ -144,7 +144,9 @@ class ProcessTextViewModel(
                 val finalPrompt = PromptPlaceholders.render(richCommand.promptTemplate, context)
 
                 val cached = withContext(Dispatchers.IO) {
-                    HistoryManager.findCachedResponse(getApplication(), selection.text, richCommand.trigger, isSelection = true)
+                    if (com.mystx.app.manager.AccessGateManager.hasAiAccess(getApplication())) {
+                        HistoryManager.findCachedResponse(getApplication(), selection.text, richCommand.trigger, isSelection = true)
+                    } else null
                 }
                 if (cached != null) {
                     try {

@@ -271,8 +271,19 @@ fun DashboardScreen(
     }
 
     val noData = stringResource(R.string.dashboard_no_data)
-    val isProUser = AccessGateManager.isPro(context)
-    val passRemaining = AccessGateManager.remainingPassFormatted(context)
+    var isProUser by remember { mutableStateOf(AccessGateManager.isPro(context)) }
+    var passRemaining by remember { mutableStateOf(AccessGateManager.remainingPassFormatted(context)) }
+    var passMs by remember { mutableStateOf(AccessGateManager.remainingPassMs(context)) }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                isProUser = AccessGateManager.isPro(context)
+                passRemaining = AccessGateManager.remainingPassFormatted(context)
+                passMs = AccessGateManager.remainingPassMs(context)
+                kotlinx.coroutines.delay(1000L)
+            }
+        }
+    }
 
     activePopupAnnouncement?.let { pop ->
         AlertDialog(
@@ -397,6 +408,13 @@ fun DashboardScreen(
                 }
             }
         }
+
+        com.mystx.app.ui.billing.PremiumAccessCard(
+            isPro = isProUser, remaining = passRemaining, remainingMs = passMs,
+            monthlyPrice = liveAppCfg.proMonthlyInr, dailyLimit = liveAppCfg.dailyAiLimit,
+            onUpgrade = onOpenPro,
+            onWatchAd = { AccessGateManager.launchUnlockPrompt(context) }
+        )
 
         // Service + API Keys unified status card
         Surface(
@@ -621,59 +639,6 @@ fun DashboardScreen(
                             clearCrashMarker(context)
                             showKilledBanner = false
                         },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        // AI Access Card — compact status + side-by-side action buttons
-        MystCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        text = if (isProUser) "Mystx Pro" else "AI Access",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = when {
-                            isProUser -> "No ads · 500 Built-in AI requests/day active"
-                            passRemaining != null -> "6h free pass active · $passRemaining"
-                            else -> "Watch 1 video for 6h free, or unlock Pro"
-                        },
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                MystPill(
-                    text = when {
-                        isProUser -> "PRO"
-                        passRemaining != null -> "6H PASS"
-                        else -> "FREE"
-                    }
-                )
-            }
-            if (!isProUser) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MystTonalButton(
-                        text = if (passRemaining != null) "Extend 6h" else "Watch 6h Ad",
-                        onClick = { AccessGateManager.launchUnlockPrompt(context) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    MystGradientButton(
-                        text = "Go Pro · ₹${liveAppCfg.proMonthlyInr}",
-                        onClick = onOpenPro,
                         modifier = Modifier.weight(1f)
                     )
                 }
