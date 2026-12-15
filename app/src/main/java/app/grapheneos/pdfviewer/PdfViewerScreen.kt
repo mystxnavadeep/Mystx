@@ -9,7 +9,7 @@ import android.os.Build
 import android.content.ContextWrapper
 import android.content.Intent
 import android.icu.text.DecimalFormatSymbols
-import android.icu.text.NumberFormat
+import java.text.NumberFormat
 import android.util.Log
 import android.view.MotionEvent
 import android.view.ViewConfiguration
