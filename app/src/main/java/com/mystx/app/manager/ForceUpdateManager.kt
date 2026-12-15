@@ -371,7 +371,11 @@ object ForceUpdateManager {
                 return@withContext Result.failure(IllegalStateException("Download failed (HTTP ${conn.responseCode})"))
             }
 
-            val totalBytes = conn.contentLengthLong
+            val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                conn.contentLengthLong
+            } else {
+                conn.contentLength.toLong()
+            }
             var downloaded = 0L
             var lastReportedPct = -1
             var lastReportMs = 0L
