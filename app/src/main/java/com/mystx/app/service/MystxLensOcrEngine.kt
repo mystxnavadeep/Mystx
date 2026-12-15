@@ -9,6 +9,15 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
+import com.google.mlkit.vision.text.TextRecognizer
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import kotlin.math.floor
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
@@ -26,12 +35,20 @@ data class ScannedQrItem(
  * - Filters single-char UI punctuation noise and sorts blocks cleanly top-to-bottom, left-to-right.
  * - Supports both OCR text recognition (images, memes, Reels, chats, PDFs) and QR/Barcode scanning.
  */
+enum class LensOcrScript(val label: String) {
+    LATIN("Latin"), DEVANAGARI("Hindi / Devanagari")
+}
+
 object MystxLensOcrEngine {
 
     private val screenshotExecutor = Executors.newSingleThreadExecutor()
     private val latinRecognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }
+    private val devanagariRecognizer by lazy {
+        TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
+    }
+
     private val barcodeScanner by lazy {
         BarcodeScanning.getClient()
     }
@@ -86,7 +103,8 @@ object MystxLensOcrEngine {
     private data class CropResult(
         val bitmap: Bitmap,
         val clampedRect: Rect,
-        val invScale: Float
+        val invScaleX: Float,
+        val invScaleY: Float
     )
 
     private fun safeRecycle(bmp: Bitmap?) {
@@ -103,93 +121,130 @@ object MystxLensOcrEngine {
         }
     }
 
-    private fun cropSafely(fullScreenBitmap: Bitmap, cropRect: Rect, maxEdgePx: Int = 1440): CropResult? {
+    /** A crop always owns its pixels, even if it spans the entire screenshot. */
+    private fun cropSafely(fullScreenBitmap: Bitmap, cropRect: Rect, maxEdgePx: Int = 2200,
+                           upscale: Boolean = false): CropResult? {
         return synchronized(bitmapLock) {
-            if (fullScreenBitmap.isRecycled || fullScreenBitmap.width < 16 || fullScreenBitmap.height < 16) {
-                return null
-            }
-            val maxL = (fullScreenBitmap.width - 1).coerceAtLeast(0)
-            val maxT = (fullScreenBitmap.height - 1).coerceAtLeast(0)
-            val left = cropRect.left.coerceIn(0, maxL)
-            val top = cropRect.top.coerceIn(0, maxT)
-            val minR = (left + 1).coerceAtMost(fullScreenBitmap.width)
-            val minB = (top + 1).coerceAtMost(fullScreenBitmap.height)
-            val right = cropRect.right.coerceIn(minR, fullScreenBitmap.width)
-            val bottom = cropRect.bottom.coerceIn(minB, fullScreenBitmap.height)
-            val width = right - left
-            val height = bottom - top
-            if (width < 16 || height < 16) return null
+            if (fullScreenBitmap.isRecycled) return@synchronized null
+            val region = Rect(cropRect)
+            if (!region.intersect(0, 0, fullScreenBitmap.width, fullScreenBitmap.height) ||
+                region.width() < 16 || region.height() < 16) return@synchronized null
+            var owned: Bitmap? = null
             try {
-                val rawCrop = Bitmap.createBitmap(fullScreenBitmap, left, top, width, height)
-                val maxDim = maxOf(width, height)
-                if (maxDim > maxEdgePx) {
-                    val scale = maxEdgePx.toFloat() / maxDim.toFloat()
-                    val sw = (width * scale).toInt().coerceAtLeast(16)
-                    val sh = (height * scale).toInt().coerceAtLeast(16)
-                    val scaled = Bitmap.createScaledBitmap(rawCrop, sw, sh, true)
-                    if (scaled !== rawCrop) safeRecycle(rawCrop)
-                    CropResult(scaled, Rect(left, top, right, bottom), 1f / scale)
-                } else {
-                    CropResult(rawCrop, Rect(left, top, right, bottom), 1f)
-                }
+                val raw = Bitmap.createBitmap(fullScreenBitmap, region.left, region.top, region.width(), region.height())
+                val independent = if (raw === fullScreenBitmap) raw.copy(Bitmap.Config.ARGB_8888, false) else raw
+                if (independent == null) return@synchronized null
+                owned = independent
+                val (width, height) = scaledSize(region.width(), region.height(), maxEdgePx, upscale)
+                val scaled = if (width != independent.width || height != independent.height) {
+                    Bitmap.createScaledBitmap(independent, width, height, true)
+                } else independent
+                if (scaled !== independent) safeRecycle(independent)
+                owned = scaled
+                CropResult(scaled, region, region.width().toFloat() / scaled.width,
+                    region.height().toFloat() / scaled.height)
             } catch (_: Throwable) {
+                safeRecycle(owned)
                 null
             }
         }
     }
 
-    private fun isMeaningfulOcrText(raw: String): Boolean {
-        val cleaned = raw.trim()
-        if (cleaned.isEmpty()) return false
-        if (cleaned.length == 1 && !cleaned[0].isLetterOrDigit()) return false
-        return cleaned.any { it.isLetterOrDigit() }
+    internal fun scaledSize(width: Int, height: Int, maxEdge: Int = 2200, upscale: Boolean = true): Pair<Int, Int> {
+        val longest = maxOf(width, height)
+        val limit = maxEdge.toFloat() / longest
+        val scale = if (limit < 1f) limit else if (upscale && minOf(width, height) < 600) minOf(2f, limit) else 1f
+        return (width * scale).roundToInt().coerceAtLeast(1) to
+            (height * scale).roundToInt().coerceAtLeast(1)
     }
+
+    internal fun mapBounds(box: Rect, region: Rect, scaleX: Float, scaleY: Float): Rect? {
+        val mapped = Rect(
+            region.left + floor(box.left * scaleX).toInt(),
+            region.top + floor(box.top * scaleY).toInt(),
+            region.left + ceil(box.right * scaleX).toInt(),
+            region.top + ceil(box.bottom * scaleY).toInt()
+        )
+        return if (mapped.intersect(region) && !mapped.isEmpty) mapped else null
+    }
+
+    /** Preserve equations and line breaks. Ignore blank OCR blocks, not individual symbols. */
+    internal fun cleanText(raw: String): String = raw.lines().joinToString("\n") { it.trimEnd() }.trim()
 
     suspend fun recognizeTextInCrop(
         fullScreenBitmap: Bitmap,
-        cropRect: Rect
+        cropRect: Rect,
+        script: LensOcrScript = LensOcrScript.LATIN
     ): List<ScreenTextBlock> {
-        val crop = cropSafely(fullScreenBitmap, cropRect) ?: return emptyList()
-        val cropped = crop.bitmap
-        val clamped = crop.clampedRect
-        val invScale = crop.invScale
-        return suspendCancellableCoroutine { cont ->
+        val recognizer = when (script) {
+            LensOcrScript.LATIN -> latinRecognizer
+            LensOcrScript.DEVANAGARI -> devanagariRecognizer
+        }
+        val crop = cropSafely(fullScreenBitmap, cropRect, upscale = true) ?: return emptyList()
+        val primary = recognizeOwned(crop, recognizer)
+        if (primary.isNotEmpty()) return primary
+
+        // Retry empty scans once with inverted grayscale (useful on some dark UI/low-contrast crops).
+        // Recrop from the original; the first ML Kit task owns and recycles its own bitmap.
+        val retry = cropSafely(fullScreenBitmap, cropRect, upscale = true) ?: return emptyList()
+        val enhanced = try {
+            val dest = Bitmap.createBitmap(retry.bitmap.width, retry.bitmap.height, Bitmap.Config.ARGB_8888)
             try {
-                val image = InputImage.fromBitmap(cropped, 0)
-                latinRecognizer.process(image)
+                val matrix = ColorMatrix(floatArrayOf(
+                    -0.36f, -0.71f, -0.13f, 0f, 280f,
+                    -0.36f, -0.71f, -0.13f, 0f, 280f,
+                    -0.36f, -0.71f, -0.13f, 0f, 280f,
+                    0f, 0f, 0f, 1f, 0f
+                ))
+                Canvas(dest).drawBitmap(retry.bitmap, 0f, 0f, Paint().apply {
+                    colorFilter = ColorMatrixColorFilter(matrix)
+                })
+                dest
+            } catch (_: Throwable) {
+                safeRecycle(dest)
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            safeRecycle(retry.bitmap)
+        } ?: return emptyList()
+        return recognizeOwned(retry.copy(bitmap = enhanced), recognizer)
+    }
+
+    private suspend fun recognizeOwned(crop: CropResult, recognizer: TextRecognizer): List<ScreenTextBlock> =
+        suspendCancellableCoroutine { cont ->
+            val bitmap = crop.bitmap
+            try {
+                recognizer.process(InputImage.fromBitmap(bitmap, 0))
                     .addOnSuccessListener { visionText ->
                         val out = ArrayList<ScreenTextBlock>()
-                        val seen = HashSet<String>()
-                        for (block in visionText.textBlocks) {
-                            val txt = block.text.trim().replace(Regex("\\s+"), " ")
-                            val box = block.boundingBox ?: continue
-                            if (isMeaningfulOcrText(txt)) {
-                                val mapped = Rect(
-                                    (box.left * invScale).toInt() + clamped.left,
-                                    (box.top * invScale).toInt() + clamped.top,
-                                    (box.right * invScale).toInt() + clamped.left,
-                                    (box.bottom * invScale).toInt() + clamped.top
-                                )
-                                val dedupKey = "${txt.lowercase()}@${mapped.top / 32}"
-                                if (seen.add(dedupKey)) {
+                        try {
+                            for (block in visionText.textBlocks) {
+                                val txt = cleanText(block.text)
+                                val box = block.boundingBox ?: continue
+                                if (txt.isBlank()) continue
+                                val mapped = mapBounds(box, crop.clampedRect, crop.invScaleX, crop.invScaleY) ?: continue
+                                // Deduplicate only exact spatial duplicates, never repeated labels in other positions.
+                                if (out.none { it.text == txt && it.bounds == mapped }) {
                                     out.add(ScreenTextBlock(txt, mapped))
                                 }
                             }
+                            out.sortWith(compareBy<ScreenTextBlock>({ it.bounds.top }, { it.bounds.left }))
+                        } finally {
+                            safeRecycle(bitmap)
+                            if (cont.isActive) cont.resume(out)
                         }
-                        out.sortWith(compareBy<ScreenTextBlock>({ it.bounds.top / 28 }, { it.bounds.left }))
-                        safeRecycle(cropped)
-                        if (cont.isActive) cont.resume(out)
                     }
                     .addOnFailureListener {
-                        safeRecycle(cropped)
+                        safeRecycle(bitmap)
                         if (cont.isActive) cont.resume(emptyList())
                     }
             } catch (_: Throwable) {
-                safeRecycle(cropped)
+                safeRecycle(bitmap)
                 if (cont.isActive) cont.resume(emptyList())
             }
         }
-    }
 
     /**
      * Scans QR codes & barcodes inside [cropRect] using Google ML Kit Barcode Scanning.
