@@ -15,6 +15,11 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class CommandManagerTest {
     private lateinit var commandManager: CommandManager
+    private val expectedDefaultTriggers = setOf(
+        "?undo", "?copy", "?cut", "?paste", "?replace",
+        "?fix", "?improve", "?shorten", "?expand", "?formal", "?casual", "?emoji", "?human", "?reply",
+        "?en", "?te", "?hi", "?teng", "?heng"
+    )
 
     @Before
     fun setUp() {
@@ -90,9 +95,12 @@ class CommandManagerTest {
     // --- getCommands ---
 
     @Test
-    fun getCommands_returnsFourteenBuiltInByDefault() {
+    fun getCommands_returnsFiveSystemAndFourteenSeededAiDefaults() {
         val commands = commandManager.getCommands()
-        assertEquals(14, commands.size)
+        assertEquals(19, commands.size)
+        assertEquals(expectedDefaultTriggers, commands.map { it.trigger }.toSet())
+        assertEquals(5, commands.count { it.isBuiltIn })
+        assertEquals(14, commands.count { !it.isBuiltIn && it.type == CommandType.AI })
     }
 
     @Test
@@ -115,10 +123,12 @@ class CommandManagerTest {
 
     @Test
     fun getCommands_afterAddingCustom_includesIt() {
-        commandManager.saveCustomCommand(Command("?myCmd", "do something"))
+        val custom = Command("?myCmd", "do something")
+        assertTrue(commandManager.saveCustomCommand(custom))
         val commands = commandManager.getCommands()
-        assertEquals(15, commands.size)
-        assertTrue(commands.any { it.trigger == "?myCmd" })
+        assertEquals(20, commands.size)
+        assertEquals(expectedDefaultTriggers + "?myCmd", commands.map { it.trigger }.toSet())
+        assertEquals(custom, commands.single { it.trigger == "?myCmd" })
     }
 
     @Test

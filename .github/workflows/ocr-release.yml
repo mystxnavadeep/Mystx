@@ -111,7 +111,9 @@ jobs:
               sys.exit(0)
 
           commit_count = int(subprocess.check_output(["git", "rev-list", "--count", "HEAD"], text=True).strip())
-          version_code = max(commit_count, floor + 1)
+          # Allocate from installed-release history, not failed CI commits on this
+          # isolated branch, so branch fixes do not leapfrog future stable updates.
+          version_code = floor + 1
           if not 0 < version_code <= 2_100_000_000:
               raise SystemExit("Allocated version code exceeds Android's supported range.")
           run_id = os.environ["GITHUB_RUN_ID"]
@@ -134,6 +136,7 @@ jobs:
           meta = {
               "tag": tag, "version_name": version_name, "version_code": version_code,
               "source_sha": os.environ["GITHUB_SHA"], "source_branch": "release/v16-ocr",
+              "source_commit_count": commit_count,
               "baseline_tag": stable["tag_name"], "baseline_apk_asset_id": int(preferred[0]["id"]),
               "published_floor_tag": latest_tag, "published_floor_version_code": floor
           }
@@ -165,7 +168,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:testDebugUnitTest :app:lintRelease \
-            --no-daemon --build-cache --stacktrace \
+            --no-daemon --build-cache --stacktrace --continue \
             -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME"
 
       - name: Build with the existing release signing key
