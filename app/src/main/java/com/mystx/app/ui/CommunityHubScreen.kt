@@ -2,7 +2,6 @@ package com.mystx.app.ui
 
 import android.content.Intent
 import android.widget.Toast
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,14 +9,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,12 +21,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -116,7 +110,7 @@ fun CommunityHubScreen(
                     var showShareDialog by remember { mutableStateOf(false) }
                     var shareTitle by remember { mutableStateOf("") }
                     var shareCategory by remember { mutableStateOf("Productivity") }
-                    val allMyCommands = remember(showShareDialog) { commandManager.getCommands() }
+                    val allMyCommands = remember(showShareDialog) { commandManager.getRichCommands() }
                     val selectedTriggers = remember(showShareDialog) { mutableStateListOf<String>() }
 
                     MystTonalButton(
@@ -174,7 +168,7 @@ fun CommunityHubScreen(
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(cmd.trigger, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                                     Text(
-                                                        cmd.prompt.take(55),
+                                                        cmd.promptTemplate.take(55),
                                                         fontSize = 11.sp,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         maxLines = 1
@@ -197,7 +191,7 @@ fun CommunityHubScreen(
                                         chosen.forEach { c ->
                                             arr.put(JSONObject().apply {
                                                 put("trigger", c.trigger)
-                                                put("promptTemplate", c.prompt)
+                                                put("promptTemplate", c.promptTemplate)
                                                 put("type", c.type.name)
                                             })
                                         }

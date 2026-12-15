@@ -50,8 +50,6 @@ import com.mystx.app.service.AssistantService
 import com.mystx.app.R
 import com.mystx.app.api.UpdateChecker
 import com.mystx.app.manager.AccessGateManager
-import com.mystx.app.model.PrefKeys
-import kotlinx.coroutines.delay
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
@@ -63,7 +61,13 @@ import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.components.MystPill
 import com.mystx.app.ui.components.MystStatTile
 import com.mystx.app.ui.components.MystTonalButton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -180,6 +184,7 @@ fun DashboardScreen(
     onOpenCommunity: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var isServiceEnabled by remember { mutableStateOf(checkServiceEnabled(context)) }
     var keyCount by remember { mutableIntStateOf(0) }
@@ -226,6 +231,31 @@ fun DashboardScreen(
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    var accessStatus by remember(context) {
+        mutableStateOf(AccessGateManager.snapshot(context).statusNow())
+    }
+    var verifyingPro by remember { mutableStateOf(false) }
+    var verificationMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(lifecycleOwner, context) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            AccessGateManager.changes.collectLatest {
+                val snapshot = withContext(Dispatchers.IO) { AccessGateManager.snapshot(context) }
+                while (currentCoroutineContext().isActive) {
+                    val current = snapshot.statusNow()
+                    accessStatus = current
+                    if (snapshot.needsExpiryCheckpoint(current)) {
+                        // Persist expiry once. Ordinary ticks use only the in-memory clock
+                        // snapshot; no polling of preferences, profile, or the ad service.
+                        withContext(Dispatchers.IO) { AccessGateManager.snapshot(context) }
+                        break
+                    }
+                    if (!snapshot.hasCountdown) break
+                    delay(1_000L)
+                }
+            }
+        }
+    }
+
     DisposableEffect(context) {
         val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
         val listener = AccessibilityManager.AccessibilityStateChangeListener {
@@ -258,18 +288,8 @@ fun DashboardScreen(
     }
 
     val noData = stringResource(R.string.dashboard_no_data)
-    var liveAccess by remember { mutableStateOf(AccessGateManager.getAccessStatus(context)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            liveAccess = AccessGateManager.getAccessStatus(context)
-            delay(1_000L)
-        }
-    }
-    val isProUser = liveAccess.isPro
-    val passRemaining = liveAccess.hmsFormatted ?: liveAccess.shortFormatted
-    val settingsPrefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
-    var edgeEnabled by remember { mutableStateOf(settingsPrefs.getBoolean(PrefKeys.EDGE_HANDLE_ENABLED, false)) }
-    var smartRouterEnabled by remember { mutableStateOf(settingsPrefs.getBoolean(PrefKeys.SMART_ROUTER_ENABLED, true)) }
+    val isProUser = accessStatus.isPro
+    val passRemaining = AccessGateManager.formatRemainingPass(accessStatus.remainingPassMs)
 
     activePopupAnnouncement?.let { pop ->
         AlertDialog(
@@ -326,32 +346,13 @@ fun DashboardScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Mystx",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(99.dp),
-                        color = if (isProUser || liveAccess.hasAccess) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.clickable { onOpenPro() }
-                    ) {
-                        Text(
-                            text = when {
-                                isProUser -> "PRO · AD-FREE"
-                                liveAccess.hmsFormatted != null -> "PASS ${liveAccess.hmsFormatted}"
-                                else -> "UNLOCK 6H"
-                            },
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isProUser || liveAccess.hasAccess) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = "Mystx",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
             }
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -571,85 +572,6 @@ fun DashboardScreen(
         }
 
         // Killed service warning banner (only when needed)
-        // V4.0 Quick Platform Strip: Mystx Omni · Mystx Edge OCR · Smart Router · 5 Symbols
-        MystCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "System-Wide Layer",
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "/  @  !  =  ~",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (edgeEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable {
-                                edgeEnabled = !edgeEnabled
-                                settingsPrefs.edit().putBoolean(PrefKeys.EDGE_HANDLE_ENABLED, edgeEnabled).apply()
-                                AssistantService.requestEdgeRefresh()
-                            }
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
-                            Text("Mystx Edge", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            Text(if (edgeEnabled) "OCR Handle ON" else "OCR Handle OFF", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (smartRouterEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable {
-                                smartRouterEnabled = !smartRouterEnabled
-                                settingsPrefs.edit().putBoolean(PrefKeys.SMART_ROUTER_ENABLED, smartRouterEnabled).apply()
-                            }
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
-                            Text("Smart Router", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            Text(if (smartRouterEnabled) "Auto Model ON" else "Manual Model", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable {
-                                if (AssistantService.isConnectedLive) {
-                                    AssistantService.requestOpenOmniPalette()
-                                }
-                            }
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
-                            Text("Mystx Omni", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text("Type // or Tap", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
-
         if (showKilledBanner) {
             MystCard {
                 Text(
@@ -699,7 +621,7 @@ fun DashboardScreen(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
-                        text = if (isProUser) "Mystx Pro" else "AI Access",
+                        text = if (isProUser || accessStatus.requiresProVerification) "Mystx Pro" else "AI Access",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -707,7 +629,9 @@ fun DashboardScreen(
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = when {
-                            isProUser -> "No ads · 500 Built-in AI requests/day active"
+                            isProUser -> "No ads · ${mystxAiUsage.dailyLimit} Built-in AI requests/day active"
+                            accessStatus.requiresProVerification -> verificationMessage
+                                ?: "Device time changed. Check automatic date and time, then verify Pro online."
                             passRemaining != null -> "6h free pass active · $passRemaining"
                             else -> "Watch 1 video for 6h free, or unlock Pro"
                         },
@@ -718,19 +642,52 @@ fun DashboardScreen(
                 MystPill(
                     text = when {
                         isProUser -> "PRO"
+                        accessStatus.requiresProVerification -> "VERIFY PRO"
                         passRemaining != null -> "6H PASS"
                         else -> "FREE"
                     }
                 )
             }
-            if (!isProUser) {
+            if (accessStatus.requiresProVerification) {
+                Spacer(modifier = Modifier.height(12.dp))
+                MystTonalButton(
+                    text = if (verifyingPro) "Verifying…" else "Verify Pro",
+                    enabled = !verifyingPro,
+                    onClick = {
+                        if (!verifyingPro) {
+                            verifyingPro = true
+                            verificationMessage = null
+                            coroutineScope.launch {
+                                try {
+                                    val refreshed = withContext(Dispatchers.IO) {
+                                        MystxCloudClient.syncProfile(context)
+                                        AccessGateManager.snapshot(context).statusNow()
+                                    }
+                                    accessStatus = refreshed
+                                    mystxAiUsage = MystxCloudClient.getDailyUsage(context)
+                                    if (refreshed.requiresProVerification) {
+                                        verificationMessage = "Could not verify Pro. Check automatic date and time and your connection, then try again."
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    verificationMessage = "Could not verify Pro right now. Please try again."
+                                } finally {
+                                    verifyingPro = false
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else if (!isProUser) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     MystTonalButton(
-                        text = if (passRemaining != null) "Extend 6h" else "Watch 6h Ad",
+                        text = if (passRemaining != null) "Renew 6h" else "Watch 6h Ad",
                         onClick = { AccessGateManager.launchUnlockPrompt(context) },
                         modifier = Modifier.weight(1f)
                     )
@@ -782,7 +739,7 @@ fun DashboardScreen(
                     } else {
                         MystTonalButton(
                             text = "Renew Pro",
-                            onClick = onOpenPro
+                            onClick = onOpenProUpgrade
                         )
                     }
                 }

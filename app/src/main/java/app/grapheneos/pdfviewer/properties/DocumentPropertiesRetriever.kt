@@ -70,7 +70,6 @@ class DocumentPropertiesRetriever(
                 uri,
                 proj,
                 null,
-                null,
                 null
             )?.use { cursor ->
                 if (cursor.moveToFirst()) {

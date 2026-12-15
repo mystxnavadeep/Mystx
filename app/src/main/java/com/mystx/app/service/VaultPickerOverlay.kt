@@ -195,7 +195,7 @@ class VaultPickerOverlay(
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     typeface = Typeface.DEFAULT_BOLD
                     background = GradientDrawable().apply {
-                        setShape(GradientDrawable.OVAL)
+                        shape = GradientDrawable.OVAL
                         setColor(Color.parseColor("#1F34D399"))
                         setStroke(dp(1), Color.parseColor("#4D34D399"))
                     }

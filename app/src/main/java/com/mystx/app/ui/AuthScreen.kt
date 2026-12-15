@@ -155,11 +155,11 @@ fun AuthScreen(
             uid = session.userId,
             email = session.email,
             displayName = session.displayName.ifBlank { name.trim().ifBlank { session.email.substringBefore("@") } },
-            isPro = session.isPaid,
+            isPro = MystxCloudClient.hasValidProRecord(session),
             plan = session.plan.ifBlank { "free" },
             proExpiresAtMillis = expMs
         )
-        AccessGateManager.setProStatus(context, acc.isProActive, acc.proExpiresAtMillis)
+        AccessGateManager.setProStatus(context, acc.isPro, acc.proExpiresAtMillis)
         return acc
     }
 
@@ -1110,14 +1110,14 @@ private fun AnimatedOtpVerificationV2(
                     text = if (verified) "You're verified" else "Let's check it's you",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFF4FDFF)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (verified) "Your email is confirmed."
                     else "We emailed a 6-digit code to $email.\nIt checks itself as soon as it's in.",
                     fontSize = 12.5.sp,
-                    color = Color(0xFFD2F2F8).copy(alpha = 0.80f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     lineHeight = 18.sp
                 )
@@ -1204,9 +1204,9 @@ private fun AnimatedOtpVerificationV2(
                                 label = "boxWidth"
                             )
                             val boxBg = when {
-                                isSweepActive -> emeraldSuccess.copy(alpha = 0.16f)
-                                char.isNotEmpty() -> Color(0xFF0A3240).copy(alpha = 0.72f)
-                                else -> Color(0xFF020F15).copy(alpha = 0.58f)
+                                isSweepActive -> emeraldSuccess.copy(alpha = 0.10f)
+                                char.isNotEmpty() -> tealPrimary.copy(alpha = 0.06f)
+                                else -> MaterialTheme.colorScheme.surface
                             }
 
                             Box(
@@ -1223,7 +1223,7 @@ private fun AnimatedOtpVerificationV2(
                                         text = char,
                                         fontSize = 22.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFF4FDFF)
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 } else if (isFocusedBox) {
                                     Box(
@@ -1288,7 +1288,7 @@ private fun StatusBannerText(msg: String, isError: Boolean) {
     Text(
         text = msg,
         fontSize = 12.sp,
-        color = if (isError) Color(0xFFFF8A8A) else Color(0xFF8AEAF6),
+        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 10.dp)

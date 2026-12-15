@@ -1,0 +1,329 @@
+name: V16 OCR Branch Release
+
+on:
+  push:
+    branches: [release/v16-ocr]
+  workflow_dispatch:
+
+# Serialize this branch's version allocation and publication without cancelling a release.
+concurrency:
+  group: mystx-v16-ocr-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PUBLIC_REPOSITORY: mystxnavadeep/Mystx-Releases
+
+jobs:
+  build-and-release:
+    name: Check, sign, and publish OCR prerelease
+    if: >-
+      github.repository == 'mystxnavadeep/Mystx' &&
+      github.ref == 'refs/heads/release/v16-ocr' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout the exact source commit with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify branch and required secrets
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          PUBLIC_RELEASE_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "mystxnavadeep/Mystx"
+          test "$GITHUB_REF" = "refs/heads/release/v16-ocr"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD PUBLIC_RELEASE_TOKEN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Required repository secret $name is unavailable."
+              exit 1
+            fi
+          done
+          chmod +x gradlew
+
+      - name: Allocate an upgrade-safe version from published metadata
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/ocr-release-metadata.py" <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          REPO = os.environ["PUBLIC_REPOSITORY"]
+          TEMP = Path(os.environ["RUNNER_TEMP"])
+          META = TEMP / "ocr-release-metadata.json"
+
+          def gh_bytes(*args):
+              result = subprocess.run(["gh", "api", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+              if result.returncode:
+                  raise SystemExit("GitHub release metadata could not be read; publication is blocked.")
+              return result.stdout
+
+          def releases():
+              pages = json.loads(gh_bytes("--paginate", "--slurp", f"repos/{REPO}/releases?per_page=100"))
+              return [release for page in pages for release in page]
+
+          def published_code(items):
+              published = [item for item in items if not item.get("draft") and item.get("published_at")]
+              if not published:
+                  raise SystemExit("No published baseline release exists; refusing to invent an upgrade version.")
+              latest = max(published, key=lambda item: item["published_at"])
+              assets = [asset for asset in latest.get("assets", []) if asset.get("name") == "versionCode.txt"]
+              if len(assets) != 1 or not 0 < assets[0].get("size", 0) <= 64:
+                  raise SystemExit("Newest published release has no valid versionCode.txt baseline.")
+              value = gh_bytes(
+                  f"repos/{REPO}/releases/assets/{int(assets[0]['id'])}",
+                  "-H", "Accept: application/octet-stream"
+              ).decode("ascii").strip()
+              if not re.fullmatch(r"[0-9]+", value) or not 0 < int(value) < 2_100_000_000:
+                  raise SystemExit("Published versionCode.txt is not a supported positive Android version code.")
+              return int(value), latest["tag_name"]
+
+          items = releases()
+          floor, latest_tag = published_code(items)
+          if len(sys.argv) > 1 and sys.argv[1] == "prepublish":
+              meta = json.loads(META.read_text())
+              if any(item.get("tag_name") == meta["tag"] for item in items):
+                  raise SystemExit("This release tag already exists; existing releases are never modified.")
+              if meta["version_code"] <= floor:
+                  raise SystemExit("A newer APK was published during this build. Re-run to allocate a higher version code.")
+              print("Published-version and unique-release checks passed.")
+              sys.exit(0)
+
+          commit_count = int(subprocess.check_output(["git", "rev-list", "--count", "HEAD"], text=True).strip())
+          version_code = max(commit_count, floor + 1)
+          if not 0 < version_code <= 2_100_000_000:
+              raise SystemExit("Allocated version code exceeds Android's supported range.")
+          run_id = os.environ["GITHUB_RUN_ID"]
+          run_number = os.environ["GITHUB_RUN_NUMBER"]
+          attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+          if not all(re.fullmatch(r"[0-9]+", item) for item in [run_id, run_number, attempt]):
+              raise SystemExit("Unexpected workflow run identity.")
+          tag = f"ocr-v16-{run_id}-{attempt}"
+          version_name = f"2.0.84-ocr.{run_number}.{attempt}"
+          if any(item.get("tag_name") == tag for item in items):
+              raise SystemExit("This release tag already exists; re-run rather than replacing it.")
+
+          stable = json.loads(gh_bytes(f"repos/{REPO}/releases/latest"))
+          apks = [asset for asset in stable.get("assets", []) if asset.get("name", "").endswith(".apk")]
+          preferred = [asset for asset in apks if asset["name"] == "Mystx-latest.apk"]
+          if not preferred:
+              preferred = [asset for asset in apks if asset["name"] == f"Mystx-{stable['tag_name']}.apk"]
+          if len(preferred) != 1 or not 0 < preferred[0].get("size", 0) < 500_000_000:
+              raise SystemExit("Cannot identify the current stable APK for signing-certificate verification.")
+          meta = {
+              "tag": tag, "version_name": version_name, "version_code": version_code,
+              "source_sha": os.environ["GITHUB_SHA"], "source_branch": "release/v16-ocr",
+              "baseline_tag": stable["tag_name"], "baseline_apk_asset_id": int(preferred[0]["id"]),
+              "published_floor_tag": latest_tag, "published_floor_version_code": floor
+          }
+          META.write_text(json.dumps(meta, indent=2) + "\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              for key in ["tag", "version_name", "version_code"]:
+                  print(f"{key}={meta[key]}", file=output)
+          print(f"Version {version_name}; versionCode {version_code}; public tag {tag}.")
+          PY
+          python3 "$RUNNER_TEMP/ocr-release-metadata.py"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: '21'
+          distribution: temurin
+
+      - name: Set up the pinned Gradle wrapper
+        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
+          cache-read-only: true
+
+      - name: Run unit tests and release lint
+        shell: bash
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          ./gradlew :app:testDebugUnitTest :app:lintRelease \
+            --no-daemon --build-cache --stacktrace \
+            -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME"
+
+      - name: Build with the existing release signing key
+        shell: bash
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_FILE: ${{ runner.temp }}/ocr-release.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          UNITY_GAME_ID: ${{ secrets.UNITY_GAME_ID }}
+          UNITY_REWARDED_PLACEMENT: ${{ secrets.UNITY_REWARDED_PLACEMENT }}
+          UNITY_TEST_MODE: ${{ secrets.UNITY_TEST_MODE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$KEYSTORE_FILE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+          ./gradlew :app:assembleRelease --no-daemon --build-cache --stacktrace \
+            -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME"
+
+      - name: Remove temporary signing material
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/ocr-release.keystore"
+
+      - name: Verify upgrade compatibility and stage flat release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import shutil
+          import subprocess
+          from pathlib import Path
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          meta = json.loads((temp / "ocr-release-metadata.json").read_text())
+          apk = Path("app/build/outputs/apk/release/app-release.apk")
+          if not apk.is_file() or apk.stat().st_size < 100_000:
+              raise SystemExit("Signed release APK is missing or unexpectedly small.")
+          sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
+          tools = [path for path in (sdk / "build-tools").iterdir()
+                   if (path / "apksigner").is_file() and (path / "aapt").is_file()]
+          if not tools:
+              raise SystemExit("Android APK verification tools are unavailable.")
+          tools.sort(key=lambda path: [int(value) for value in re.findall(r"[0-9]+", path.name)])
+          build_tools = tools[-1]
+          baseline = temp / "ocr-baseline.apk"
+          with baseline.open("wb") as output:
+              result = subprocess.run([
+                  "gh", "api",
+                  f"repos/{os.environ['PUBLIC_REPOSITORY']}/releases/assets/{meta['baseline_apk_asset_id']}",
+                  "-H", "Accept: application/octet-stream"
+              ], stdout=output, stderr=subprocess.PIPE)
+          if result.returncode or baseline.stat().st_size < 100_000:
+              raise SystemExit("Stable signing baseline APK could not be downloaded.")
+
+          def certificate(path):
+              verified = subprocess.check_output(
+                  [str(build_tools / "apksigner"), "verify", "--print-certs", str(path)], text=True
+              )
+              digests = re.findall(r"^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]+)$", verified, re.M)
+              if not digests:
+                  raise SystemExit("APK signer certificate could not be verified.")
+              return sorted(value.lower() for value in digests)
+
+          def package_info(path):
+              badging = subprocess.check_output([str(build_tools / "aapt"), "dump", "badging", str(path)], text=True)
+              package = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']*)'", badging, re.M)
+              if not package or "application-debuggable" in badging:
+                  raise SystemExit("Release APK package metadata is invalid or debuggable.")
+              return package.group(1), int(package.group(2)), package.group(3)
+
+          new_signer = certificate(apk)
+          if new_signer != certificate(baseline):
+              raise SystemExit("Signing certificate differs from the stable APK. Refusing to publish an incompatible update.")
+          package, code, name = package_info(apk)
+          old_package, old_code, _ = package_info(baseline)
+          if package != "com.mystx.app" or old_package != package:
+              raise SystemExit("Application ID changed; this would not preserve the existing installation.")
+          if code != meta["version_code"] or code <= old_code or name != meta["version_name"]:
+              raise SystemExit("APK version does not match the allocated upgrade-safe version.")
+
+          stage = Path("dist/ocr-release")
+          stage.mkdir(parents=True, exist_ok=False)
+          filename = f"Mystx-{name}.apk"
+          shutil.copy2(apk, stage / filename)
+          (stage / "versionCode.txt").write_text(f"{code}\n")
+          meta["application_id"] = package
+          meta["signer_sha256"] = new_signer
+          meta["run_url"] = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+          (stage / "build-info.json").write_text(json.dumps(meta, indent=2) + "\n")
+          with (stage / "SHA256SUMS.txt").open("w") as output:
+              for asset in [stage / filename, stage / "versionCode.txt", stage / "build-info.json"]:
+                  print(f"{hashlib.file_digest(asset.open('rb'), 'sha256').hexdigest()}  {asset.name}", file=output)
+          notes = (
+              "## Mystx v16 OCR branch build\n\n"
+              "Local OCR extraction, selectable frozen-screen crops, an optional Edge handle, and an OCR Quick Settings tile.\n\n"
+              "Built from the delivered v16 OCR source on release/v16-ocr. This prerelease does not include later Omni/Flow work.\n\n"
+              f"- Version: {name} (versionCode {code})\n"
+              f"- Source commit: {meta['source_sha']}\n"
+              f"- Build and checks: {meta['run_url']}\n"
+              f"- Signing certificate matches the stable {meta['baseline_tag']} APK.\n"
+              "- Unit tests, release lint, and the signed release build must pass before publication.\n"
+              "- On-device behavior still requires device testing; this is an isolated prerelease, not the stable/latest channel.\n\n"
+              "Install the APK over a compatible existing Mystx installation. Do not uninstall the existing app if you want to retain its local data.\n"
+          )
+          (temp / "ocr-release-notes.md").write_text(notes)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
+              print(f"## Verified OCR APK\n\n{name} / versionCode {code}\n\nStable signing certificate matched. Assets are staged in one directory.\n", file=output)
+          print(f"Verified com.mystx.app, versionCode {code}, and the existing signing certificate.")
+          PY
+
+      - name: Recheck published version and reject existing release tags
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+        run: python3 "$RUNNER_TEMP/ocr-release-metadata.py" prepublish
+
+      # Reports are useful, but repository artifact quota must not block a verified release.
+      - name: Upload validation reports
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ocr-checks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            app/build/reports/tests/
+            app/build/test-results/
+            app/build/reports/lint-results-release.*
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Publish a new public OCR prerelease
+        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
+        with:
+          repository: mystxnavadeep/Mystx-Releases
+          token: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Mystx v16 OCR · ${{ steps.version.outputs.version_name }}
+          body_path: ${{ runner.temp }}/ocr-release-notes.md
+          files: |
+            dist/ocr-release/*.apk
+            dist/ocr-release/SHA256SUMS.txt
+            dist/ocr-release/versionCode.txt
+            dist/ocr-release/build-info.json
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: true
+          make_latest: "false"
+          # The public release repo has separate history. The exact private source SHA
+          # is recorded in build-info.json and the notes, never used as a foreign git ref.

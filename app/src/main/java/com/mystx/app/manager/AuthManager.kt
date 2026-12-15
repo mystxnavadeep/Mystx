@@ -9,9 +9,6 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.mystx.app.api.CloudSession
 import com.mystx.app.api.MystxCloudClient
 import kotlinx.coroutines.CancellationException
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
 
 /**
  * Mystx V3 Auth & Pro-Status Manager backed 100% by Supabase Auth + Postgres
@@ -52,7 +49,7 @@ object AuthManager {
             val res = MystxCloudClient.signInWithEmailPassword(context, cleanEmail, password)
             res.map { session ->
                 val acc = session.toUserAccount()
-                AccessGateManager.setProStatus(context, acc.isProActive, acc.proExpiresAtMillis)
+                AccessGateManager.setProStatus(context, acc.isPro, acc.proExpiresAtMillis)
                 acc
             }
         } catch (e: CancellationException) {
@@ -80,7 +77,7 @@ object AuthManager {
             val res = MystxCloudClient.signUpWithEmailPassword(context, cleanName, cleanEmail, password)
             res.map { session ->
                 val acc = session.toUserAccount()
-                AccessGateManager.setProStatus(context, acc.isProActive, acc.proExpiresAtMillis)
+                AccessGateManager.setProStatus(context, acc.isPro, acc.proExpiresAtMillis)
                 acc
             }
         } catch (e: CancellationException) {
@@ -118,7 +115,7 @@ object AuthManager {
             val res = MystxCloudClient.signInWithGoogleIdToken(context, googleIdTokenCredential.idToken)
             res.map { session ->
                 val acc = session.toUserAccount()
-                AccessGateManager.setProStatus(context, acc.isProActive, acc.proExpiresAtMillis)
+                AccessGateManager.setProStatus(context, acc.isPro, acc.proExpiresAtMillis)
                 acc
             }
         } catch (e: CancellationException) {
@@ -153,7 +150,7 @@ object AuthManager {
         return try {
             val synced = MystxCloudClient.syncProfile(context) ?: current
             val acc = synced.toUserAccount()
-            AccessGateManager.setProStatus(context, acc.isProActive, acc.proExpiresAtMillis)
+            AccessGateManager.setProStatus(context, acc.isPro, acc.proExpiresAtMillis)
             Result.success(acc)
         } catch (e: CancellationException) {
             throw e
@@ -171,31 +168,10 @@ object AuthManager {
         uid = userId,
         email = email,
         displayName = displayName.ifBlank { email.substringBefore("@") },
-        isPro = isPaid,
+        isPro = MystxCloudClient.hasValidProRecord(this),
         plan = plan.ifBlank { "free" },
-        proExpiresAtMillis = parseIsoMillis(paidUntil)
+        proExpiresAtMillis = MystxCloudClient.parseIsoUtcMillis(paidUntil)
     )
-
-    private fun parseIsoMillis(iso: String?): Long {
-        if (iso.isNullOrBlank()) return 0L
-        val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
-            "yyyy-MM-dd'T'HH:mm:ssXXX",
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'"
-        )
-        for (p in patterns) {
-            try {
-                val sdf = SimpleDateFormat(p, Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }
-                val parsed = sdf.parse(iso)?.time
-                if (parsed != null) return parsed
-            } catch (_: Exception) {
-            }
-        }
-        return 0L
-    }
 
     private fun friendlyAuthError(e: Exception): String {
         val msg = e.message.orEmpty()

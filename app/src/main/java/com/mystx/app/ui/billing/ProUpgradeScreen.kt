@@ -382,7 +382,7 @@ fun ProUpgradeScreen(
                                     statusMessage = "Mystx Pro is active on your account!"
                                     receiptState = ThermalReceiptState(
                                         title = "Mystx Pro Active",
-                                        subtitle = "${liveCfg.dailyAiLimit} Built-in AI req/day · Zero Ads",
+                                        subtitle = "500 Built-in AI req/day · Zero Ads",
                                         receiptNo = "MXP-${refreshed.plan.uppercase()}",
                                         amountInr = amountInt,
                                         statusLabel = "Confirmed",

@@ -9,6 +9,7 @@ import com.mystx.app.R
 import com.mystx.app.MystxApp
 import com.mystx.app.api.GeminiClient
 import com.mystx.app.api.OpenAICompatibleClient
+import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.CommandStudioStore
 import com.mystx.app.manager.KeyManager
@@ -134,6 +135,18 @@ class ProcessTextViewModel(
                     return@launch
                 }
 
+                // A new AI action requires access even when its answer is already cached.
+                // Reading saved history and the local snippet branch above stay available.
+                val appContext = getApplication<Application>()
+                val hasAccess = withContext(Dispatchers.IO) {
+                    AccessGateManager.hasAiAccess(appContext)
+                }
+                if (!hasAccess) {
+                    AccessGateManager.launchUnlockPrompt(appContext)
+                    _uiState.value = UiState.Error(AccessGateManager.accessRequiredMessage(appContext))
+                    return@launch
+                }
+
                 _uiState.value = UiState.Loading(command)
 
                 val context = PromptPlaceholders.Context(
@@ -158,7 +171,6 @@ class ProcessTextViewModel(
 
                 // On IO: KeyManager is Keystore-backed and prefs are disk-backed, both read on
                 // whatever dispatcher calls them (the HTTP clients switch to IO themselves).
-                val appContext = getApplication<Application>()
                 val streamedBuffer = StringBuilder()
                 val outcome = withTimeout(REQUEST_TIMEOUT_MS) {
                     withContext(Dispatchers.IO) {

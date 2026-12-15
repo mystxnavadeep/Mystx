@@ -46,7 +46,6 @@ data class UpdatePolicy(
 object ForceUpdateManager {
 
     private const val PREFS_NAME = "mystx_force_update"
-    private const val DEFAULT_DONATE_UPI = "peedavan630-1@okaxis"
     private const val CHANNEL_ID = "mystx_mandatory_updates"
     private const val NOTIF_ID_UPDATE = 9401
     private const val BG_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours
@@ -371,11 +370,7 @@ object ForceUpdateManager {
                 return@withContext Result.failure(IllegalStateException("Download failed (HTTP ${conn.responseCode})"))
             }
 
-            val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                conn.contentLengthLong
-            } else {
-                conn.contentLength.toLong()
-            }
+            val totalBytes = conn.contentLengthLong
             var downloaded = 0L
             var lastReportedPct = -1
             var lastReportMs = 0L

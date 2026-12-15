@@ -46,6 +46,7 @@ import com.mystx.app.R
 import com.mystx.app.api.ApiClientUtils
 import com.mystx.app.api.GeminiClient
 import com.mystx.app.api.OpenAICompatibleClient
+import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.model.HistoryManager
 import com.mystx.app.model.PrefKeys
 import com.mystx.app.service.CommandOutcome
@@ -244,6 +245,11 @@ fun QuickExplainScreen(
         val bypassCache = skipCache
         try {
             val resolvedResult = withContext(Dispatchers.IO) {
+                // Check the requested AI action before decoding an image or serving its cache.
+                if (!AccessGateManager.hasAiAccess(context)) {
+                    AccessGateManager.launchUnlockPrompt(context)
+                    return@withContext AccessGateManager.accessRequiredMessage(context)
+                }
                 val keyManager = (context.applicationContext as MystxApp).keyManager
                 val geminiClient = GeminiClient()
                 val openAIClient = OpenAICompatibleClient()

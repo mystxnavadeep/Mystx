@@ -269,6 +269,4 @@
     <string name="accessibility_disclosure_title">Accessibility Service Required</string>
     <string name="accessibility_disclosure_text">Mystx needs accessibility access to read the text you type and replace it with AI-generated text. We do not store or transmit this data anywhere other than to your chosen AI provider.</string>
     <string name="accessibility_disclosure_agree">Agree and Continue</string>
-    <string name="tile_ocr_label">Mystx OCR</string>
-    <string name="tile_ocr_subtitle">Super Lens 2.0</string>
 </resources>

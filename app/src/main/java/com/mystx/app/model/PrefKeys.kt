@@ -16,26 +16,8 @@ object PrefKeys {
     const val FAILOVER_ORDER = "failover_order"
     const val DEFAULT_FAILOVER_ORDER = "gemini,sarvam,opencode,custom"
     const val APP_UI_STYLE = "app_ui_style"
-    const val DEFAULT_UI_STYLE = "liquid_glass"
+    const val DEFAULT_UI_STYLE = "warm_editorial"
     const val AUTH_SKIPPED_GUEST = "auth_skipped_guest"
     const val QUICK_START_COMPLETED = "quick_start_completed"
     const val WALKTHROUGH_COMPLETED = "walkthrough_completed"
-
-    // V4.0 Smart AI Router
-    const val SMART_ROUTER_ENABLED = "smart_router_enabled"
-
-    // V4.0 Mystx Edge (Keyboard-Free OCR Handle — strictly OCR only)
-    const val EDGE_HANDLE_ENABLED = "edge_handle_enabled"
-    const val EDGE_HANDLE_SIDE = "edge_handle_side" // "right" or "left"
-    const val EDGE_HANDLE_Y_FRACTION = "edge_handle_y_fraction" // 0.15f .. 0.85f
-    const val EDGE_HANDLE_SIZE = "edge_handle_size" // 0 = Compact, 1 = Medium, 2 = Tall
-    const val EDGE_HANDLE_ALPHA = "edge_handle_alpha" // 0.15f .. 0.90f
-
-    // V4.0 Super Lens OCR 2.0
-    const val LENS_OCR_DEVANAGARI_ENABLED = "lens_ocr_devanagari_enabled"
-    const val LENS_VISION_AI_ENABLED = "lens_vision_ai_enabled"
-    const val LENS_DARK_MODE_BOOST = "lens_dark_mode_boost"
-
-    // V4.0 Mystx Omni
-    const val OMNI_DOUBLE_SLASH_ENABLED = "omni_double_slash_enabled"
 }

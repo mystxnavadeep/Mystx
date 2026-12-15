@@ -110,8 +110,8 @@ android {
         includeInBundle = false
     }
     lint {
-        disable += setOf("MissingTranslation", "ExtraTranslation", "LocalContextGetResourceValueCall")
-        abortOnError = false
+        disable += setOf("MissingTranslation", "LocalContextGetResourceValueCall")
+        abortOnError = true
     }
     packaging {
         resources {
