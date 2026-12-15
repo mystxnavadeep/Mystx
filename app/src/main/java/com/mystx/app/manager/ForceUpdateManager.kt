@@ -370,7 +370,14 @@ object ForceUpdateManager {
                 return@withContext Result.failure(IllegalStateException("Download failed (HTTP ${conn.responseCode})"))
             }
 
-            val totalBytes = conn.contentLengthLong
+            val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                conn.contentLengthLong
+            } else {
+                // Android 6 has no getContentLengthLong; preserve a long header when
+                // available and the existing unknown-size behavior otherwise.
+                conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull()
+                    ?: conn.contentLength.toLong()
+            }
             var downloaded = 0L
             var lastReportedPct = -1
             var lastReportMs = 0L
