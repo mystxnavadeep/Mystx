@@ -171,6 +171,38 @@ jobs:
             --no-daemon --build-cache --stacktrace --continue \
             -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME"
 
+      - name: Summarize tests and list lint errors in the log
+        if: always()
+        shell: bash
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          totals = dict(tests=0, failures=0, errors=0, skipped=0)
+          suites = list(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          for path in suites:
+              suite = ET.parse(path).getroot()
+              for key in totals:
+                  totals[key] += int(suite.get(key, "0"))
+              for case in suite.findall("testcase"):
+                  for failure in case.findall("failure") + case.findall("error"):
+                      print(f"TEST FAILURE: {suite.get('name')} / {case.get('name')}: {failure.get('message', '')}")
+          print(f"UNIT TEST TOTALS: {totals}; reports={len(suites)}")
+          lint_path = Path("app/build/reports/lint-results-release.xml")
+          if lint_path.is_file():
+              issues = ET.parse(lint_path).getroot().findall("issue")
+              failures = [issue for issue in issues if issue.get("severity", "").lower() in {"error", "fatal"}]
+              print(f"LINT ERROR TOTAL: {len(failures)}")
+              for issue in failures:
+                  location = issue.find("location")
+                  path = location.get("file", "") if location is not None else ""
+                  line = location.get("line", "") if location is not None else ""
+                  print(f"LINT ERROR [{issue.get('id')}]: {path}:{line}: {issue.get('message')}")
+          else:
+              print("No completed lint XML report is available for this run.")
+          PY
+
       - name: Build with the existing release signing key
         shell: bash
         env:

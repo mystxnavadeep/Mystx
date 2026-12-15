@@ -8,8 +8,6 @@ import android.content.Context
 import android.os.Build
 import android.content.ContextWrapper
 import android.content.Intent
-import android.icu.text.DecimalFormatSymbols
-import android.icu.text.NumberFormat
 import android.util.Log
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -135,6 +133,8 @@ import kotlinx.coroutines.launch
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.text.DecimalFormatSymbols
+import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -809,7 +809,7 @@ private fun createWebViewClient(context: Context, viewModel: PdfViewModel): WebV
             view: WebView,
             detail: RenderProcessGoneDetail
         ): Boolean {
-            if (detail.didCrash()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && detail.didCrash()) {
                 viewModel.setWebViewCrashed(true)
                 return true
             }
