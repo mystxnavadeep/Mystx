@@ -378,7 +378,7 @@ object MystxLensOcrEngine {
         var characterCount = 0
         var lineCount = 0
 
-        fun append(raw: String, box: Rect?): Boolean {
+        fun append(raw: String, box: Rect?, elements: List<Text.Element> = emptyList()): Boolean {
             val text = LensOcrText.normalize(raw)
             if (text.isEmpty()) return false
             if (box == null) {
@@ -390,9 +390,19 @@ object MystxLensOcrEngine {
             val mapped = result.plan.toSource(
                 OcrBounds(box.left, box.top, box.right, box.bottom)
             ) ?: return false
+            val words = elements.mapNotNull { element ->
+                val wordBox = element.boundingBox ?: return@mapNotNull null
+                val wordText = LensOcrText.normalize(element.text)
+                if (wordText.isEmpty()) return@mapNotNull null
+                val wordBounds = result.plan.toSource(
+                    OcrBounds(wordBox.left, wordBox.top, wordBox.right, wordBox.bottom)
+                ) ?: return@mapNotNull null
+                ScreenTextWord(wordText, Rect(wordBounds.left, wordBounds.top, wordBounds.right, wordBounds.bottom))
+            }
             output.add(
                 ScreenTextBlock(
-                    text, Rect(mapped.left, mapped.top, mapped.right, mapped.bottom)
+                    text, Rect(mapped.left, mapped.top, mapped.right, mapped.bottom),
+                    words.takeIf { it.size == elements.size } ?: emptyList()
                 )
             )
             characterCount += text.count { !it.isWhitespace() }
@@ -409,7 +419,7 @@ object MystxLensOcrEngine {
                 if (!append(block.text, block.boundingBox)) continue
             } else {
                 for (line in lines) {
-                    if (!append(line.text, line.boundingBox)) continue
+                    if (!append(line.text, line.boundingBox, line.elements)) continue
                     val characters = line.text.count { !it.isWhitespace() }
                     val confidence = line.confidence
                     if (confidence > 0f && confidence <= 1f) {

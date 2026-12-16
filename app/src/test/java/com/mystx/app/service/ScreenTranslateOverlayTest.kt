@@ -87,7 +87,7 @@ class ScreenTranslateOverlayTest {
     @Test
     fun cancelledActionIgnoresItsLateResultAndNextCopyStartsAnotherExtraction() {
         val root = show()
-        textView(root, LensMode.EXTRACT.actionLabel).performClick()
+        textView(root, "Copy").performClick()
         val obsolete = requests.single()
         textView(root, "Cancel").performClick()
         assertEquals(1, cancellations)
@@ -152,13 +152,34 @@ class ScreenTranslateOverlayTest {
         assertTrue(source.isRecycled)
     }
 
-    private fun show(): View {
+    @Test
+    fun extractAutomaticallyScansEntireScreenshotAndSelectAllCopiesEdges() {
+        val root = show(LensMode.EXTRACT)
+        shadowOf(Looper.getMainLooper()).idle()
+        val request = requests.single()
+        assertEquals(Rect(0, 0, 360, 720), request.crop)
+        assertEquals(LensMode.EXTRACT, request.mode)
+        assertTrue(request.fallback.isEmpty())
+        val result = listOf(
+            ScreenTextBlock("top", Rect(5, 5, 70, 25)),
+            ScreenTextBlock("bottom", Rect(5, 680, 100, 710))
+        )
+        request.onResult(LensResult.Extraction(result, "top\nbottom"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(textView(root, "Copy").isEnabled)
+        textView(root, "Select all").performClick()
+        assertTrue(textView(root, "Copy").isEnabled)
+        textView(root, "Copy").performClick()
+        assertEquals("top\nbottom", copiedText())
+    }
+
+    private fun show(mode: LensMode = LensMode.TRANSLATE): View {
         overlay.show(
             blocks = listOf(ScreenTextBlock("accessibility fallback", Rect(60, 220, 240, 260))),
             screenshot = source,
             sourceWidth = source.width,
             sourceHeight = source.height,
-            initialMode = LensMode.EXTRACT,
+            initialMode = mode,
             onDismissed = { dismissals++ },
             onCancelAction = { cancellations++ }
         ) { mode, crop, fallback, _, _, onResult ->

@@ -37,9 +37,12 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
+data class ScreenTextWord(val text: String, val bounds: Rect)
+
 data class ScreenTextBlock(
     val text: String,
-    val bounds: Rect
+    val bounds: Rect,
+    val words: List<ScreenTextWord> = emptyList()
 )
 
 enum class LensMode(val badge: String, val actionLabel: String) {
@@ -150,6 +153,8 @@ class ScreenTranslateOverlay(
 
             // Layer 1: Google Lens 4-corner resizable crop box
             val cropView = LensCropView(context, initialRect, blocks, sourceWidth, sourceHeight)
+            fun directExtract() = activeMode == LensMode.EXTRACT && screenshot != null
+            cropView.setTextSelectionMode(directExtract())
             root.addView(
                 cropView,
                 FrameLayout.LayoutParams(
@@ -193,6 +198,7 @@ class ScreenTranslateOverlay(
             var requestSerial = 0L
             var copyButton: TextView? = null
             lateinit var requestAction: (LensMode, Boolean) -> Unit
+            var refreshViewport: () -> Unit = {}
 
             fun clearResults(clearCopy: Boolean = true) {
                 inPlaceLayer.removeAllViews()
@@ -424,9 +430,11 @@ class ScreenTranslateOverlay(
                 scriptButton.isEnabled = !value
                 modeButtons.values.forEach { it.isEnabled = !value }
                 langButtons.values.forEach { it.isEnabled = !value }
-                copyButton?.isEnabled = !value
+                copyButton?.isEnabled = !value && (!directExtract() || lastCopyText.isNotBlank())
                 primaryBtn.isEnabled = true
-                primaryBtn.text = if (value) "Cancel" else activeMode.actionLabel
+                primaryBtn.text = if (value) "Cancel" else if (directExtract()) {
+                    if (cropView.hasRecognizedText()) "Select all" else "Scan screen"
+                } else activeMode.actionLabel
             }
 
             scriptButton.setOnClickListener {
@@ -437,12 +445,20 @@ class ScreenTranslateOverlay(
                 cropView.clearRecognizedBlocks()
                 primaryBtn.text = activeMode.actionLabel
                 titlePill.text = "Mystx Super Lens"
+                if (directExtract()) requestAction(LensMode.EXTRACT, false)
             }
 
             cropView.onSelectionChanged = {
-                clearResults()
-                primaryBtn.text = activeMode.actionLabel
-                titlePill.text = "Mystx Super Lens"
+                if (directExtract()) {
+                    lastCopyText = cropView.selectedText()
+                    copyButton?.isEnabled = lastCopyText.isNotBlank() && !processing
+                    titlePill.text = if (lastCopyText.isBlank()) "Tap or drag text" else "Text selected"
+                    primaryBtn.text = "Select all"
+                } else {
+                    clearResults()
+                    primaryBtn.text = activeMode.actionLabel
+                    titlePill.text = "Mystx Super Lens"
+                }
             }
 
             fun refreshModeUi() {
@@ -459,8 +475,11 @@ class ScreenTranslateOverlay(
                     View.VISIBLE
                 } else View.GONE
                 if (!hasActiveResult) {
-                    primaryBtn.text = activeMode.actionLabel
+                    primaryBtn.text = if (directExtract()) {
+                        if (cropView.hasRecognizedText()) "Select all" else "Scan screen"
+                    } else activeMode.actionLabel
                 }
+                copyButton?.isEnabled = !processing && (!directExtract() || lastCopyText.isNotBlank())
             }
 
             LensMode.entries.forEach { mode ->
@@ -474,11 +493,16 @@ class ScreenTranslateOverlay(
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { marginEnd = dp(6) }
                     setOnClickListener {
-                        activeMode = mode
-                        clearResults()
-                        cropView.clearRecognizedBlocks()
-                        titlePill.text = "Mystx Super Lens"
-                        refreshModeUi()
+                        if (activeMode != mode) {
+                            activeMode = mode
+                            clearResults()
+                            cropView.setTextSelectionMode(directExtract())
+                            cropView.clearRecognizedBlocks()
+                            titlePill.text = "Mystx Super Lens"
+                            refreshModeUi()
+                            root.post { refreshViewport() }
+                            if (directExtract()) requestAction(LensMode.EXTRACT, false)
+                        }
                     }
                 }
                 modeButtons[mode] = btn
@@ -544,13 +568,15 @@ class ScreenTranslateOverlay(
             }
 
             requestAction = { requestedMode, copyOnSuccess ->
-                val cropRect = cropView.getCropRect()
-                val fallback = cropView.extractSelectedBlocks()
+                val fullScreen = directExtract() && requestedMode == LensMode.EXTRACT
+                val cropRect = if (fullScreen) Rect(0, 0, sourceWidth, sourceHeight) else cropView.getCropRect()
+                val fallback = if (fullScreen) emptyList() else cropView.extractSelectedBlocks()
                 val request = ++requestSerial
                 val requestedLanguage = activeLang
                 clearResults()
+                if (fullScreen) cropView.clearRecognizedBlocks()
                 setProcessing(true)
-                titlePill.text = requestedMode.badge + "…"
+                titlePill.text = if (fullScreen) "Scanning screen…" else requestedMode.badge + "…"
 
                 onRunLensAction(requestedMode, cropRect, fallback, requestedLanguage, activeScript) { result ->
                     mainHandler.post {
@@ -560,6 +586,13 @@ class ScreenTranslateOverlay(
                         when (result) {
                             is LensResult.Extraction -> {
                                 cropView.showRecognizedBlocks(result.blocks)
+                                if (fullScreen) {
+                                    // Keep the screenshot visible instead of covering it with a result sheet.
+                                    lastCopyText = ""
+                                    copyButton?.isEnabled = false
+                                    primaryBtn.text = "Select all"
+                                    titlePill.text = "Tap or drag text"
+                                } else {
                                 lastCopyText = result.text
                                 if (copyOnSuccess && copyToClipboard(result.text)) {
                                     Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
@@ -576,6 +609,7 @@ class ScreenTranslateOverlay(
                                     }
                                     primaryBtn.text = "↺ Select Again"
                                     titlePill.text = "Text ready · Copy"
+                                }
                                 }
                             }
                             is LensResult.InPlaceTranslations -> {
@@ -731,9 +765,9 @@ class ScreenTranslateOverlay(
                                 titlePill.text = "QR / Link Found"
                             }
                             is LensResult.Error -> {
-                                primaryBtn.text = activeMode.actionLabel
-                                titlePill.text = "Mystx Super Lens"
-                                Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                                primaryBtn.text = if (fullScreen) "Scan screen" else activeMode.actionLabel
+                                titlePill.text = if (fullScreen) "Scan failed · Retry" else "Mystx Super Lens"
+                                Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
                             }
                         }
                         } catch (_: Throwable) {
@@ -752,6 +786,8 @@ class ScreenTranslateOverlay(
                     onCancelAction()
                     setProcessing(false)
                     titlePill.text = "Cancelled · selection kept"
+                } else if (directExtract() && cropView.hasRecognizedText()) {
+                    cropView.selectAllText()
                 } else if (hasActiveResult) {
                     clearResults()
                     primaryBtn.text = activeMode.actionLabel
@@ -779,13 +815,14 @@ class ScreenTranslateOverlay(
                             Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
                             dismiss()
                         }
-                    } else {
-                        // Copy without a result runs local OCR through the shared gate.
+                    } else if (!directExtract()) {
+                        // Crop modes can still run a local copy of the selected area.
                         requestAction(LensMode.EXTRACT, true)
                     }
                 }
             }
             copyButton = copyBtn
+            copyBtn.isEnabled = !directExtract()
 
             val closeBtn = TextView(context).apply {
                 text = "Close"
@@ -814,6 +851,33 @@ class ScreenTranslateOverlay(
             topBar.bringToFront()
             bottomBar.bringToFront()
 
+            // Fit the whole captured screen between controls in Extract mode. The image
+            // and touch/highlight layer always share the identical viewport, so even
+            // text at the original screen edges remains reachable and correctly mapped.
+            refreshViewport = viewport@{
+                if (rootOverlay !== root || root.width <= 0 || root.height <= 0) return@viewport
+                val direct = directExtract()
+                val top = if (direct) topBar.bottom.coerceIn(0, root.height) else 0
+                val bottom = if (direct) bottomBar.top.coerceIn(top, root.height) else root.height
+                if (bottom <= top || sourceWidth <= 0 || sourceHeight <= 0) return@viewport
+                val scale = min(root.width.toFloat() / sourceWidth, (bottom - top).toFloat() / sourceHeight)
+                val targetW = if (direct) (sourceWidth * scale).toInt().coerceAtLeast(1) else root.width
+                val targetH = if (direct) (sourceHeight * scale).toInt().coerceAtLeast(1) else root.height
+                val x = (root.width - targetW) / 2
+                val y = top + (bottom - top - targetH) / 2
+                listOfNotNull(frozenPreview, cropView).forEach { child ->
+                    val old = child.layoutParams as FrameLayout.LayoutParams
+                    if (old.width != targetW || old.height != targetH || old.leftMargin != x || old.topMargin != y) {
+                        child.layoutParams = FrameLayout.LayoutParams(targetW, targetH, Gravity.TOP or Gravity.LEFT).apply {
+                            leftMargin = x
+                            topMargin = y
+                        }
+                    }
+                }
+                root.setBackgroundColor(if (direct) Color.BLACK else Color.TRANSPARENT)
+            }
+            root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshViewport() }
+
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -832,6 +896,12 @@ class ScreenTranslateOverlay(
             try {
                 manager.addView(root, params)
                 rootOverlay = root
+                root.post {
+                    refreshViewport()
+                    if (rootOverlay === root && directExtract() && !processing && !cropView.hasRecognizedText()) {
+                        requestAction(LensMode.EXTRACT, false)
+                    }
+                }
             } catch (_: Exception) {
                 frozenPreview?.setImageDrawable(null)
                 frozenPreview = null
@@ -900,6 +970,33 @@ class ScreenTranslateOverlay(
 
         private val crop = RectF(initialRect)
         private var displayedBlocks = blocks
+        private var textSelectionMode = false
+        private val textSelection = LensTextSelection()
+        private var selectingText = false
+        private val availableTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#7034D399")
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1).coerceAtLeast(1).toFloat()
+        }
+        private val selectedTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#8059A5FF")
+        }
+
+        fun setTextSelectionMode(enabled: Boolean) {
+            textSelectionMode = enabled
+            textSelection.clear()
+            selectingText = false
+            invalidate()
+        }
+
+        fun hasRecognizedText() = textSelection.hasText
+        fun selectedText() = textSelection.selectedText()
+        fun selectAllText() {
+            textSelection.selectAll()
+            onSelectionChanged?.invoke()
+            invalidate()
+        }
+
         var onSelectionChanged: (() -> Unit)? = null
         private val minBoxPx = dp(80).toFloat()
         private val cornerLen = dp(26).toFloat()
@@ -958,11 +1055,14 @@ class ScreenTranslateOverlay(
 
         fun showRecognizedBlocks(result: List<ScreenTextBlock>) {
             displayedBlocks = result
+            if (textSelectionMode) textSelection.setBlocks(result)
             invalidate()
         }
 
         fun clearRecognizedBlocks() {
             displayedBlocks = blocks
+            textSelection.clear()
+            selectingText = false
             invalidate()
         }
 
@@ -987,6 +1087,14 @@ class ScreenTranslateOverlay(
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
+            if (textSelectionMode) {
+                textSelection.units.forEachIndexed { index, unit ->
+                    val rect = RectF(mapBoundsToView(unit.bounds))
+                    canvas.drawRoundRect(rect, dp(3).toFloat(), dp(3).toFloat(),
+                        if (textSelection.isSelected(index)) selectedTextPaint else availableTextPaint)
+                }
+                return
+            }
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
             canvas.drawRoundRect(crop, cornerRadius, cornerRadius, clearPaint)
 
@@ -1027,6 +1135,35 @@ class ScreenTranslateOverlay(
             if (!isEnabled) return true
             val x = event.x
             val y = event.y
+            if (textSelectionMode) {
+                val sx = sourceWidth.toFloat() / width.coerceAtLeast(1)
+                val sy = sourceHeight.toFloat() / height.coerceAtLeast(1)
+                val hit = textSelection.hit(x * sx, y * sy, dp(18) * max(sx, sy))
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        selectingText = hit != null
+                        if (hit != null) textSelection.begin(hit) else textSelection.clearSelection()
+                        onSelectionChanged?.invoke()
+                        invalidate()
+                    }
+                    MotionEvent.ACTION_MOVE -> if (selectingText && hit != null) {
+                        textSelection.extend(hit)
+                        onSelectionChanged?.invoke()
+                        invalidate()
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (selectingText && hit != null) {
+                            textSelection.extend(hit)
+                            onSelectionChanged?.invoke()
+                            invalidate()
+                        }
+                        selectingText = false
+                        performClick()
+                    }
+                    MotionEvent.ACTION_CANCEL -> selectingText = false
+                }
+                return true
+            }
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     dragMode = hitTest(x, y)
@@ -1090,6 +1227,11 @@ class ScreenTranslateOverlay(
                 }
             }
             return false
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
         }
 
         private fun hitTest(x: Float, y: Float): DragMode {
