@@ -79,6 +79,16 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".ui.files.QuickFileSearchActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/Theme.Mystx" />
+
+        <activity android:name=".ui.processtext.SmartTextActionsActivity" android:exported="true" android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize" android:label="Mystx Actions" android:theme="@style/Theme.Mystx">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <activity android:name=".ui.billing.AdUnlockActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/Theme.Mystx.Dialog" />
 
         <service android:name=".service.AssistantService" android:exported="true" android:stopWithTask="false" android:label="@string/accessibility_service_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
