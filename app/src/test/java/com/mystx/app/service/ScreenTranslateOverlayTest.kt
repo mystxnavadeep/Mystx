@@ -159,7 +159,7 @@ class ScreenTranslateOverlayTest {
         val request = requests.single()
         assertEquals(Rect(0, 0, 360, 720), request.crop)
         assertEquals(LensMode.EXTRACT, request.mode)
-        assertTrue(request.fallback.isEmpty())
+        assertEquals("accessibility fallback", request.fallback.single().text)
         val result = listOf(
             ScreenTextBlock("top", Rect(5, 5, 70, 25)),
             ScreenTextBlock("bottom", Rect(5, 680, 100, 710))
@@ -173,10 +173,35 @@ class ScreenTranslateOverlayTest {
         assertEquals("top\nbottom", copiedText())
     }
 
-    private fun show(mode: LensMode = LensMode.TRANSLATE): View {
+    @Test
+    fun visibleAppTextStillHighlightsAndIsAvailableToCropActions() {
+        val root = show()
+        textView(root, "Copy").performClick()
+        val request = requests.single()
+        assertEquals("accessibility fallback", request.fallback.single().text)
+        request.onResult(LensResult.Extraction(request.fallback, "accessibility fallback", true))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("accessibility fallback", copiedText())
+    }
+
+    @Test
+    fun accessibleTextOnlyModeStillAllowsFullScreenSelection() {
+        val root = show(LensMode.EXTRACT, withScreenshot = false)
+        shadowOf(Looper.getMainLooper()).idle()
+        val request = requests.single()
+        assertEquals(Rect(0, 0, 360, 720), request.crop)
+        assertEquals("accessibility fallback", request.fallback.single().text)
+        request.onResult(LensResult.Extraction(request.fallback, "accessibility fallback", true))
+        shadowOf(Looper.getMainLooper()).idle()
+        textView(root, "Select all").performClick()
+        textView(root, "Copy").performClick()
+        assertEquals("accessibility fallback", copiedText())
+    }
+
+    private fun show(mode: LensMode = LensMode.TRANSLATE, withScreenshot: Boolean = true): View {
         overlay.show(
             blocks = listOf(ScreenTextBlock("accessibility fallback", Rect(60, 220, 240, 260))),
-            screenshot = source,
+            screenshot = if (withScreenshot) source else null,
             sourceWidth = source.width,
             sourceHeight = source.height,
             initialMode = mode,

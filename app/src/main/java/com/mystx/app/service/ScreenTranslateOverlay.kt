@@ -153,7 +153,7 @@ class ScreenTranslateOverlay(
 
             // Layer 1: Google Lens 4-corner resizable crop box
             val cropView = LensCropView(context, initialRect, blocks, sourceWidth, sourceHeight)
-            fun directExtract() = activeMode == LensMode.EXTRACT && screenshot != null
+            fun directExtract() = activeMode == LensMode.EXTRACT && (screenshot != null || blocks.isNotEmpty())
             cropView.setTextSelectionMode(directExtract())
             root.addView(
                 cropView,
@@ -570,7 +570,7 @@ class ScreenTranslateOverlay(
             requestAction = { requestedMode, copyOnSuccess ->
                 val fullScreen = directExtract() && requestedMode == LensMode.EXTRACT
                 val cropRect = if (fullScreen) Rect(0, 0, sourceWidth, sourceHeight) else cropView.getCropRect()
-                val fallback = if (fullScreen) emptyList() else cropView.extractSelectedBlocks()
+                val fallback = if (fullScreen) blocks else cropView.extractSelectedBlocks()
                 val request = ++requestSerial
                 val requestedLanguage = activeLang
                 clearResults()
@@ -591,7 +591,7 @@ class ScreenTranslateOverlay(
                                     lastCopyText = ""
                                     copyButton?.isEnabled = false
                                     primaryBtn.text = "Select all"
-                                    titlePill.text = "Tap or drag text"
+                                    titlePill.text = if (result.fromScreenText) "Select app text" else "Tap or drag text"
                                 } else {
                                 lastCopyText = result.text
                                 if (copyOnSuccess && copyToClipboard(result.text)) {
@@ -856,7 +856,7 @@ class ScreenTranslateOverlay(
             // text at the original screen edges remains reachable and correctly mapped.
             refreshViewport = viewport@{
                 if (rootOverlay !== root || root.width <= 0 || root.height <= 0) return@viewport
-                val direct = directExtract()
+                val direct = directExtract() && screenshot != null
                 val top = if (direct) topBar.bottom.coerceIn(0, root.height) else 0
                 val bottom = if (direct) bottomBar.top.coerceIn(top, root.height) else root.height
                 if (bottom <= top || sourceWidth <= 0 || sourceHeight <= 0) return@viewport

@@ -1872,7 +1872,7 @@ class AssistantService : AccessibilityService() {
             openAIClient = openAIClient,
             currentContext = { guard.inspect() },
             screenFailureMessage = { guard.failureMessage },
-            collectScreenText = { collectVisibleScreenTextBlocks() },
+            collectScreenText = { target -> collectVisibleScreenTextBlocks(target) },
             prepareCapture = {
                 ocrEdgeHandle?.hide()
                 vaultPickerOverlay?.dismissAll()
@@ -1968,36 +1968,53 @@ class AssistantService : AccessibilityService() {
         }
     }
 
-    private fun collectVisibleScreenTextBlocks(): List<ScreenTextBlock> {
-        // Android 6-10 compatibility only. Modern Lens uses pixels, never a silent text fallback.
-        if (lensScreenGuard?.inspect() == null) return emptyList()
+    private fun collectVisibleScreenTextBlocks(target: LensCaptureContext): List<ScreenTextBlock> {
+        // Only read the already verified application, never our own overlay or another window.
+        if (lensScreenGuard?.inspect() != target) return emptyList()
+        val windows = runCatching { windows }.getOrNull() ?: return emptyList()
         val out = ArrayList<ScreenTextBlock>()
         val seen = HashSet<Pair<String, Rect>>()
-        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return out
+        val screen = Rect(0, 0, target.width, target.height)
         var visited = 0
         var characters = 0
-        class ScreenTextLimit : Exception("This page is too complex for legacy screen-text extraction. Select text in the app instead.")
+        var complete = true
 
         fun walk(node: AccessibilityNodeInfo, depth: Int) {
-            if (++visited > 2_000 || depth > 40) throw ScreenTextLimit()
+            if (++visited > 2_000 || depth > 40) { complete = false; return }
             if (!node.isVisibleToUser || node.isPassword) return
-            val text = node.text?.toString().orEmpty()
+            val text = if (!node.isEditable) node.text?.toString()?.trim().orEmpty() else ""
             if (text.isNotBlank()) {
                 val bounds = Rect()
                 node.getBoundsInScreen(bounds)
-                if (!bounds.isEmpty && seen.add(text to bounds)) {
+                // Like the original v16 Lens, highlight individual readable nodes, not
+                // giant containers, off-screen content, or editable/password fields.
+                if (bounds.intersect(screen) && bounds.width() > 10 && bounds.height() > 10 &&
+                    bounds.height() < target.height * 0.65f && seen.add(text to bounds)) {
                     characters += text.length
-                    if (characters > 250_000) throw ScreenTextLimit()
+                    if (characters > 250_000) { complete = false; return }
                     out.add(ScreenTextBlock(text, bounds))
                 }
             }
             for (index in 0 until node.childCount) {
+                if (!complete) break
                 val child = runCatching { node.getChild(index) }.getOrNull() ?: continue
                 try { walk(child, depth + 1) } finally { child.safeRecycle() }
             }
         }
-        try { walk(root, 0) } finally { root.safeRecycle() }
-        return out
+        try {
+            val root = windows.firstOrNull { it.id == target.windowId }?.root ?: return emptyList()
+            try {
+                if (root.packageName?.toString() != target.packageName) return emptyList()
+                walk(root, 0)
+            } finally { root.safeRecycle() }
+        } catch (_: RuntimeException) {
+            return emptyList()
+        } finally {
+            @Suppress("DEPRECATION")
+            windows.forEach { runCatching { it.recycle() } }
+        }
+        if (!complete || lensScreenGuard?.inspect() != target) return emptyList()
+        return out.sortedWith(compareBy<ScreenTextBlock> { it.bounds.top / 24 }.thenBy { it.bounds.left })
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

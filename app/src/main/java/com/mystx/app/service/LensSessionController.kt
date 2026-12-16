@@ -48,7 +48,7 @@ class LensSessionController(
     private val openAIClient: OpenAICompatibleClient,
     private val currentContext: () -> LensCaptureContext?,
     private val screenFailureMessage: () -> String,
-    private val collectScreenText: () -> List<ScreenTextBlock>,
+    private val collectScreenText: (LensCaptureContext) -> List<ScreenTextBlock>,
     private val prepareCapture: () -> Unit,
     private val onStateChanged: () -> Unit
 ) {
@@ -91,7 +91,10 @@ class LensSessionController(
                 hideKeyboard()
                 val target = awaitStableContext()
                 ensureAccess()
-                val fallback: List<ScreenTextBlock>
+                // Restore v16's immediate accessibility text highlights. Pixel OCR
+                // remains available for images and text that apps don't expose.
+                val visibleText = collectScreenText(target)
+                var fallback = visibleText
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     // The engine owns its bounded callback deadline and cancellation handoff.
                     // A second timeout scope here could discard an unclaimed bitmap result.
@@ -99,17 +102,24 @@ class LensSessionController(
                     when (capture) {
                         is MystxLensOcrEngine.CaptureResult.Success -> {
                             bitmap = capture.bitmap
-                            fallback = emptyList()
+                            fallback = mapScreenText(visibleText, target.width, target.height,
+                                capture.bitmap.width, capture.bitmap.height)
                         }
-                        is MystxLensOcrEngine.CaptureResult.Failure ->
-                            throw LensSessionException(capture.message)
+                        is MystxLensOcrEngine.CaptureResult.Failure -> {
+                            // Never use a text fallback when Android denied a protected capture,
+                            // the display/service is unavailable, or screenshot permission is denied.
+                            val recoverable = capture.error in setOf(
+                                MystxLensOcrEngine.CaptureError.IMAGE_UNAVAILABLE,
+                                MystxLensOcrEngine.CaptureError.RATE_LIMITED,
+                                MystxLensOcrEngine.CaptureError.OUT_OF_MEMORY,
+                                MystxLensOcrEngine.CaptureError.PLATFORM_FAILURE
+                            )
+                            if (!recoverable || fallback.isEmpty()) throw LensSessionException(capture.message)
+                            message("Image capture unavailable. Using visible app text.")
+                        }
                     }
-                } else {
-                    // Backward compatibility is explicit: accessible text is not image OCR.
-                    fallback = collectScreenText()
-                    if (fallback.isEmpty()) {
-                        throw LensSessionException("No readable screen text. Image OCR requires Android 11 or later.")
-                    }
+                } else if (fallback.isEmpty()) {
+                    throw LensSessionException("No readable screen text. Image OCR requires Android 11 or later.")
                 }
                 if (currentContext() != target) {
                     throw LensSessionException("The screen changed. Open Lens again on the screen you want.")
@@ -248,11 +258,24 @@ class LensSessionController(
         script: OcrScript,
         target: LensCaptureContext
     ): LensResult {
-        val pixelSource = bitmap != null
+        // Prefer actual OCR when available; fall back to the same visible text
+        // the original Lens used when the crop contains no recognized pixels.
+        suspend fun readText(): Pair<List<ScreenTextBlock>, Boolean> {
+            if (bitmap == null) return fallback to true
+            val recognized = try {
+                MystxLensOcrEngine.recognizeTextInCrop(bitmap, crop, script)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: LensOcrException) {
+                if (fallback.isEmpty()) throw failure
+                emptyList()
+            }
+            return if (recognized.isNotEmpty()) recognized to false else fallback to true
+        }
         if (mode == LensMode.QR_SCAN) {
             val qr = if (bitmap != null) MystxLensOcrEngine.scanQrInCrop(bitmap, crop) else emptyList()
             val blocks = try {
-                if (bitmap != null) MystxLensOcrEngine.recognizeTextInCrop(bitmap, crop, script) else fallback
+                readText().first
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -266,13 +289,11 @@ class LensSessionController(
             else LensResult.QrResults(all)
         }
 
-        val blocks = if (bitmap != null) {
-            MystxLensOcrEngine.recognizeTextInCrop(bitmap, crop, script)
-        } else fallback
+        val (blocks, fromScreenText) = readText()
         if (blocks.isEmpty()) return LensResult.Error("No text found. Try a clearer area or change the reading script.")
         val text = blocks.joinToString("\n") { it.text }
         if (mode == LensMode.EXTRACT) {
-            return LensResult.Extraction(blocks, text, fromScreenText = !pixelSource)
+            return LensResult.Extraction(blocks, text, fromScreenText = fromScreenText)
         }
 
         // Extraction is lossless. Only cloud input is bounded, explicitly, rather than
