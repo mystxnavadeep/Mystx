@@ -79,6 +79,18 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".ui.tools.MystxToolsActivity" android:exported="false" android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize" android:theme="@style/Theme.Mystx" />
+        <activity android:name=".ui.tools.SmartShareActivity" android:exported="true" android:excludeFromRecents="true" android:label="Mystx Smart Share" android:theme="@style/Theme.Mystx">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+        </activity>
+
         <activity android:name=".ui.files.QuickFileSearchActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/Theme.Mystx" />
 
         <activity android:name=".ui.processtext.SmartTextActionsActivity" android:exported="true" android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize" android:label="Mystx Actions" android:theme="@style/Theme.Mystx">

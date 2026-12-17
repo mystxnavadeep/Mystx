@@ -816,6 +816,15 @@ fun DashboardScreen(
             }
         }
 
+        MystTonalButton(
+            text = "Mystx Tools · Drop, History, Profile, Commands",
+            onClick = {
+                try { context.startActivity(com.mystx.app.ui.tools.MystxToolsActivity.createIntent(context)) }
+                catch (_: Exception) {}
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+
         // Sleek clickable PDF Reader row (no bloated giant button)
         Surface(
             modifier = Modifier

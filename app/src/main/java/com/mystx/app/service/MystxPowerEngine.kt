@@ -1,6 +1,8 @@
 package com.mystx.app.service
 
 import com.mystx.app.ui.files.QuickFileSearchActivity
+import com.mystx.app.ui.tools.MystxToolsActivity
+import com.mystx.app.model.MystxToolsStore
 import com.mystx.app.ui.processtext.SmartTextActionsActivity
 import android.app.ActivityOptions
 import android.app.PendingIntent
@@ -249,6 +251,11 @@ object MystxPowerEngine {
         val builtIns = listOf(
             BangSuggestion("!numsave", "Save Contact", "!numsave 9876543210 Name", autoInsertTemplate = "!numsave "),
             BangSuggestion("!find", "Find Files", "!find filename", autoInsertTemplate = "!find "),
+            BangSuggestion("!drop", "Mystx Drop", "Open temporary pocket", autoInsertTemplate = "!drop "),
+            BangSuggestion("!history", "Time Machine", "Recover previous Mystx text", autoInsertTemplate = "!history "),
+            BangSuggestion("!profile", "Edit Profile", "Set your own form values", autoInsertTemplate = "!profile "),
+            BangSuggestion("!builder", "Command Builder", "Create a local command", autoInsertTemplate = "!builder "),
+            BangSuggestion("!run", "Run Command", "!run study", autoInsertTemplate = "!run "),
             BangSuggestion("!wa", "Direct WhatsApp", "!wa 9876543210", autoInsertTemplate = "!wa "),
             BangSuggestion("!timer", "Set Timer", "!timer 10m", autoInsertTemplate = "!timer "),
             BangSuggestion("!yt", "YouTube Search", "!yt query", autoInsertTemplate = "!yt "),
@@ -306,6 +313,27 @@ object MystxPowerEngine {
         // Allow optional space right after "!" (e.g. "! numsave 1234567890 nava" from auto-space keyboards)
         val rawCmd = trimmed.substring(bangIdx + 1).trim()
         if (rawCmd.length < 2) return null
+
+        // Local tools and command runner. Existing reserved commands retain their meanings.
+        val toolTab = when (rawCmd.lowercase(Locale.ROOT)) {
+            "drop" -> "Drop"
+            "history" -> "History"
+            "profile" -> "Profile"
+            "builder" -> "Commands"
+            else -> null
+        }
+        if (toolTab != null) {
+            return if (safeStartActivity(context, MystxToolsActivity.createIntent(context, toolTab))) {
+                BangActionResult(bangIdx, "Opening Mystx " + toolTab)
+            } else null
+        }
+        if (rawCmd.equals("run", ignoreCase = true) || rawCmd.startsWith("run ", ignoreCase = true)) {
+            val recipe = rawCmd.substring(3).trim().lowercase(Locale.ROOT)
+            if (!MystxToolsStore.validName(recipe)) return null
+            return if (safeStartActivity(context, MystxToolsActivity.createIntent(context, "Commands", recipe))) {
+                BangActionResult(bangIdx, "Opening command runner")
+            } else null
+        }
 
         // !find <filename> opens a private search UI, using granted folders only.
         if (rawCmd.equals("find", ignoreCase = true) || rawCmd.startsWith("find ", ignoreCase = true)) {

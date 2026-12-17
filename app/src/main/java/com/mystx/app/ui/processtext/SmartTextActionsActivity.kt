@@ -121,6 +121,19 @@ class SmartTextActionsActivity : ComponentActivity() {
                                 if (result != null) OutlinedButton(onClick = { copy(result) }) { Text("Copy result: $result") }
                             }
                             OutlinedButton(onClick = { copy(selected) }, modifier = Modifier.fillMaxWidth()) { Text("Copy text") }
+                            OutlinedButton(enabled = !saving, onClick = {
+                                saving = true
+                                lifecycleScope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            com.mystx.app.model.MystxToolsStore.addText(applicationContext, selected)
+                                        }
+                                        message = "Saved to Drop"
+                                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                    catch (_: Exception) { message = "Could not save. Check Drop limits and local storage." }
+                                    finally { saving = false }
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Save to Drop") }
                             OutlinedButton(onClick = {
                                 open(Intent(this@SmartTextActionsActivity, ProcessTextActivity::class.java)
                                     .setAction(Intent.ACTION_PROCESS_TEXT)
