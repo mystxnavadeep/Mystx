@@ -197,7 +197,6 @@ class ScreenTranslateOverlay(
             var processing = false
             var requestSerial = 0L
             var copyButton: TextView? = null
-            var actionsButton: TextView? = null
             lateinit var requestAction: (LensMode, Boolean) -> Unit
             var refreshViewport: () -> Unit = {}
 
@@ -207,7 +206,6 @@ class ScreenTranslateOverlay(
                 resultSheetContainer.visibility = View.GONE
                 hasActiveResult = false
                 if (clearCopy) lastCopyText = ""
-                actionsButton?.isEnabled = lastCopyText.isNotBlank() && !processing
             }
 
             fun renderInPlaceTranslations(pairs: List<Pair<ScreenTextBlock, String>>) {
@@ -433,7 +431,6 @@ class ScreenTranslateOverlay(
                 modeButtons.values.forEach { it.isEnabled = !value }
                 langButtons.values.forEach { it.isEnabled = !value }
                 copyButton?.isEnabled = !value && (!directExtract() || lastCopyText.isNotBlank())
-                actionsButton?.isEnabled = !value && lastCopyText.isNotBlank()
                 primaryBtn.isEnabled = true
                 primaryBtn.text = if (value) "Cancel" else if (directExtract()) {
                     if (cropView.hasRecognizedText()) "Select all" else "Scan screen"
@@ -455,7 +452,6 @@ class ScreenTranslateOverlay(
                 if (directExtract()) {
                     lastCopyText = cropView.selectedText()
                     copyButton?.isEnabled = lastCopyText.isNotBlank() && !processing
-                    actionsButton?.isEnabled = lastCopyText.isNotBlank() && !processing
                     titlePill.text = if (lastCopyText.isBlank()) "Tap or drag text" else "Text selected"
                     primaryBtn.text = "Select all"
                 } else {
@@ -774,7 +770,6 @@ class ScreenTranslateOverlay(
                                 Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
                             }
                         }
-                        actionsButton?.isEnabled = lastCopyText.isNotBlank() && !processing
                         } catch (_: Throwable) {
                             setProcessing(false)
                             primaryBtn.text = activeMode.actionLabel
@@ -829,37 +824,6 @@ class ScreenTranslateOverlay(
             copyButton = copyBtn
             copyBtn.isEnabled = !directExtract()
 
-            val smartBtn = TextView(context).apply {
-                text = "Actions"
-                gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#0F766E"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = Typeface.DEFAULT_BOLD
-                background = pillBg("#F2FAF8F3", 24, "#800F766E")
-                setPadding(dp(9), dp(12), dp(9), dp(12))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(6) }
-                isEnabled = false
-                setOnClickListener {
-                    val selection = lastCopyText
-                    if (selection.isBlank() || processing) return@setOnClickListener
-                    if (selection.length > 16_000) {
-                        Toast.makeText(context, "Select up to 16,000 characters for smart actions.", Toast.LENGTH_LONG).show()
-                        return@setOnClickListener
-                    }
-                    try {
-                        val intent = com.mystx.app.ui.processtext.SmartTextActionsActivity.createIntent(context, selection)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
-                        dismiss()
-                    } catch (_: Exception) {
-                        Toast.makeText(context, "Could not open smart actions.", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            actionsButton = smartBtn
-
             val closeBtn = TextView(context).apply {
                 text = "Close"
                 gravity = Gravity.CENTER
@@ -873,7 +837,6 @@ class ScreenTranslateOverlay(
 
             bottomBar.addView(primaryBtn)
             bottomBar.addView(copyBtn)
-            bottomBar.addView(smartBtn)
             bottomBar.addView(closeBtn)
 
             root.addView(

@@ -1,18 +1,19 @@
 package com.mystx.app.service
 
-import com.mystx.app.ui.files.QuickFileSearchActivity
-import com.mystx.app.ui.tools.MystxToolsActivity
-import com.mystx.app.model.MystxToolsStore
-import com.mystx.app.ui.processtext.SmartTextActionsActivity
+import android.Manifest
 import android.app.ActivityOptions
 import android.app.PendingIntent
+import android.content.ContentProviderOperation
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
+import android.provider.ContactsContract
 import com.mystx.app.model.MystxVaultStore
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
@@ -250,12 +251,6 @@ object MystxPowerEngine {
         // 2. Built-in `!` Power Actions
         val builtIns = listOf(
             BangSuggestion("!numsave", "Save Contact", "!numsave 9876543210 Name", autoInsertTemplate = "!numsave "),
-            BangSuggestion("!find", "Find Files", "!find filename", autoInsertTemplate = "!find "),
-            BangSuggestion("!drop", "Mystx Drop", "Open temporary pocket", autoInsertTemplate = "!drop "),
-            BangSuggestion("!history", "Time Machine", "Recover previous Mystx text", autoInsertTemplate = "!history "),
-            BangSuggestion("!profile", "Edit Profile", "Set your own form values", autoInsertTemplate = "!profile "),
-            BangSuggestion("!builder", "Command Builder", "Create a local command", autoInsertTemplate = "!builder "),
-            BangSuggestion("!run", "Run Command", "!run study", autoInsertTemplate = "!run "),
             BangSuggestion("!wa", "Direct WhatsApp", "!wa 9876543210", autoInsertTemplate = "!wa "),
             BangSuggestion("!timer", "Set Timer", "!timer 10m", autoInsertTemplate = "!timer "),
             BangSuggestion("!yt", "YouTube Search", "!yt query", autoInsertTemplate = "!yt "),
@@ -314,61 +309,26 @@ object MystxPowerEngine {
         val rawCmd = trimmed.substring(bangIdx + 1).trim()
         if (rawCmd.length < 2) return null
 
-        // Local tools and command runner. Existing reserved commands retain their meanings.
-        val toolTab = when (rawCmd.lowercase(Locale.ROOT)) {
-            "drop" -> "Drop"
-            "history" -> "History"
-            "profile" -> "Profile"
-            "builder" -> "Commands"
-            else -> null
-        }
-        if (toolTab != null) {
-            return if (safeStartActivity(context, MystxToolsActivity.createIntent(context, toolTab))) {
-                BangActionResult(bangIdx, "Opening Mystx " + toolTab)
-            } else null
-        }
-        if (rawCmd.equals("run", ignoreCase = true) || rawCmd.startsWith("run ", ignoreCase = true)) {
-            val recipe = rawCmd.substring(3).trim().lowercase(Locale.ROOT)
-            if (!MystxToolsStore.validName(recipe)) return null
-            return if (safeStartActivity(context, MystxToolsActivity.createIntent(context, "Commands", recipe))) {
-                BangActionResult(bangIdx, "Opening command runner")
-            } else null
-        }
-
-        // !find <filename> opens a private search UI, using granted folders only.
-        if (rawCmd.equals("find", ignoreCase = true) || rawCmd.startsWith("find ", ignoreCase = true)) {
-            val query = rawCmd.substring(4).trim()
-            if (query.isBlank() || query.length > 200) return null
-            return if (safeStartActivity(context, QuickFileSearchActivity.createIntent(context, query))) {
-                BangActionResult(bangIdx, "Opening file search…")
-            } else null
-        }
-
-        // Contact writes are explicit. Require a valid number and an actual name.
-        // When permissions are missing the Mystx action sheet requests them, rather
-        // than silently sending the user to the external Contacts editor.
-        if (rawCmd.startsWith("numsave", ignoreCase = true)) {
-            val args = rawCmd.substring(7).trim()
-            val match = Regex("""^(\+?[0-9]{7,15})\s+(.+)$""").matchEntire(args)
-                ?: Regex("""^(\+?[0-9]{7,15})([\p{L}].*)$""").matchEntire(args)
-                ?: return null
-            val phone = SmartTextClassifier.normalizePhone(match.groupValues[1]) ?: return null
-            val name = match.groupValues[2].trim()
-            if (name.isBlank() || name.length > 120) return null
-            when (SmartContactStore.save(context, name, phone)) {
-                SmartContactStore.Result.SAVED -> return BangActionResult(bangIdx, "Saved contact: $name ✓")
-                SmartContactStore.Result.EXISTS -> return BangActionResult(bangIdx, "Number is already saved")
-                SmartContactStore.Result.PERMISSION_REQUIRED -> {
-                    val intent = SmartTextActionsActivity.createIntent(context, "$name — $phone")
-                        .putExtra(SmartTextActionsActivity.EXTRA_PHONE, phone)
-                        .putExtra(SmartTextActionsActivity.EXTRA_NAME, name)
-                    // Keep the typed command if opening the permission UI fails.
-                    return if (safeStartActivity(context, intent)) {
-                        BangActionResult(bangIdx, "Review and grant Contacts access to save")
-                    } else null
+        // 1. !numsave1234567890name  OR  !numsave 1234567890 nava  OR  ! numsave 1234567890 nava
+        val numSaveRegex = Regex("""^numsave\s*([+0-9]{7,15})\s*(.+)$""", RegexOption.IGNORE_CASE)
+        numSaveRegex.find(rawCmd)?.let { m ->
+            val phone = m.groupValues[1].trim()
+            val name = m.groupValues[2].trim()
+            if (name.isNotBlank()) {
+                if (saveContactDirectly(context, name, phone)) {
+                    return BangActionResult(bangIdx, "Saved contact: $name ($phone) ✓")
                 }
-                SmartContactStore.Result.INVALID, SmartContactStore.Result.FAILED -> return null
+                val intent = Intent(ContactsContract.Intents.Insert.ACTION).apply {
+                    type = ContactsContract.RawContacts.CONTENT_TYPE
+                    putExtra(ContactsContract.Intents.Insert.PHONE, phone)
+                    putExtra(ContactsContract.Intents.Insert.NAME, name)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (safeStartActivity(context, intent)) {
+                    return BangActionResult(bangIdx, "Save contact: $name ($phone)")
+                }
             }
+            return null
         }
 
         // 2. !wa 9876543210
@@ -502,6 +462,40 @@ object MystxPowerEngine {
             } ?: return false
             torchEnabled = !torchEnabled
             cm.setTorchMode(cameraId, torchEnabled)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun saveContactDirectly(context: Context, name: String, phone: String): Boolean {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS)
+            != PackageManager.PERMISSION_GRANTED
+        ) return false
+        return try {
+            val ops = ArrayList<ContentProviderOperation>()
+            ops.add(
+                ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                    .build()
+            )
+            ops.add(
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name)
+                    .build()
+            )
+            ops.add(
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                    .build()
+            )
+            context.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
             true
         } catch (_: Exception) {
             false

@@ -1,14 +1,15 @@
-# Mystx OCR and access update
+# Mystx v16 with the OCR upgrade
 
-This update is based on the supplied v.16 source archive. It implements the agreed first
-milestone: reliable local extraction, keyboard-free OCR entry points, and consistent access
-checks. Omni and Flow remain later milestones.
+This branch keeps the original v.16 dashboard, command set and Vault tags.
+The only new tools are the OCR controls. The existing pass, account and reward
+checks remain in place. Updating does not delete user data. Files saved only
+in the temporary Drop tool should be exported before updating.
 
 ## User-visible changes
 
 - Super Lens now includes **Extract**, an on-device text extraction and copy mode. Copy
-  before a result runs real OCR rather than copying only accessibility text. No AI key or
-  cloud request is needed for extraction; the existing premium access policy still applies.
+  before a result runs local recognition. Extraction needs no AI key or cloud request.
+  The existing premium access policy still applies.
 - Existing Translate, Solve, Summary, Reply, QR, single-tilde suggestions, and double-tilde
   activation remain. The tilde suggestion bar also includes Extract.
 - The selection surface displays a frozen screenshot. Crop coordinates are mapped to the
@@ -18,7 +19,7 @@ checks. Omni and Flow remain later milestones.
   translation target language. Hindi uses the bundled ML Kit Devanagari model.
 - Extraction retains recognized line breaks, repeated values, case, and symbol-only text.
   It does not silently cut the result to 18/24 blocks. AI requests have a separate explicit
-  input budget; dense translations use a full scrollable result instead of dropping bubbles.
+  input budget. Dense translations use a full scrollable result.
 - A processing action can be cancelled. Closing, changing screen, locking, or rotating
   prevents obsolete results from being displayed or copied.
 - **Mystx Edge** is an optional OCR-only handle in Settings. It is disabled by default and
@@ -26,8 +27,8 @@ checks. Omni and Flow remain later milestones.
 - **Mystx OCR** can be added through Android Quick Settings editing. It unlocks the device
   when necessary, collapses the shade, and requests the same extraction session without
   launching MainActivity.
-- Dashboard access time updates while visible. Access checks also cover fresh AI invocations
-  that would otherwise return a cached answer.
+- Extract scans the full screen. Tap or drag to select words, or use **Select all**
+  and **Copy**. Lens highlights visible app text when available.
 
 ## Capture, privacy, and lifecycle
 
@@ -38,9 +39,9 @@ fallback; it is not presented as image OCR.
 
 Every entry point goes through the same Lens owner. It checks entitlement before capture,
 waits for an observed stable application window, and checks entitlement/context again
-before a new action. A cancelled or failed capture is not silently replaced with a different
-text source on modern Android. Capture failures distinguish unsupported Android, missing
-capability, secure windows, rate limiting, and platform failures.
+before a new action. If a recoverable capture failure occurs, Lens can use visible text from the same
+verified window and tells the user when it does. A protected window or a denied
+screenshot permission blocks that fallback.
 
 Screen checks cover device lock, sensitive packages, password fields, and visible window
 context. Secure-window protection is respected. Existing banking/UPI service auto-disable
@@ -80,8 +81,8 @@ Timed Pro plans retain their expiry. Malformed nonblank expiry values do not bec
 Pro. Genuine absent/null legacy expiry retains its existing compatibility meaning.
 
 A clock anomaly affecting a timed Pro plan is distinguished from ordinary free access.
-Recovery requires corrected device time and a fresh successful profile refresh with usable
-HTTPS server time; a cached profile cannot clear the verification state. Existing server
+Recovery requires corrected device time and a successful profile refresh with usable
+HTTPS server time. The dashboard requests a refresh when it resumes. Existing server
 prices, payment verification endpoints, plan fields, and hosted quotas are preserved.
 
 Client checks are not cryptographic proof of a reward and cannot make a modified APK
@@ -109,7 +110,8 @@ Use the project's pinned Gradle/Android plugin/Kotlin versions and Android SDK 3
 The source retains the original release-signing environment contract and server
 configuration. No signing keys or build-environment proxy settings are included.
 
-The accompanying validation report records the actual final command results. Added tests
+The validation report covers the original source delivery. GitHub Actions runs the
+current release checks. Automated tests
 cover crop ownership/scales, text retention, cancellation lifetime, stale overlay responses,
 OCR-only shortcut dispatch, bounded settings, expiry/boot/clock behavior, and reward callback
 deduplication. They do not establish real-device OCR accuracy or live payment/ad correctness.

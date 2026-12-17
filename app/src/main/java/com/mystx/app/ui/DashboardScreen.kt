@@ -61,13 +61,7 @@ import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.components.MystPill
 import com.mystx.app.ui.components.MystStatTile
 import com.mystx.app.ui.components.MystTonalButton
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -184,7 +178,6 @@ fun DashboardScreen(
     onOpenCommunity: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var isServiceEnabled by remember { mutableStateOf(checkServiceEnabled(context)) }
     var keyCount by remember { mutableIntStateOf(0) }
@@ -231,31 +224,6 @@ fun DashboardScreen(
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var accessStatus by remember(context) {
-        mutableStateOf(AccessGateManager.snapshot(context).statusNow())
-    }
-    var verifyingPro by remember { mutableStateOf(false) }
-    var verificationMessage by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(lifecycleOwner, context) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            AccessGateManager.changes.collectLatest {
-                val snapshot = withContext(Dispatchers.IO) { AccessGateManager.snapshot(context) }
-                while (currentCoroutineContext().isActive) {
-                    val current = snapshot.statusNow()
-                    accessStatus = current
-                    if (snapshot.needsExpiryCheckpoint(current)) {
-                        // Persist expiry once. Ordinary ticks use only the in-memory clock
-                        // snapshot; no polling of preferences, profile, or the ad service.
-                        withContext(Dispatchers.IO) { AccessGateManager.snapshot(context) }
-                        break
-                    }
-                    if (!snapshot.hasCountdown) break
-                    delay(1_000L)
-                }
-            }
-        }
-    }
-
     DisposableEffect(context) {
         val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
         val listener = AccessibilityManager.AccessibilityStateChangeListener {
@@ -288,8 +256,8 @@ fun DashboardScreen(
     }
 
     val noData = stringResource(R.string.dashboard_no_data)
-    val isProUser = accessStatus.isPro
-    val passRemaining = AccessGateManager.formatRemainingPass(accessStatus.remainingPassMs)
+    val isProUser = AccessGateManager.isPro(context)
+    val passRemaining = AccessGateManager.remainingPassFormatted(context)
 
     activePopupAnnouncement?.let { pop ->
         AlertDialog(
@@ -621,7 +589,7 @@ fun DashboardScreen(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
-                        text = if (isProUser || accessStatus.requiresProVerification) "Mystx Pro" else "AI Access",
+                        text = if (isProUser) "Mystx Pro" else "AI Access",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -629,9 +597,7 @@ fun DashboardScreen(
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = when {
-                            isProUser -> "No ads · ${mystxAiUsage.dailyLimit} Built-in AI requests/day active"
-                            accessStatus.requiresProVerification -> verificationMessage
-                                ?: "Device time changed. Check automatic date and time, then verify Pro online."
+                            isProUser -> "No ads · 500 Built-in AI requests/day active"
                             passRemaining != null -> "6h free pass active · $passRemaining"
                             else -> "Watch 1 video for 6h free, or unlock Pro"
                         },
@@ -642,52 +608,19 @@ fun DashboardScreen(
                 MystPill(
                     text = when {
                         isProUser -> "PRO"
-                        accessStatus.requiresProVerification -> "VERIFY PRO"
                         passRemaining != null -> "6H PASS"
                         else -> "FREE"
                     }
                 )
             }
-            if (accessStatus.requiresProVerification) {
-                Spacer(modifier = Modifier.height(12.dp))
-                MystTonalButton(
-                    text = if (verifyingPro) "Verifying…" else "Verify Pro",
-                    enabled = !verifyingPro,
-                    onClick = {
-                        if (!verifyingPro) {
-                            verifyingPro = true
-                            verificationMessage = null
-                            coroutineScope.launch {
-                                try {
-                                    val refreshed = withContext(Dispatchers.IO) {
-                                        MystxCloudClient.syncProfile(context)
-                                        AccessGateManager.snapshot(context).statusNow()
-                                    }
-                                    accessStatus = refreshed
-                                    mystxAiUsage = MystxCloudClient.getDailyUsage(context)
-                                    if (refreshed.requiresProVerification) {
-                                        verificationMessage = "Could not verify Pro. Check automatic date and time and your connection, then try again."
-                                    }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (_: Exception) {
-                                    verificationMessage = "Could not verify Pro right now. Please try again."
-                                } finally {
-                                    verifyingPro = false
-                                }
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else if (!isProUser) {
+            if (!isProUser) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     MystTonalButton(
-                        text = if (passRemaining != null) "Renew 6h" else "Watch 6h Ad",
+                        text = if (passRemaining != null) "Extend 6h" else "Watch 6h Ad",
                         onClick = { AccessGateManager.launchUnlockPrompt(context) },
                         modifier = Modifier.weight(1f)
                     )
@@ -815,15 +748,6 @@ fun DashboardScreen(
                 )
             }
         }
-
-        MystTonalButton(
-            text = "Mystx Tools · Drop, History, Profile, Commands",
-            onClick = {
-                try { context.startActivity(com.mystx.app.ui.tools.MystxToolsActivity.createIntent(context)) }
-                catch (_: Exception) {}
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
 
         // Sleek clickable PDF Reader row (no bloated giant button)
         Surface(

@@ -106,7 +106,6 @@ class MystxVaultStore(private val context: Context) {
         val manual = getAllItems().filter { it.tag.equals(normalized, ignoreCase = true) }
 
         val combined = when (normalized) {
-            "@profile" -> MystxToolsStore.profileItems(context)
             "@mail" -> {
                 val deviceEmails = getDeviceEmails()
                 val seen = manual.map { it.value.lowercase(Locale.ROOT) }.toHashSet()
@@ -129,7 +128,7 @@ class MystxVaultStore(private val context: Context) {
 
     fun getAvailableAtTags(): List<String> {
         val custom = getAllItems().map { it.tag }
-        val builtIn = listOf("@profile", "@mail", "@phone", "@upi", "@upiqr", "@resume", "@addr", "@pan", "@date", "@time", "@split")
+        val builtIn = listOf("@mail", "@phone", "@upi", "@upiqr", "@resume", "@addr", "@pan", "@date", "@time", "@split")
         return (builtIn + custom).distinct()
     }
 
