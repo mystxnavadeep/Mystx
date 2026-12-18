@@ -43,3 +43,42 @@ jobs:
             app/build/reports/lint-results-release.*
           if-no-files-found: warn
           retention-days: 7
+
+  preview-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb
+        with:
+          cache-read-only: true
+      - name: Build the isolated preview APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assemblePreview --no-daemon --build-cache --stacktrace -PunityTestMode=true
+      - name: Launch the preview on Android 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo chmod a+rw /dev/kvm
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager "emulator" "$image"
+          echo no | avdmanager create avd --force --name smoke --package "$image"
+          emulator -avd smoke -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done' || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell input keyevent 82
+          adb install app/build/outputs/apk/preview/app-preview.apk
+          adb logcat -c
+          adb shell am start -W -n com.mystx.app.preview/com.mystx.app.MainActivity
+          sleep 8
+          adb logcat -b crash -d
+          adb shell pidof com.mystx.app.preview
+          adb shell dumpsys activity activities | grep -E '(topResumedActivity|mResumedActivity).*com[.]mystx[.]app[.]preview/.*MainActivity'

@@ -172,3 +172,12 @@ dependencies {
 }
 
 
+
+// The side-by-side preview has no Firebase client. Keep the production JSON
+// exclusive to the registered app ID. Enable preview services only when a
+// separate preview client configuration has been supplied.
+if (!file("src/preview/google-services.json").isFile) {
+    tasks.matching { it.name == "processPreviewGoogleServices" }.configureEach {
+        enabled = false
+    }
+}

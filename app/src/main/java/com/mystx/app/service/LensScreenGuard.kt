@@ -166,10 +166,8 @@ internal class LensWindowPrivacyInspector(
 
                 val state = WindowSignalState()
                 if (windowTitle != null) {
-                    when (state.inspectTextCue(windowTitle, isInput = false, isButton = false)) {
-                        Result.CLEAR -> Unit
-                        other -> return other
-                    }
+                    val result = state.inspectTextCue(windowTitle, isInput = false, isButton = false)
+                    if (result != Result.CLEAR) return result
                 }
 
                 var windowNodesRemaining = nodesPerWindow
@@ -306,38 +304,28 @@ internal class LensWindowPrivacyInspector(
         ): Result {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 node.paneTitle?.let { pane ->
-                    when (inspectTextCue(pane, isInput = false, isButton = false, hasOtpViewId = hasOtpViewId)) {
-                        Result.CLEAR -> Unit
-                        other -> return other
-                    }
+                    val result = inspectTextCue(pane, isInput = false, isButton = false, hasOtpViewId = hasOtpViewId)
+                    if (result != Result.CLEAR) return result
                 }
                 node.tooltipText?.let { tip ->
-                    when (inspectTextCue(tip, isInput = isInput, isButton = isButton, hasOtpViewId = hasOtpViewId)) {
-                        Result.CLEAR -> Unit
-                        other -> return other
-                    }
+                    val result = inspectTextCue(tip, isInput = isInput, isButton = isButton, hasOtpViewId = hasOtpViewId)
+                    if (result != Result.CLEAR) return result
                 }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 node.stateDescription?.let { stateDesc ->
-                    when (inspectTextCue(stateDesc, isInput = isInput, isButton = isButton, hasOtpViewId = hasOtpViewId)) {
-                        Result.CLEAR -> Unit
-                        other -> return other
-                    }
+                    val result = inspectTextCue(stateDesc, isInput = isInput, isButton = isButton, hasOtpViewId = hasOtpViewId)
+                    if (result != Result.CLEAR) return result
                 }
             }
             node.contentDescription?.let { desc ->
-                when (inspectTextCue(desc, isInput = isInput, isButton = isButton, hasOtpViewId = hasOtpViewId)) {
-                    Result.CLEAR -> Unit
-                    other -> return other
-                }
+                val result = inspectTextCue(desc, isInput = isInput, isButton = isButton, hasOtpViewId = hasOtpViewId)
+                if (result != Result.CLEAR) return result
             }
             if (!isInput) {
                 node.text?.let { text ->
-                    when (inspectTextCue(text, isInput = false, isButton = isButton, hasOtpViewId = hasOtpViewId)) {
-                        Result.CLEAR -> Unit
-                        other -> return other
-                    }
+                    val result = inspectTextCue(text, isInput = false, isButton = isButton, hasOtpViewId = hasOtpViewId)
+                    if (result != Result.CLEAR) return result
                 }
             }
             return Result.CLEAR
