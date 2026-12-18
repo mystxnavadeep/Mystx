@@ -1885,7 +1885,8 @@ class AssistantService : AccessibilityService() {
         ocrEdgeHandle?.destroy()
         ocrEdgeHandle = OcrEdgeHandleController(
             this,
-            getSharedPreferences("settings", Context.MODE_PRIVATE)
+            getSharedPreferences("settings", Context.MODE_PRIVATE),
+            onEnabledChanged = ::refreshOcrShortcutState
         ) { OcrShortcutBroker.request(OcrShortcutBroker.Source.EDGE) }
         OcrShortcutBroker.attach(
             owner = this,
@@ -1935,6 +1936,7 @@ class AssistantService : AccessibilityService() {
         val eligible = isConnectedLive && lensSessions != null &&
             lensSessions?.isActive != true &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            ocrEdgeHandle?.isEnabled == true &&
             lensScreenGuard?.inspect(requireKeyboardHidden = false) != null
         ocrEdgeHandle?.update(eligible)
         OcrShortcutBroker.notifyAvailabilityChanged()

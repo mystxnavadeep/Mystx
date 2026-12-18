@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 class OcrEdgeHandleController(
     private val context: Context,
     private val prefs: SharedPreferences,
+    private val onEnabledChanged: () -> Unit,
     private val onTap: () -> Unit
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -59,7 +60,10 @@ class OcrEdgeHandleController(
 
     private val refreshRunnable = Runnable { refresh() }
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (OcrEdgePreferences.isPreference(key)) {
+        if (key == null || key == OcrEdgePreferences.KEY_ENABLED) {
+            // Require fresh eligibility when re-enabled, even if the screen never changed.
+            onMain { if (!destroyed) onEnabledChanged() }
+        } else if (OcrEdgePreferences.isPreference(key)) {
             handler.removeCallbacks(refreshRunnable)
             handler.post(refreshRunnable)
         }
@@ -80,6 +84,9 @@ class OcrEdgeHandleController(
         prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         context.registerComponentCallbacks(componentCallbacks)
     }
+
+    val isEnabled: Boolean
+        get() = !destroyed && OcrEdgePreferences.read(prefs).enabled
 
     fun update(eligible: Boolean) {
         onMain {
