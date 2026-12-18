@@ -26,12 +26,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb
         with:
           cache-read-only: true
+      - name: Allocate and verify a version without publishing
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/test_release_version.py
+          code=$(python3 .github/scripts/release_version.py)
+          python3 .github/scripts/release_version.py --check "$code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
       - name: Run unit tests, release lint and unsigned release build
         run: |
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease \
             --no-daemon --build-cache --stacktrace --continue \
-            -PversionCode="${{ github.run_number }}" -PversionName="2.0.84-check.${{ github.run_number }}"
+            -PversionCode="${{ steps.candidate.outputs.code }}" -PversionName="2.0.84-check.${{ github.run_number }}"
       - name: Save unit test and lint reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -58,22 +67,39 @@ jobs:
       - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb
         with:
           cache-read-only: true
-      - name: Build the isolated preview APK
+      - name: Build the isolated preview and device tests
         run: |
           chmod +x gradlew
-          ./gradlew :app:assemblePreview --no-daemon --build-cache --stacktrace -PunityTestMode=true
-      - name: Launch the preview on Android 15
+          ./gradlew :app:assemblePreview :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --build-cache --stacktrace -PunityTestMode=true
+      - name: Launch the preview and verify native OCR on Android 15
         shell: bash
         run: |
           set -euo pipefail
-          sudo chmod a+rw /dev/kvm
+          sudo setfacl -m "u:$USER:rw" /dev/kvm || sudo chown "$USER" /dev/kvm
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           image='system-images;android-35;google_apis;x86_64'
           sdkmanager "emulator" "$image"
-          echo no | avdmanager create avd --force --name smoke --package "$image"
-          emulator -avd smoke -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          avdmanager create avd --force --name smoke --package "$image" --device pixel_5 --path "$ANDROID_AVD_HOME/smoke.avd" <<< no
+          if [[ ! -f "$ANDROID_AVD_HOME/smoke.ini" ]]; then
+            test -f "$ANDROID_AVD_HOME/smoke.avd/config.ini"
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/smoke.avd" > "$ANDROID_AVD_HOME/smoke.ini"
+          fi
+          emulator -list-avds | grep -Fx smoke
+          adb start-server
+          emulator -avd smoke -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -memory 2048 -cores 2 -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
           trap 'adb emu kill || true' EXIT
-          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done' || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do
+            if ! kill -0 "$emulator_pid" || (( SECONDS > 450 )); then
+              tail -80 "$RUNNER_TEMP/emulator.log"
+              exit 1
+            fi
+            sleep 3
+          done
           adb shell input keyevent 82
           adb install app/build/outputs/apk/preview/app-preview.apk
           adb logcat -c
@@ -82,3 +108,9 @@ jobs:
           adb logcat -b crash -d
           adb shell pidof com.mystx.app.preview
           adb shell dumpsys activity activities | grep -E '(topResumedActivity|mResumedActivity).*com[.]mystx[.]app[.]preview/.*MainActivity'
+          adb shell am force-stop com.mystx.app.preview
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          timeout 120 adb shell am instrument -w -e class com.mystx.app.service.LensDeviceTest \
+            com.mystx.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/ocr-test.log"
+          grep -F 'OK (1 test)' "$RUNNER_TEMP/ocr-test.log"

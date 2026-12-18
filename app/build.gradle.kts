@@ -13,6 +13,7 @@ android {
     defaultConfig {
         applicationId = "com.mystx.app"
         minSdk = 23
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 36
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("versionName") as String?) ?: "$baseVersion-dev"
@@ -166,12 +167,12 @@ dependencies {
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("com.unity3d.ads:unity-ads:4.16.2")
 
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("junit:junit:4.13.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("androidx.test:core-ktx:1.7.0")
 }
-
-
 
 // The side-by-side preview has no Firebase client. Keep the production JSON
 // exclusive to the registered app ID. Enable preview services only when a
