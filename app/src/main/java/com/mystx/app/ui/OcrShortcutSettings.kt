@@ -30,6 +30,7 @@ import com.mystx.app.R
 import com.mystx.app.service.ocr.OcrEdgePreferences
 import com.mystx.app.service.ocr.OcrEdgeSettings
 import com.mystx.app.service.ocr.OcrEdgeSide
+import com.mystx.app.service.ocr.OcrShortcutBroker
 import com.mystx.app.ui.components.MystCard
 import kotlin.math.roundToInt
 
@@ -37,7 +38,7 @@ import kotlin.math.roundToInt
 @Composable
 fun OcrShortcutSettings(prefs: SharedPreferences) {
     var settings by remember(prefs) { mutableStateOf(OcrEdgePreferences.read(prefs)) }
-    val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    val supported = OcrShortcutBroker.supportsScreenText(Build.VERSION.SDK_INT)
 
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -63,7 +64,10 @@ fun OcrShortcutSettings(prefs: SharedPreferences) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = stringResource(R.string.ocr_shortcuts_description),
+            text = stringResource(
+                if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) R.string.ocr_shortcuts_android_10
+                else R.string.ocr_shortcuts_description
+            ),
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

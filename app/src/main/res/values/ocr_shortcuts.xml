@@ -2,6 +2,7 @@
 <resources>
     <string name="ocr_shortcuts_title">Screen text (OCR)</string>
     <string name="ocr_shortcuts_description">Extract and copy text on your device. This shortcut opens OCR only and does not use an AI provider or API key.</string>
+    <string name="ocr_shortcuts_android_10">On Android 10, select and copy visible text provided by the app. Reading text inside images on your screen requires Android 11 or later.</string>
     <string name="ocr_edge_title">OCR edge handle</string>
     <string name="ocr_edge_description">Tap the small handle to select screen text. Drag it up or down to move it.</string>
     <string name="ocr_edge_side">Screen side</string>
@@ -20,8 +21,8 @@
     <string name="ocr_tile_busy_short">Mystx is busy</string>
     <string name="ocr_tile_service_off">Enable the Mystx accessibility service to use OCR.</string>
     <string name="ocr_tile_service_off_short">Accessibility service is off</string>
-    <string name="ocr_tile_unsupported">Screen capture for this shortcut needs Android 11 or later.</string>
-    <string name="ocr_tile_unsupported_short">Requires Android 11+</string>
+    <string name="ocr_tile_unsupported">Screen text shortcuts need Android 10 or later.</string>
+    <string name="ocr_tile_unsupported_short">Requires Android 10+</string>
     <string name="ocr_tile_paused">Mystx is paused</string>
     <string name="ocr_tile_screen_unavailable">OCR is unavailable on this screen.</string>
     <string name="ocr_tile_screen_unavailable_short">Unavailable on this screen</string>

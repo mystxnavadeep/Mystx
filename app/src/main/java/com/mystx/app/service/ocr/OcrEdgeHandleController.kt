@@ -117,7 +117,7 @@ class OcrEdgeHandleController(
     private fun refresh() {
         if (destroyed) return
         val settings = OcrEdgePreferences.read(prefs)
-        if (!eligible || !settings.enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+        if (!eligible || !settings.enabled || !OcrShortcutBroker.supportsScreenText(Build.VERSION.SDK_INT)) {
             removeHandle()
             return
         }

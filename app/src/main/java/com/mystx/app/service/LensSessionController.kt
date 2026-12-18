@@ -64,21 +64,16 @@ class LensSessionController(
     private var previousKeyboardMode: Int? = null
     private var closed = false
 
-    /** Called on the main thread. Shortcuts require pixel OCR; old typed Lens retains its fallback. */
+    /** Called on the main thread. Android 10 uses the same guarded visible text path for every entry point. */
     fun open(
         initialMode: LensMode,
-        initialLangOverride: String? = null,
-        allowScreenTextFallback: Boolean = true
+        initialLangOverride: String? = null
     ): LaunchResult {
         if (closed) return LaunchResult.UNAVAILABLE
         if (isActive) return LaunchResult.BUSY
         if (!AccessGateManager.hasAiAccess(service)) {
             AccessGateManager.launchUnlockPrompt(service)
             return LaunchResult.LOCKED
-        }
-        if (!allowScreenTextFallback && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            message("Screen OCR requires Android 11 or later.")
-            return LaunchResult.UNAVAILABLE
         }
 
         isActive = true

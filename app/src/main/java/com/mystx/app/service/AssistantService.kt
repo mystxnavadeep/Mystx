@@ -1893,14 +1893,14 @@ class AssistantService : AccessibilityService() {
             availability = {
                 when {
                     !isConnectedLive || lensSessions == null -> OcrShortcutBroker.Availability.SERVICE_OFF
-                    Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> OcrShortcutBroker.Availability.CAPTURE_UNSUPPORTED
+                    !OcrShortcutBroker.supportsScreenText(Build.VERSION.SDK_INT) -> OcrShortcutBroker.Availability.CAPTURE_UNSUPPORTED
                     lensSessions?.isActive == true -> OcrShortcutBroker.Availability.BUSY
                     else -> OcrShortcutBroker.Availability.READY
                 }
             },
             onRequest = { _ ->
                 // Edge and the tile exclusively open OCR extraction, never AI commands or Vault.
-                when (lensSessions?.open(LensMode.EXTRACT, allowScreenTextFallback = false)) {
+                when (lensSessions?.open(LensMode.EXTRACT)) {
                     LensSessionController.LaunchResult.ACCEPTED -> OcrShortcutBroker.RequestResult.ACCEPTED
                     LensSessionController.LaunchResult.BUSY -> OcrShortcutBroker.RequestResult.BUSY
                     LensSessionController.LaunchResult.LOCKED -> OcrShortcutBroker.RequestResult.ACCEPTED
@@ -1935,7 +1935,7 @@ class AssistantService : AccessibilityService() {
     private fun refreshOcrShortcutState() {
         val eligible = isConnectedLive && lensSessions != null &&
             lensSessions?.isActive != true &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            OcrShortcutBroker.supportsScreenText(Build.VERSION.SDK_INT) &&
             ocrEdgeHandle?.isEnabled == true &&
             lensScreenGuard?.inspect(requireKeyboardHidden = false) != null
         ocrEdgeHandle?.update(eligible)
@@ -1966,7 +1966,7 @@ class AssistantService : AccessibilityService() {
     private fun launchSuperLensSession(initialLangOverride: String?, initialMode: LensMode, after: Job? = null) {
         serviceScope.launch(Dispatchers.Main.immediate) {
             after?.join()
-            lensSessions?.open(initialMode, initialLangOverride, allowScreenTextFallback = true)
+            lensSessions?.open(initialMode, initialLangOverride)
         }
     }
 

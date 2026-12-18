@@ -110,7 +110,7 @@ class OcrQuickSettingsTileService : TileService() {
     }
 
     private fun effectiveAvailability(): OcrShortcutBroker.Availability =
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+        if (!OcrShortcutBroker.supportsScreenText(Build.VERSION.SDK_INT)) {
             OcrShortcutBroker.Availability.CAPTURE_UNSUPPORTED
         } else {
             OcrShortcutBroker.availability()

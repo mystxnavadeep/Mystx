@@ -10,6 +10,9 @@ import java.util.concurrent.CopyOnWriteArraySet
  * shade/window readiness, and the single active OCR session.
  */
 object OcrShortcutBroker {
+    // Android 10 can select visible accessibility text. Android 11 adds pixels.
+    fun supportsScreenText(api: Int): Boolean = api >= android.os.Build.VERSION_CODES.Q
+
     enum class Source { EDGE, QUICK_SETTINGS }
 
     enum class Availability {

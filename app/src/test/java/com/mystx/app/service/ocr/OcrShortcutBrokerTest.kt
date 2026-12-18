@@ -27,6 +27,12 @@ class OcrShortcutBrokerTest {
     }
 
     @Test
+    fun visibleTextShortcutsStartOnAndroid10() {
+        assertFalse(OcrShortcutBroker.supportsScreenText(28))
+        for (api in 29..37) assertTrue(OcrShortcutBroker.supportsScreenText(api))
+    }
+
+    @Test
     fun disconnectedShortcutCannotStartCapture() {
         assertEquals(OcrShortcutBroker.Availability.SERVICE_OFF, OcrShortcutBroker.availability())
         assertEquals(

@@ -121,16 +121,17 @@ fun QuickStartScreen(
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var notificationDenied by remember { mutableStateOf(false) }
     val notifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        notificationDenied = !granted
         notificationsGranted = granted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
     }
     var shortcutEnabled by remember { mutableStateOf(isMystxAccessibilityShortcutEnabled(context)) }
     var openedShortcutSettings by remember { mutableStateOf(false) }
     var userConfirmedShortcut by remember { mutableStateOf(false) }
     val shortcutReady = shortcutEnabled || userConfirmedShortcut
-    val allRequiredPermissionsGranted = serviceEnabled && shortcutReady && notificationsGranted
     var batteryOk by remember {
         mutableStateOf(
             try {
@@ -205,7 +206,7 @@ fun QuickStartScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (allRequiredPermissionsGranted && step >= 2) {
+                if (serviceEnabled && step >= 2) {
                     TextButton(onClick = onComplete) {
                         Text(
                             text = "Skip",
@@ -226,7 +227,7 @@ fun QuickStartScreen(
                     number = "1",
                     label = "Permission",
                     active = step == 1,
-                    done = allRequiredPermissionsGranted,
+                    done = serviceEnabled,
                     onClick = { step = 1 },
                     modifier = Modifier.weight(1f)
                 )
@@ -235,7 +236,7 @@ fun QuickStartScreen(
                     label = "AI Setup",
                     active = step == 2,
                     done = keys.isNotEmpty() || step == 3,
-                    onClick = { if (allRequiredPermissionsGranted) step = 2 },
+                    onClick = { if (serviceEnabled) step = 2 },
                     modifier = Modifier.weight(1f)
                 )
                 StepIndicatorChip(
@@ -243,7 +244,7 @@ fun QuickStartScreen(
                     label = "5 Symbols",
                     active = step == 3,
                     done = false,
-                    onClick = { if (allRequiredPermissionsGranted) step = 3 },
+                    onClick = { if (serviceEnabled) step = 3 },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -266,7 +267,11 @@ fun QuickStartScreen(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Mystx uses Android Accessibility only to detect slash commands (like /fix or /heng) while you type and replace them with AI output. Passwords and banking fields are never read.",
+                        text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            context.getString(com.mystx.app.R.string.accessibility_disclosure_text)
+                        } else {
+                            "Mystx reads and replaces typed commands and reads visible app text for Lens and replies. Lens cannot capture images on this Android version. AI actions send the selected text to your chosen AI provider."
+                        },
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -374,7 +379,7 @@ fun QuickStartScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                 Text(
-                                    text = "UPI Quick Shortcut (Required)",
+                                    text = "UPI Quick Shortcut (Optional)",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -417,7 +422,7 @@ fun QuickStartScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                 Text(
-                                    text = "Allow Notifications (Required)",
+                                    text = "Notifications (Optional)",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -431,11 +436,16 @@ fun QuickStartScreen(
                                 )
                             }
                             MystTonalButton(
-                                text = "Allow",
+                                text = if (notificationDenied) "Settings" else "Allow",
                                 onClick = {
                                     try {
-                                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    } catch (_: Exception) {}
+                                        if (notificationDenied) {
+                                            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                                        } else {
+                                            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    } catch (_: Exception) { notificationDenied = true }
                                 }
                             )
                         }
@@ -443,29 +453,18 @@ fun QuickStartScreen(
                 }
 
                 MystGradientButton(
-                    text = if (allRequiredPermissionsGranted) {
-                        "Next: AI Setup →"
-                    } else if (!serviceEnabled) {
-                        "Enable Accessibility to Continue"
-                    } else if (!shortcutReady) {
-                        "Enable Any 1 Shortcut (Floating / Vol / Swipe)"
-                    } else {
-                        "Allow Notifications to Continue"
-                    },
+                    text = if (serviceEnabled) "Next: AI Setup →" else "Enable Accessibility to Continue",
                     onClick = {
-                        if (allRequiredPermissionsGranted) {
+                        if (serviceEnabled) {
                             step = 2
-                        } else if (!serviceEnabled) {
+                        } else {
                             try {
                                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                            } catch (_: Exception) {}
-                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            try {
-                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } catch (_: Exception) {}
+                            } catch (_: Exception) {
+                                android.widget.Toast.makeText(context, "Open Accessibility in Android Settings to enable Mystx.", android.widget.Toast.LENGTH_LONG).show()
+                            }
                         }
                     },
-                    enabled = allRequiredPermissionsGranted,
                     modifier = Modifier.fillMaxWidth()
                 )
             } else if (step == 2) {
