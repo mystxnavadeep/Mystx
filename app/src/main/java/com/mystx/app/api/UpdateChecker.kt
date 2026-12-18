@@ -10,7 +10,7 @@ import java.net.URL
 object UpdateChecker {
     private const val MAX_RESPONSE_CHARS = 256 * 1024
     private const val ALLOWED_RELEASE_URL_PREFIX = "https://github.com/mystxnavadeep/Mystx-Releases/releases/"
-    private val SEMVER_REGEX = Regex("^v?(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
+    private val SEMVER_REGEX = Regex("""^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-([a-zA-Z0-9.-]+))?$""")
 
     data class UpdateInfo(val version: String, val url: String, val body: String)
 
@@ -70,15 +70,17 @@ object UpdateChecker {
         val match = SEMVER_REGEX.find(version.trim()) ?: return null
         val major = match.groupValues[1].toIntOrNull() ?: return null
         val minor = match.groupValues[2].toIntOrNull() ?: return null
-        val patch = match.groupValues[3].toIntOrNull() ?: 0
+        val patch = match.groupValues[3].ifEmpty { "0" }.toIntOrNull() ?: return null
         return Triple(major, minor, patch)
     }
 
-    private fun isNewerVersion(latest: String, current: String): Boolean {
+    internal fun isNewerVersion(latest: String, current: String): Boolean {
         val l = parseVersion(latest) ?: return false
         val c = parseVersion(current) ?: return false
         if (l.first != c.first) return l.first > c.first
         if (l.second != c.second) return l.second > c.second
-        return l.third > c.third
+        if (l.third != c.third) return l.third > c.third
+        // Stable replaces the matching OCR prerelease, even with the same patch.
+        return "-ocr." in current && '-' !in latest
     }
 }

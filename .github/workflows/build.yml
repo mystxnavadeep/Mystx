@@ -34,8 +34,8 @@ on:
       - '.github/workflows/**'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'mystx-android-release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -114,7 +114,7 @@ jobs:
           fi
 
           VERSION_NAME="${TAG#v}"
-          VERSION_CODE=$(git rev-list --count HEAD)
+          VERSION_CODE=$(python3 .github/scripts/release_version.py)
 
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
@@ -337,6 +337,12 @@ jobs:
           else
             echo "- Maintenance and bug fixes" > "${RUNNER_TEMP}/release-changelog.md"
           fi
+
+      - name: Recheck the published upgrade floor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ needs.version.outputs.version_code }}
+        run: python3 .github/scripts/release_version.py --check "$VERSION_CODE"
 
       - name: Release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2

@@ -12,6 +12,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.mystx.app.BuildConfig
 import com.mystx.app.R
+import com.mystx.app.api.UpdateChecker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -35,35 +36,13 @@ class UpdateCheckWorker(
         private const val MAX_RESPONSE_CHARS = 1_048_576
         private const val PREFS_NAME = "update_check"
         private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_version"
-        private val SEMVER_REGEX = Regex("^v?(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
         private const val GITHUB_API_URL =
             "https://api.github.com/repos/mystxnavadeep/Mystx-Releases/releases/latest"
         private const val RELEASES_URL =
             "https://github.com/mystxnavadeep/Mystx-Releases/releases/latest"
 
-        private fun parseVersion(version: String): Triple<Int, Int, Int>? {
-            val match = SEMVER_REGEX.find(version.trim()) ?: return null
-            val major = match.groupValues[1].toIntOrNull() ?: return null
-            val minor = match.groupValues[2].toIntOrNull() ?: return null
-            val patch = match.groupValues[3].toIntOrNull() ?: 0
-            return Triple(major, minor, patch)
-        }
-
-        /**
-         * Compares dot-separated versions (e.g. "1.0.50" > "1.0.49").
-         * Returns true if [latest] is strictly newer than [current].
-         *
-         * Internal (rather than a private instance method) so it can be unit tested without
-         * constructing a Worker: a wrong answer here either spams an update notification on
-         * every run or silently never notifies.
-         */
-        internal fun isNewer(latest: String, current: String): Boolean {
-            val l = parseVersion(latest) ?: return false
-            val c = parseVersion(current) ?: return false
-            if (l.first != c.first) return l.first > c.first
-            if (l.second != c.second) return l.second > c.second
-            return l.third > c.third
-        }
+        internal fun isNewer(latest: String, current: String): Boolean =
+            UpdateChecker.isNewerVersion(latest, current)
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -126,12 +105,6 @@ class UpdateCheckWorker(
             connection.disconnect()
         }
     }
-
-    /**
-     * Compares semantic versions (e.g. "1.0.50" > "1.0.49").
-     * Returns true if [latest] is strictly newer than [current].
-     */
-    private fun isNewer(latest: String, current: String): Boolean = Companion.isNewer(latest, current)
 
     private fun alreadyNotified(version: String): Boolean {
         val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

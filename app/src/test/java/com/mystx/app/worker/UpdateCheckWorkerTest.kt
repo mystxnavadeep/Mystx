@@ -7,6 +7,14 @@ import org.junit.Test
 class UpdateCheckWorkerTest {
 
     @Test
+    fun matchingStableReleaseReplacesOcrPrereleaseOnly() {
+        assertTrue(UpdateCheckWorker.isNewer("v2.0.84", "2.0.84-ocr.6.2"))
+        assertFalse(UpdateCheckWorker.isNewer("2.0.83", "2.0.84-ocr.6.2"))
+        assertFalse(UpdateCheckWorker.isNewer("2.0.84", "2.0.84-preview"))
+        assertFalse(UpdateCheckWorker.isNewer("2.0.84-ocr.6.2", "2.0.84"))
+    }
+
+    @Test
     fun isNewer_detectsHigherPatch() {
         assertTrue(UpdateCheckWorker.isNewer("1.0.50", "1.0.49"))
         assertTrue(UpdateCheckWorker.isNewer("1.0.100", "1.0.99"))
