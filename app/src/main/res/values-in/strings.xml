@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Asisten Mystx</string>
-    <string name="accessibility_service_desc">Menyediakan penggantian teks berbasis AI di seluruh sistem saat perintah pemicu diketik.</string>
+    <string name="accessibility_service_desc">Mengganti teks saat perintah pemicu diketik, membaca teks jendela yang terlihat untuk Lens dan balasan, dan mengambil tangkapan layar hanya saat Anda memulai Lens atau OCR untuk OCR di perangkat. Teks untuk tindakan AI dikirim ke penyedia AI pilihan Anda.</string>
+    <string name="accessibility_disclosure_text">Mystx memerlukan akses aksesibilitas untuk membaca teks yang Anda ketik dan menggantinya saat Anda menggunakan perintah pemicu, serta untuk membaca teks jendela yang terlihat untuk Lens dan balasan. Saat Anda memulai Lens atau OCR, Mystx mengambil tangkapan layar dan menjalankan OCR di perangkat Anda, dan ekstraksi tetap berada di perangkat Anda. Jika Anda menggunakan tindakan AI, teks yang diketik atau dipilih untuk tindakan tersebut dikirim ke penyedia AI pilihan Anda.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Dasbor</string>

@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx アシスタント</string>
-    <string name="accessibility_service_desc">トリガーコマンドを入力すると、システム全体で AI によるテキスト置換を提供します。</string>
+    <string name="accessibility_service_desc">トリガーコマンドを入力するとテキストを置換し、Lens と返信のために表示されているウィンドウのテキストを読み取り、デバイス上の OCR 用に Lens または OCR を開始したときだけスクリーンショットを撮影します。AI アクション用のテキストは、選択した AI プロバイダーに送信されます。</string>
+    <string name="accessibility_disclosure_text">Mystx は、入力したテキストを読み取り、トリガーコマンドの使用時に置換し、Lens と返信のために表示されているウィンドウのテキストを読み取るために、アクセシビリティへのアクセスが必要です。Lens または OCR を開始すると、Mystx はスクリーンショットを撮影し、デバイス上で OCR を実行します。抽出結果はデバイス上に残ります。AI アクションを使用する場合、そのアクション用に入力または選択したテキストは、選択した AI プロバイダーに送信されます。</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">ダッシュボード</string>

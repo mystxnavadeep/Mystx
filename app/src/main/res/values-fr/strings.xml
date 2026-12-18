@@ -1,7 +1,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Assistant Mystx</string>
-    <string name="accessibility_service_desc">Fournit des remplacements de texte par IA à l\'échelle du système lorsque des commandes de déclenchement sont saisies.</string>
+    <string name="accessibility_service_desc">Remplace le texte lorsque vous saisissez des commandes de déclenchement, lit le texte visible des fenêtres pour Lens et les réponses, et prend une capture d’écran uniquement lorsque vous lancez Lens ou OCR pour l’OCR sur l’appareil. Le texte destiné aux actions d’IA est envoyé au fournisseur d’IA que vous avez choisi.</string>
+    <string name="accessibility_disclosure_text">Mystx a besoin de l’accès à l’accessibilité pour lire le texte que vous saisissez et le remplacer lorsque vous utilisez des commandes de déclenchement, ainsi que pour lire le texte visible des fenêtres pour Lens et les réponses. Lorsque vous lancez Lens ou OCR, Mystx prend une capture d’écran et exécute l’OCR sur votre appareil, et l’extraction reste sur votre appareil. Si vous utilisez une action d’IA, le texte saisi ou sélectionné pour cette action est envoyé au fournisseur d’IA que vous avez choisi.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Tableau de bord</string>

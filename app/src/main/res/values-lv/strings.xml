@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx palīgs</string>
-    <string name="accessibility_service_desc">Nodrošina sistēmas mēroga AI teksta aizstāšanu, kad tiek ierakstītas aktivizējošās komandas.</string>
+    <string name="accessibility_service_desc">Aizstāj tekstu, ierakstot aktivizēšanas komandas, nolasa redzamo logu tekstu Lens un atbildēm un uzņem ekrānšāviņu tikai tad, kad palaižat Lens vai OCR OCR veikšanai ierīcē. AI darbību teksts tiek nosūtīts jūsu izvēlētajam AI pakalpojumu sniedzējam.</string>
+    <string name="accessibility_disclosure_text">Mystx ir nepieciešama piekļuve pieejamībai, lai nolasītu jūsu ievadīto tekstu un aizstātu to, izmantojot aktivizēšanas komandas, kā arī lai nolasītu redzamo logu tekstu Lens un atbildēm. Kad palaižat Lens vai OCR, Mystx uzņem ekrānšāviņu un palaiž OCR jūsu ierīcē, un izvilkums paliek jūsu ierīcē. Ja izmantojat AI darbību, tai darbībai ievadītais vai atlasītais teksts tiek nosūtīts jūsu izvēlētajam AI pakalpojumu sniedzējam.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Informācijas panelis</string>

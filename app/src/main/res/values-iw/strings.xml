@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">העוזר של Mystx</string>
-    <string name="accessibility_service_desc">מספק החלפות טקסט מבוססות בינה מלאכותית ברמת המערכת בעת הקלדת פקודות הפעלה.</string>
+    <string name="accessibility_service_desc">מחליף טקסט בעת הקלדת פקודות הפעלה, קורא את טקסט החלונות הגלוי עבור Lens ותשובות, ומצלם צילום מסך רק כאשר אתם מפעילים את Lens או OCR לצורך OCR במכשיר. טקסט לפעולות בינה מלאכותית נשלח לספק הבינה המלאכותית שבחרתם.</string>
+    <string name="accessibility_disclosure_text">Mystx זקוק לגישה לנגישות כדי לקרוא את הטקסט שאתם מקלידים ולהחליפו בעת שימוש בפקודות הפעלה, ולקרוא את טקסט החלונות הגלוי עבור Lens ותשובות. כאשר אתם מפעילים את Lens או OCR, Mystx מצלם צילום מסך ומריץ OCR במכשיר שלכם, והחילוץ נשאר במכשיר שלכם. אם אתם משתמשים בפעולת בינה מלאכותית, הטקסט שהוקלד או נבחר עבור פעולה זו נשלח לספק הבינה המלאכותית שבחרתם.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">לוח בקרה</string>

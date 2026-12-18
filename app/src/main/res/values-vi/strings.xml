@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Trợ lý Mystx</string>
-    <string name="accessibility_service_desc">Cung cấp thay thế văn bản bằng AI trên toàn hệ thống khi nhập lệnh kích hoạt.</string>
+    <string name="accessibility_service_desc">Thay thế văn bản khi bạn nhập lệnh kích hoạt, đọc văn bản cửa sổ hiển thị được cho Lens và câu trả lời, và chỉ chụp ảnh màn hình khi bạn bắt đầu Lens hoặc OCR để thực hiện OCR trên thiết bị. Văn bản cho các hành động AI được gửi tới nhà cung cấp AI mà bạn chọn.</string>
+    <string name="accessibility_disclosure_text">Mystx cần quyền truy cập trợ năng để đọc văn bản bạn nhập và thay thế khi bạn sử dụng lệnh kích hoạt, đồng thời đọc văn bản cửa sổ hiển thị được cho Lens và câu trả lời. Khi bạn bắt đầu Lens hoặc OCR, Mystx chụp ảnh màn hình và chạy OCR trên thiết bị của bạn, và văn bản trích xuất vẫn nằm trên thiết bị của bạn. Nếu bạn sử dụng hành động AI, văn bản đã nhập hoặc đã chọn cho hành động đó sẽ được gửi tới nhà cung cấp AI mà bạn chọn.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Bảng điều khiển</string>

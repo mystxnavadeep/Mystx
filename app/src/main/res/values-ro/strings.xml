@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Asistent Mystx</string>
-    <string name="accessibility_service_desc">Oferă înlocuiri de text bazate pe IA la nivel de sistem atunci când sunt tastate comenzi de declanșare.</string>
+    <string name="accessibility_service_desc">Înlocuiește textul când tastezi comenzi de declanșare, citește textul vizibil al ferestrelor pentru Lens și răspunsuri și face o captură de ecran numai când pornești Lens sau OCR pentru OCR pe dispozitiv. Textul pentru acțiuni AI este trimis furnizorului AI ales de tine.</string>
+    <string name="accessibility_disclosure_text">Mystx are nevoie de acces la accesibilitate pentru a citi textul tastat și a-l înlocui atunci când folosești comenzi de declanșare, precum și pentru a citi textul vizibil al ferestrelor pentru Lens și răspunsuri. Când pornești Lens sau OCR, Mystx face o captură de ecran și rulează OCR pe dispozitiv, iar extragerea rămâne pe dispozitivul tău. Dacă folosești o acțiune AI, textul tastat sau selectat pentru acea acțiune este trimis furnizorului AI ales de tine.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Tablou de bord</string>

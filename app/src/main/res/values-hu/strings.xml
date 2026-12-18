@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx asszisztens</string>
-    <string name="accessibility_service_desc">Rendszerszintű AI-alapú szöveghelyettesítéseket biztosít, amikor triggerparancsokat gépel be.</string>
+    <string name="accessibility_service_desc">Szöveget helyettesít triggerparancsok beírásakor, olvassa a látható ablakszöveget a Lens és a válaszok számára, és csak akkor készít képernyőképet, amikor elindítja a Lens vagy OCR funkciót a készüléken történő OCR-hez. Az AI-műveletekhez használt szöveg a kiválasztott AI-szolgáltatóhoz kerül elküldésre.</string>
+    <string name="accessibility_disclosure_text">A Mystx-nek akadálymentességi hozzáférésre van szüksége ahhoz, hogy elolvassa a beírt szöveget, és triggerparancsok használatakor helyettesítse azt, valamint hogy elolvassa a látható ablakszöveget a Lens és a válaszok számára. Amikor elindítja a Lens vagy OCR funkciót, a Mystx képernyőképet készít, és a készülékén futtatja az OCR-t, a kivonat pedig a készülékén marad. Ha AI-műveletet használ, az adott művelethez beírt vagy kiválasztott szöveg a kiválasztott AI-szolgáltatóhoz kerül elküldésre.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Irányítópult</string>

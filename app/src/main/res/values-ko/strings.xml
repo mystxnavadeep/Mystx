@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx 어시스턴트</string>
-    <string name="accessibility_service_desc">트리거 명령어를 입력하면 시스템 전체에서 AI 기반 텍스트 대체를 제공합니다.</string>
+    <string name="accessibility_service_desc">트리거 명령어를 입력하면 텍스트를 대체하고, Lens와 답변을 위해 표시된 창 텍스트를 읽으며, 기기에서 OCR을 하기 위해 Lens나 OCR을 시작할 때만 스크린샷을 찍습니다. AI 작업용 텍스트는 선택한 AI 제공업체로 전송됩니다.</string>
+    <string name="accessibility_disclosure_text">Mystx는 입력한 텍스트를 읽고 트리거 명령어를 사용할 때 대체하며, Lens와 답변을 위해 표시된 창 텍스트를 읽기 위해 접근성 액세스가 필요합니다. Lens나 OCR을 시작하면 Mystx가 스크린샷을 찍고 기기에서 OCR을 실행하며, 추출 결과는 기기에 그대로 남습니다. AI 작업을 사용하면 해당 작업에 입력하거나 선택한 텍스트가 선택한 AI 제공업체로 전송됩니다.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">대시보드</string>

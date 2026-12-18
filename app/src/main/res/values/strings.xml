@@ -1,7 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx Assistant</string>
-    <string name="accessibility_service_desc">Provides system-wide AI text replacements when trigger commands are typed.</string>
+    <string name="accessibility_service_desc">Replaces text when you type trigger commands, reads visible window text for Lens and replies, and takes a screenshot only when you start Lens or OCR for on-device OCR. Text used for AI actions is sent to your chosen AI provider.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Dashboard</string>
@@ -268,6 +268,6 @@
 
     <string name="unknown_file_size">Unknown</string>
     <string name="accessibility_disclosure_title">Accessibility Service Required</string>
-    <string name="accessibility_disclosure_text">Mystx needs accessibility access to read the text you type and replace it with AI-generated text. We do not store or transmit this data anywhere other than to your chosen AI provider.</string>
+    <string name="accessibility_disclosure_text">Mystx needs accessibility access to read text you type and replace it when you use trigger commands, and to read visible window text for Lens and replies. When you start Lens or OCR, Mystx takes a screenshot and runs OCR on your device, and extraction stays on your device. If you use an AI action, the typed or selected text for that action is sent to the AI provider you chose.</string>
     <string name="accessibility_disclosure_agree">Agree and Continue</string>
 </resources>

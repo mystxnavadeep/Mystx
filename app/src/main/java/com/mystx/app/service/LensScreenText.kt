@@ -4,6 +4,16 @@ import android.graphics.Rect
 import kotlin.math.ceil
 import kotlin.math.floor
 
+/** Local selection can overlap a node. AI actions must never include a partial node. */
+internal fun lensFallbackForAction(
+    mode: LensMode,
+    crop: Rect,
+    blocks: List<ScreenTextBlock>
+): List<ScreenTextBlock> = when (mode) {
+    LensMode.EXTRACT, LensMode.QR_SCAN -> blocks
+    else -> blocks.filter { !it.bounds.isEmpty && crop.contains(it.bounds) }
+}
+
 /** Accessibility coordinates are display pixels, whereas the screenshot can be scaled. */
 internal fun mapScreenText(
     blocks: List<ScreenTextBlock>,

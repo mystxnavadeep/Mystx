@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx-assistent</string>
-    <string name="accessibility_service_desc">Biedt systeembrede AI-tekstvervangingen wanneer triggeropdrachten worden getypt.</string>
+    <string name="accessibility_service_desc">Vervangt tekst wanneer je triggeropdrachten typt, leest zichtbare venstertekst voor Lens en antwoorden, en maakt alleen een screenshot wanneer je Lens of OCR start voor OCR op het apparaat. Tekst voor AI-acties wordt naar de door jou gekozen AI-provider verzonden.</string>
+    <string name="accessibility_disclosure_text">Mystx heeft toegankelijkheidstoegang nodig om de tekst die je typt te lezen en te vervangen wanneer je triggeropdrachten gebruikt, en om zichtbare venstertekst voor Lens en antwoorden te lezen. Wanneer je Lens of OCR start, maakt Mystx een screenshot en voert OCR uit op je apparaat, en de extractie blijft op je apparaat. Als je een AI-actie gebruikt, wordt de voor die actie getypte of geselecteerde tekst naar de door jou gekozen AI-provider verzonden.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Dashboard</string>

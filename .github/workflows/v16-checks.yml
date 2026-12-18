@@ -1,0 +1,45 @@
+name: V16 verification
+
+on:
+  push:
+    branches: [ci/v16-production]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v16-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb
+        with:
+          cache-read-only: true
+      - name: Run unit tests, release lint and unsigned release build
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease \
+            --no-daemon --build-cache --stacktrace --continue \
+            -PversionCode="${{ github.run_number }}" -PversionName="2.0.84-check.${{ github.run_number }}"
+      - name: Save unit test and lint reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: v16-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            app/build/reports/tests/
+            app/build/test-results/
+            app/build/reports/lint-results-release.*
+          if-no-files-found: warn
+          retention-days: 7

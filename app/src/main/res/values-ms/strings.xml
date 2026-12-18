@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Pembantu Mystx</string>
-    <string name="accessibility_service_desc">Menyediakan penggantian teks berasaskan AI di seluruh sistem apabila arahan pencetus ditaip.</string>
+    <string name="accessibility_service_desc">Menggantikan teks apabila arahan pencetus ditaip, membaca teks tetingkap yang kelihatan untuk Lens dan balasan, dan mengambil tangkapan skrin hanya apabila anda memulakan Lens atau OCR untuk OCR pada peranti. Teks untuk tindakan AI dihantar kepada pembekal AI pilihan anda.</string>
+    <string name="accessibility_disclosure_text">Mystx memerlukan akses kebolehaksesan untuk membaca teks yang anda taip dan menggantikannya apabila anda menggunakan arahan pencetus, serta untuk membaca teks tetingkap yang kelihatan untuk Lens dan balasan. Apabila anda memulakan Lens atau OCR, Mystx mengambil tangkapan skrin dan menjalankan OCR pada peranti anda, dan pengekstrakan kekal pada peranti anda. Jika anda menggunakan tindakan AI, teks yang ditaip atau dipilih untuk tindakan itu dihantar kepada pembekal AI pilihan anda.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Papan Pemuka</string>

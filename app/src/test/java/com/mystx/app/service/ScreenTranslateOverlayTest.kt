@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -11,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
@@ -133,7 +135,40 @@ class ScreenTranslateOverlayTest {
         shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(expected, copiedText())
+        assertTrue(clipboard.primaryClipDescription?.extras
+            ?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
         assertNull(attachedRoot())
+        assertEquals(1, dismissals)
+    }
+
+    @Test
+    fun dismissRemovesPendingWindowExactlyOnceBeforeFirstAttachment() {
+        val realManager = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        var pending: View? = null
+        var removals = 0
+        val manager = object : WindowManager by realManager {
+            override fun addView(view: View, params: ViewGroup.LayoutParams) {
+                pending = view
+            }
+
+            override fun removeViewImmediate(view: View) {
+                assertSame(pending, view)
+                pending = null
+                removals++
+            }
+        }
+        val context = object : ContextWrapper(app) {
+            override fun getSystemService(name: String): Any? =
+                if (name == Context.WINDOW_SERVICE) manager else super.getSystemService(name)
+        }
+        overlay = ScreenTranslateOverlay(context, Handler(Looper.getMainLooper()))
+        val root = show()
+        assertSame(root, pending)
+        assertFalse(root.isAttachedToWindow)
+        overlay.dismiss()
+        overlay.dismiss()
+        assertNull(pending)
+        assertEquals(1, removals)
         assertEquals(1, dismissals)
     }
 

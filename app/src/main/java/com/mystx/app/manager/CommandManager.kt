@@ -38,7 +38,7 @@ class CommandManager(context: Context) {
     // Typed prefs reads can throw ClassCastException on a corrupted store; this runs on the
     // accessibility service's bind path, where an escape would kill the whole process (#125).
     private var aiCommandsSeeded =
-        try { prefs.getBoolean("ai_commands_seeded", false) } catch (_: Exception) { false }
+        try { prefs.getBoolean("ai_commands_seeded_v16", false) } catch (_: Exception) { false }
 
     companion object {
         const val DEFAULT_PREFIX = "?"
@@ -81,7 +81,10 @@ class CommandManager(context: Context) {
         "casual" to "Rewrite in a casual, friendly tone.",
         "emoji" to "Rewrite the text, inserting highly relevant emojis throughout. Always output actual unicode emojis.",
         "human" to "Rewrite to sound naturally human, not AI-generated. Never use emdashes or semicolons, use commas or periods instead. Drop AI clichés and filler phrases. Use contractions, everyday words, and varied sentence lengths. Keep all facts, names, and numbers intact.",
-        "reply" to "Generate a contextual reply to this message.",
+        "reply" to "Generate a contextual reply to this message."
+    )
+
+    private val translationDefinitions = listOf(
         "en" to "Translate the text into clear, natural English. Output only the translation.",
         "te" to "Translate the text into natural Telugu script. Output only the translation.",
         "hi" to "Translate the text into natural Hindi (Devanagari). Output only the translation.",
@@ -152,7 +155,14 @@ class CommandManager(context: Context) {
             .mapNotNull { arr.optJSONObject(it)?.optString("trigger")?.takeIf { t -> t.isNotEmpty() } }
             .toSet()
         var added = false
-        for ((name, prompt) in defaultAiDefinitions) {
+        // Older installs resolved these five shortcuts dynamically. Preserve edited
+        // commands, the user's prefix and any earlier deletions of other defaults.
+        val previouslySeeded = try { prefs.getBoolean("ai_commands_seeded", false) }
+            catch (_: ClassCastException) { false }
+        val definitions = if (previouslySeeded) translationDefinitions
+            else defaultAiDefinitions + translationDefinitions
+        for ((name, prompt) in definitions) {
+            if (arr.length() >= MAX_CUSTOM_COMMANDS) break
             val trigger = "$prefix$name"
             if (trigger !in existingTriggers) {
                 val obj = JSONObject()
@@ -168,7 +178,8 @@ class CommandManager(context: Context) {
             editor.putString("custom_commands", arr.toString())
             invalidateCache()
         }
-        editor.putBoolean("ai_commands_seeded", true).apply()
+        editor.putBoolean("ai_commands_seeded", true)
+            .putBoolean("ai_commands_seeded_v16", true).apply()
         aiCommandsSeeded = true
     }
 

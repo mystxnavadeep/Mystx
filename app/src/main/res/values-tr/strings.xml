@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx Asistanı</string>
-    <string name="accessibility_service_desc">Tetikleyici komutlar yazıldığında sistem genelinde AI tabanlı metin değiştirmeleri sağlar.</string>
+    <string name="accessibility_service_desc">Tetikleyici komutlar yazıldığında metni değiştirir, Lens ve yanıtlar için görünen pencere metnini okur ve yalnızca Lens veya OCR’ı cihazda OCR için başlattığınızda ekran görüntüsü alır. AI eylemlerine yönelik metin seçtiğiniz AI sağlayıcısına gönderilir.</string>
+    <string name="accessibility_disclosure_text">Mystx’in, yazdığınız metni okuyup tetikleyici komutları kullandığınızda değiştirmek ve Lens ile yanıtlar için görünen pencere metnini okumak üzere erişilebilirlik erişimine ihtiyacı vardır. Lens veya OCR’ı başlattığınızda Mystx bir ekran görüntüsü alır ve cihazınızda OCR’ı çalıştırır; çıkarılan metin cihazınızda kalır. Bir AI eylemi kullanırsanız, o eylem için yazılan veya seçilen metin seçtiğiniz AI sağlayıcısına gönderilir.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Panel</string>

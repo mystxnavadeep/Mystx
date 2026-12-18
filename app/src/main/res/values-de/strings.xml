@@ -1,7 +1,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx Assistent</string>
-    <string name="accessibility_service_desc">Bietet systemweite KI-Textersetzungen, wenn Auslösebefehle eingegeben werden.</string>
+    <string name="accessibility_service_desc">Ersetzt Text beim Eingeben von Auslösebefehlen, liest sichtbaren Fenstertext für Lens und Antworten und erstellt nur beim Starten von Lens oder OCR einen Screenshot für OCR auf dem Gerät. Text für KI-Aktionen wird an den von Ihnen gewählten KI-Anbieter gesendet.</string>
+    <string name="accessibility_disclosure_text">Mystx benötigt Zugriff auf die Bedienungshilfen, um den von Ihnen eingegebenen Text zu lesen und bei Verwendung von Auslösebefehlen zu ersetzen sowie sichtbaren Fenstertext für Lens und Antworten zu lesen. Wenn Sie Lens oder OCR starten, erstellt Mystx einen Screenshot und führt OCR auf Ihrem Gerät aus, und die Extraktion bleibt auf Ihrem Gerät. Wenn Sie eine KI-Aktion nutzen, wird der eingegebene oder ausgewählte Text für diese Aktion an den von Ihnen gewählten KI-Anbieter gesendet.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Dashboard</string>

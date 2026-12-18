@@ -30,6 +30,25 @@ class CommandManagerTest {
         commandManager = CommandManager(context)
     }
 
+    @Test
+    fun upgradeMigratesOnlyTranslationShortcutsOnceAndPreservesOverrides() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        commandManager.setTriggerPrefix("/")
+        val custom = JSONObject().put("trigger", "/en").put("prompt", "My custom prompt")
+        context.getSharedPreferences("commands", 0).edit()
+            .putBoolean("ai_commands_seeded", true)
+            .putString("custom_commands", JSONArray().put(custom).toString()).commit()
+        val upgraded = CommandManager(context)
+        assertEquals("My custom prompt", upgraded.findCommand("example/en")?.prompt)
+        assertEquals(1, upgraded.getCommands().count { it.trigger == "/en" })
+        for (suffix in listOf("te", "hi", "teng", "heng")) {
+            assertNotNull(upgraded.findCommand("example/$suffix"))
+        }
+        assertNull(upgraded.findCommand("example/fix"))
+        upgraded.removeCustomCommand("/te")
+        assertNull(CommandManager(context).findCommand("example/te"))
+    }
+
     // --- findCommand ---
 
     @Test

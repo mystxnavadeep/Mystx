@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx-avustin</string>
-    <string name="accessibility_service_desc">Tarjoaa järjestelmänlaajuisia AI-pohjaisia tekstinkorvauksia, kun käynnistyskomennot kirjoitetaan.</string>
+    <string name="accessibility_service_desc">Korvaa tekstin, kun kirjoitat käynnistyskomentoja, lukee näkyvän ikkunatekstin Lens- ja vastaustarkoituksiin ja ottaa kuvakaappauksen vain, kun käynnistät Lensin tai OCR:n laitteella tapahtuvaa OCR:ää varten. AI-toimintojen teksti lähetetään valitsemallesi AI-palveluntarjoajalle.</string>
+    <string name="accessibility_disclosure_text">Mystx tarvitsee käytettävyyspalvelun käyttöoikeuden tekstin lukemiseen, jota kirjoitat, ja sen korvaamiseen, kun käytät käynnistyskomentoja, sekä näkyvän ikkunatekstin lukemiseen Lens- ja vastaustarkoituksiin. Kun käynnistät Lensin tai OCR:n, Mystx ottaa kuvakaappauksen ja suorittaa OCR:n laitteellasi, ja poiminta pysyy laitteellasi. Jos käytät AI-toimintoa, siihen kirjoitettu tai valittu teksti lähetetään valitsemallesi AI-palveluntarjoajalle.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Kojelauta</string>

@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Asistent Mystx</string>
-    <string name="accessibility_service_desc">Poskytuje systémové náhrady textu pomocí AI, když zadáte spouštěcí příkazy.</string>
+    <string name="accessibility_service_desc">Nahrazuje text při zadávání spouštěcích příkazů, čte viditelný text oken pro Lens a odpovědi a pořizuje snímek obrazovky pouze při spuštění Lens nebo OCR pro OCR v zařízení. Text pro akce AI se odesílá poskytovateli AI, kterého jste si vybrali.</string>
+    <string name="accessibility_disclosure_text">Mystx potřebuje přístup k usnadnění, aby mohl číst text, který píšete, a při použití spouštěcích příkazů jej nahradit, a také číst viditelný text oken pro Lens a odpovědi. Když spustíte Lens nebo OCR, Mystx pořídí snímek obrazovky a spustí OCR ve vašem zařízení a extrakce zůstane ve vašem zařízení. Pokud použijete akci AI, zadaný nebo vybraný text pro tuto akci se odešle poskytovateli AI, kterého jste si vybrali.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Přehled</string>

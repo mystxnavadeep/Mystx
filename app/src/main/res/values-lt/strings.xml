@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx asistentas</string>
-    <string name="accessibility_service_desc">Teikia visos sistemos dirbtinio intelekto teksto pakeitimus, kai įvedamos aktyvinimo komandos.</string>
+    <string name="accessibility_service_desc">Pakeičia tekstą įvedant aktyvinimo komandas, nuskaito matomą langų tekstą Lens ir atsakymams ir daro ekrano kopiją tik tada, kai paleidžiate Lens arba OCR, kad būtų atliktas OCR įrenginyje. AI veiksmams skirtas tekstas siunčiamas jūsų pasirinktam AI teikėjui.</string>
+    <string name="accessibility_disclosure_text">Mystx reikia prieinamumo prieigos, kad galėtų skaityti jūsų įvestą tekstą ir jį pakeisti naudojant aktyvinimo komandas, taip pat skaityti matomą langų tekstą Lens ir atsakymams. Kai paleidžiate Lens arba OCR, Mystx padaro ekrano kopiją ir jūsų įrenginyje paleidžia OCR, o ištrauka lieka jūsų įrenginyje. Jei naudojate AI veiksmą, tam veiksmui įvestas arba pasirinktas tekstas siunčiamas jūsų pasirinktam AI teikėjui.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Valdymo skydelis</string>

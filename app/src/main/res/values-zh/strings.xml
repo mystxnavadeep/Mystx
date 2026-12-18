@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx 助手</string>
-    <string name="accessibility_service_desc">在输入触发命令时，提供系统级 AI 文本替换功能。</string>
+    <string name="accessibility_service_desc">输入触发命令时替换文本，为 Lens 和回复读取可见的窗口文本，并且仅在您启动 Lens 或 OCR 以在设备上进行 OCR 时拍摄屏幕截图。AI 操作所用的文本将发送至您选择的 AI 提供商。</string>
+    <string name="accessibility_disclosure_text">Mystx 需要无障碍访问权限，以读取您输入的文本，并在使用触发命令时替换它，以及为 Lens 和回复读取可见的窗口文本。当您启动 Lens 或 OCR 时，Mystx 会拍摄屏幕截图并在您的设备上运行 OCR，提取结果会保留在您的设备上。如果您使用 AI 操作，该操作所用的输入或选定文本将发送至您选择的 AI 提供商。</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">仪表板</string>

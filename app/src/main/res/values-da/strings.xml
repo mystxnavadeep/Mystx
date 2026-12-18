@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx-assistent</string>
-    <string name="accessibility_service_desc">Giver systemdækkende AI-teksterstatninger, når udløserkommandoer indtastes.</string>
+    <string name="accessibility_service_desc">Erstatter tekst, når du skriver udløserkommandoer, læser synlig vinduestekst til Lens og svar og tager kun et skærmbillede, når du starter Lens eller OCR til OCR på enheden. Tekst til AI-handlinger sendes til den AI-udbyder, du har valgt.</string>
+    <string name="accessibility_disclosure_text">Mystx har brug for tilgængelighedsadgang for at læse den tekst, du skriver, og erstatte den, når du bruger udløserkommandoer, samt for at læse synlig vinduestekst til Lens og svar. Når du starter Lens eller OCR, tager Mystx et skærmbillede og kører OCR på din enhed, og udtrækket forbliver på din enhed. Hvis du bruger en AI-handling, sendes den indtastede eller valgte tekst til den handling til den AI-udbyder, du har valgt.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Dashboard</string>

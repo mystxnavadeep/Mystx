@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx asistent</string>
-    <string name="accessibility_service_desc">Omogućuje zamjene teksta pomoću AI na razini sustava kada upišete okidačke naredbe.</string>
+    <string name="accessibility_service_desc">Zamjenjuje tekst kada upišete okidačke naredbe, čita vidljivi tekst prozora za Lens i odgovore te snima zaslon samo kada pokrenete Lens ili OCR za OCR na uređaju. Tekst za AI radnje šalje se odabranom AI pružatelju.</string>
+    <string name="accessibility_disclosure_text">Mystxu je potreban pristup pristupačnosti kako bi čitao tekst koji upisujete i zamijenio ga kada koristite okidačke naredbe te kako bi čitao vidljivi tekst prozora za Lens i odgovore. Kada pokrenete Lens ili OCR, Mystx snima zaslon i pokreće OCR na vašem uređaju, a izdvajanje ostaje na vašem uređaju. Ako koristite AI radnju, upisani ili odabrani tekst za tu radnju šalje se odabranom AI pružatelju.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Nadzorna ploča</string>

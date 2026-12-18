@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Pomočnik Mystx</string>
-    <string name="accessibility_service_desc">Zagotavlja sistemske zamenjave besedila z umetno inteligenco, ko vnesete sprožilne ukaze.</string>
+    <string name="accessibility_service_desc">Zamenjuje besedilo, ko vnesete sprožilne ukaze, bere vidno besedilo oken za Lens in odgovore ter naredi posnetek zaslona samo, ko zaženete Lens ali OCR za OCR v napravi. Besedilo za dejanja umetne inteligence se pošlje izbranemu ponudniku umetne inteligence.</string>
+    <string name="accessibility_disclosure_text">Mystx potrebuje dostop do dostopnosti za branje besedila, ki ga vnašate, in njegovo zamenjavo pri uporabi sprožilnih ukazov ter za branje vidnega besedila oken za Lens in odgovore. Ko zaženete Lens ali OCR, Mystx naredi posnetek zaslona in v vaši napravi zažene OCR, izvleček pa ostane v vaši napravi. Če uporabite dejanje umetne inteligence, se vneseno ali izbrano besedilo za to dejanje pošlje izbranemu ponudniku umetne inteligence.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Nadzorna plošča</string>

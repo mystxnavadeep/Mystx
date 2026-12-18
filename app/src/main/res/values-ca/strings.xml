@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Assistent Mystx</string>
-    <string name="accessibility_service_desc">Proporciona substitucions de text amb IA a tot el sistema quan s’escriuen ordres de disparador.</string>
+    <string name="accessibility_service_desc">Substitueix text quan escriviu ordres de disparador, llegeix el text visible de les finestres per a Lens i les respostes, i fa una captura de pantalla només quan inicieu Lens o OCR per fer OCR al dispositiu. El text destinat a accions d’IA s’envia al proveïdor d’IA que hàgiu triat.</string>
+    <string name="accessibility_disclosure_text">Mystx necessita accés d’accessibilitat per llegir el text que escriviu i substituir-lo quan utilitzeu ordres de disparador, i per llegir el text visible de les finestres per a Lens i les respostes. Quan inicieu Lens o OCR, Mystx fa una captura de pantalla i executa l’OCR al dispositiu, i l’extracció es manté al dispositiu. Si utilitzeu una acció d’IA, el text escrit o seleccionat per a aquella acció s’envia al proveïdor d’IA que hàgiu triat.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Panell</string>

@@ -1988,7 +1988,8 @@ class AssistantService : AccessibilityService() {
                 node.getBoundsInScreen(bounds)
                 // Like the original v16 Lens, highlight individual readable nodes, not
                 // giant containers, off-screen content, or editable/password fields.
-                if (bounds.intersect(screen) && bounds.width() > 10 && bounds.height() > 10 &&
+                // Clipping a node's bounds would still retain its off-screen text.
+                if (screen.contains(bounds) && bounds.width() > 10 && bounds.height() > 10 &&
                     bounds.height() < target.height * 0.65f && seen.add(text to bounds)) {
                     characters += text.length
                     if (characters > 250_000) { complete = false; return }

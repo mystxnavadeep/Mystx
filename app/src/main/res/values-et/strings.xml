@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name">Mystx</string>
     <string name="accessibility_service_label">Mystx\'i abiline</string>
-    <string name="accessibility_service_desc">Pakub süsteemisiseseid AI-põhiseid tekstiasendusi, kui sisestatakse päästikkäske.</string>
+    <string name="accessibility_service_desc">Asendab teksti päästikkäskude sisestamisel, loeb Lens ja vastuste jaoks nähtavat akna teksti ning teeb ekraanipildi ainult siis, kui käivitate Lens või OCR-i seadmes tehtava OCR jaoks. AI-toimingute tekst saadetakse teie valitud AI-pakkujale.</string>
+    <string name="accessibility_disclosure_text">Mystx vajab juurdepääsetavust, et lugeda teie kirjutatud teksti ja see päästikkäskude kasutamisel asendada ning lugeda Lens ja vastuste jaoks nähtavat akna teksti. Kui käivitate Lens või OCR, teeb Mystx ekraanipildi ja käivitab seadmes OCR-i ning väljavõte jääb teie seadmesse. Kui kasutate AI-toimingut, saadetakse selle toimingu sisestatud või valitud tekst teie valitud AI-pakkujale.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Armatuurlaud</string>

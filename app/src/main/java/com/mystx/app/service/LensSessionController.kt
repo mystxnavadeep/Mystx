@@ -261,16 +261,17 @@ class LensSessionController(
         // Prefer actual OCR when available; fall back to the same visible text
         // the original Lens used when the crop contains no recognized pixels.
         suspend fun readText(): Pair<List<ScreenTextBlock>, Boolean> {
-            if (bitmap == null) return fallback to true
+            val selected = lensFallbackForAction(mode, crop, fallback)
+            if (bitmap == null) return selected to true
             val recognized = try {
                 MystxLensOcrEngine.recognizeTextInCrop(bitmap, crop, script)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: LensOcrException) {
-                if (fallback.isEmpty()) throw failure
+                if (selected.isEmpty()) throw failure
                 emptyList()
             }
-            return if (recognized.isNotEmpty()) recognized to false else fallback to true
+            return if (recognized.isNotEmpty()) recognized to false else selected to true
         }
         if (mode == LensMode.QR_SCAN) {
             val qr = if (bitmap != null) MystxLensOcrEngine.scanQrInCrop(bitmap, crop) else emptyList()

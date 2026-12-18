@@ -20,6 +20,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -896,20 +897,16 @@ class ScreenTranslateOverlay(
             try {
                 manager.addView(root, params)
                 rootOverlay = root
-                root.post {
+                val scheduled = root.post {
                     refreshViewport()
                     if (rootOverlay === root && directExtract() && !processing && !cropView.hasRecognizedText()) {
                         requestAction(LensMode.EXTRACT, false)
                     }
                 }
+                if (!scheduled && rootOverlay === root) dismiss()
             } catch (_: Exception) {
-                frozenPreview?.setImageDrawable(null)
-                frozenPreview = null
-                rootOverlay = null
-                val callback = dismissCallback
-                dismissCallback = null
-                cancelActionCallback = null
-                callback?.invoke()
+                // If posting failed after addView, the window still needs removal.
+                dismiss()
             }
         }
     }
@@ -926,7 +923,8 @@ class ScreenTranslateOverlay(
         rootOverlay = null
         if (v != null) {
             try {
-                if (v.isAttachedToWindow) wm?.removeViewImmediate(v)
+                // WindowManager owns the root even before its first traversal.
+                wm?.removeViewImmediate(v)
             } catch (_: Exception) {
                 try { wm?.removeView(v) } catch (_: Exception) {}
             }
@@ -938,7 +936,14 @@ class ScreenTranslateOverlay(
         return try {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 ?: throw IllegalStateException("Clipboard unavailable")
-            cm.setPrimaryClip(ClipData.newPlainText("Mystx Lens", text))
+            val clip = ClipData.newPlainText("Mystx Lens", text)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                // Use the platform key on older SDKs that support clip extras, too.
+                clip.description.extras = PersistableBundle().apply {
+                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                }
+            }
+            cm.setPrimaryClip(clip)
             true
         } catch (_: Exception) {
             Toast.makeText(context, "Could not copy this text. Keep the result and try a smaller selection.", Toast.LENGTH_LONG).show()
