@@ -149,7 +149,7 @@ fun ProUpgradeScreen(
                         text = if (isPro) {
                             "Plan: ${account?.plan?.uppercase()} · All features unlocked"
                         } else {
-                            "No ads · ${liveCfg.dailyAiLimit} built-in text AI requests/day · Super Lens & Community Pro."
+                            "No ads · 500 Built-in AI requests/day · Super Lens & Community Pro."
                         },
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -168,8 +168,8 @@ fun ProUpgradeScreen(
                 title = "6 Months",
                 price = "₹${liveCfg.proSixMonthInr}",
                 cadence = "/ 6 months",
-                subtitle = "${liveCfg.dailyAiLimit} AI/day · No ads",
-                badge = if (6 * liveCfg.proMonthlyInr > liveCfg.proSixMonthInr) "SAVE ₹${6 * liveCfg.proMonthlyInr - liveCfg.proSixMonthInr}" else null,
+                subtitle = "Save ₹50 · 500 AI/day",
+                badge = "BEST",
                 selected = isYearly,
                 onClick = { selectedPlan = PLAN_YEARLY },
                 modifier = Modifier.weight(1f)
@@ -178,7 +178,7 @@ fun ProUpgradeScreen(
                 title = "Monthly",
                 price = "₹${liveCfg.proMonthlyInr}",
                 cadence = "/ month",
-                subtitle = "${liveCfg.dailyAiLimit} AI/day · No ads",
+                subtitle = "500 AI/day · No ads",
                 badge = null,
                 selected = !isYearly,
                 onClick = { selectedPlan = PLAN_MONTHLY },
@@ -195,11 +195,11 @@ fun ProUpgradeScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             val perks = listOf(
-                "${liveCfg.dailyAiLimit} built-in text AI requests per day (no API key required)",
+                "500 Built-in AI requests per day (no API key required)",
                 "Zero ads & no 6-hour video unlock waiting",
                 "Full Mystx Super Lens OCR, Solve, Summary & 13-language Translate",
-                "Custom commands and Mystx Community pack sharing",
-                "Image analysis requires your own Gemini key"
+                "Unlimited custom commands & Mystx Community pack sharing",
+                "Priority Cloudflare edge speed & instant Pro sync"
             )
             perks.forEach { perk ->
                 Text(
@@ -223,7 +223,7 @@ fun ProUpgradeScreen(
             val acc = currentAccount
             MystCard {
                 Text(
-                    text = "Step 1 · Pay via UPI",
+                    text = "Step 1 · Pay via UPI (0% Fee)",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -286,14 +286,12 @@ fun ProUpgradeScreen(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Step 2 · Verify payment",
+                    text = "Step 2 · Submit UTR / Reference ID",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Text("For verification, your account, plan, amount and payment reference go to Mystx or its Supabase service. Never enter a PIN or OTP.",
-                    style = MaterialTheme.typography.bodySmall)
                 MystTextField(
                     value = utrInput,
                     onValueChange = { if (!isSubmitting) utrInput = it.filter { ch -> ch.isLetterOrDigit() }.take(24) },
@@ -335,7 +333,7 @@ fun ProUpgradeScreen(
                                     if (submitRes.isSuccess) {
                                         utrInput = ""
                                         isError = false
-                                        statusMessage = "Payment reference submitted! Your Mystx Pro ($selectedPlan) will activate right after verification."
+                                        statusMessage = "UTR $cleanUtr submitted! Your Mystx Pro ($selectedPlan) will activate right after verification."
                                         receiptState = ThermalReceiptState(
                                             title = "Payment Submitted",
                                             subtitle = if (isYearly) "6-Month Pro Pass · Verifying UTR" else "Monthly Pro Pass · Verifying UTR",
@@ -384,7 +382,7 @@ fun ProUpgradeScreen(
                                     statusMessage = "Mystx Pro is active on your account!"
                                     receiptState = ThermalReceiptState(
                                         title = "Mystx Pro Active",
-                                        subtitle = "${liveCfg.dailyAiLimit} Built-in AI req/day · Zero Ads",
+                                        subtitle = "500 Built-in AI req/day · Zero Ads",
                                         receiptNo = "MXP-${refreshed.plan.uppercase()}",
                                         amountInr = amountInt,
                                         statusLabel = "Confirmed",

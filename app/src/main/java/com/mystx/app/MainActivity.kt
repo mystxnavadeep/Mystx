@@ -1,14 +1,18 @@
 package com.mystx.app
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,7 +48,6 @@ import com.mystx.app.ui.AppGuideScreen
 import com.mystx.app.ui.AuthScreen
 import com.mystx.app.ui.MystxColdStartSplashOverlay
 import com.mystx.app.ui.QuickStartScreen
-import com.mystx.app.ui.RequireMystxAccess
 import com.mystx.app.ui.CommunityHubScreen
 import com.mystx.app.ui.VaultScreen
 import com.mystx.app.ui.billing.AdUnlockActivity
@@ -87,14 +90,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        MystxMessagingService.syncPreference(applicationContext)
+        MystxMessagingService.subscribeToUpdatesTopic()
 
-        // Settings can recreate this Activity before the original request reaches navigation.
-        if (savedInstanceState == null || savedInstanceState.getBoolean("pendingPdf")) {
+        if (savedInstanceState == null) {
             incomingPdfUri = extractPdfUri(intent)
+            pendingOpenPro = intent?.getBooleanExtra(AdUnlockActivity.EXTRA_OPEN_PRO, false) == true
         }
-        pendingOpenPro = savedInstanceState?.getBoolean("pendingPro")
-            ?: (intent?.getBooleanExtra(AdUnlockActivity.EXTRA_OPEN_PRO, false) == true)
 
         setContent {
             val appPrefs = remember { getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
@@ -110,50 +111,41 @@ class MainActivity : ComponentActivity() {
                 appPrefs.registerOnSharedPreferenceChangeListener(listener)
                 onDispose { appPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
+            var updatePolicy by remember { mutableStateOf(ForceUpdateManager.getCachedPolicy(this@MainActivity)) }
+            var optionalUpdateDismissed by remember { mutableStateOf(false) }
+            DisposableEffect(Unit) {
+                ForceUpdateManager.isAppInForeground = true
+                val reg = ForceUpdateManager.observeUpdatePolicy(this@MainActivity) { policy ->
+                    updatePolicy = policy
+                    if (policy?.forceUpdate == true) optionalUpdateDismissed = false
+                }
+                onDispose {
+                    ForceUpdateManager.isAppInForeground = false
+                    reg?.remove()
+                }
+            }
             MystxTheme(uiStyle = currentUiStyle) {
-                RequireMystxAccess {
-                    var updatePolicy by remember { mutableStateOf(ForceUpdateManager.getCachedPolicy(this@MainActivity)) }
-                    var optionalUpdateDismissed by remember { mutableStateOf(false) }
-                    DisposableEffect(Unit) {
-                        ForceUpdateManager.isAppInForeground = true
-                        val reg = ForceUpdateManager.observeUpdatePolicy(this@MainActivity) { policy ->
-                            updatePolicy = policy
-                            if (policy?.forceUpdate == true) optionalUpdateDismissed = false
-                        }
-                        onDispose {
-                            ForceUpdateManager.isAppInForeground = false
-                            reg.remove()
-                        }
-                    }
-                    val activePolicy = updatePolicy
-                    if (activePolicy != null && activePolicy.isUpdateRequired && (activePolicy.forceUpdate || !optionalUpdateDismissed)) {
-                        ForceUpdateScreen(
-                            policy = activePolicy,
-                            onDismissOptional = if (activePolicy.forceUpdate) null else ({ optionalUpdateDismissed = true })
-                        )
-                    } else {
-                        MystxMainScreen(
-                            incomingPdfUri = incomingPdfUri,
-                            onIncomingPdfConsumed = { incomingPdfUri = null },
-                            incomingOpenPro = pendingOpenPro,
-                            onIncomingOpenProConsumed = { pendingOpenPro = false }
-                        )
-                    }
+                val activePolicy = updatePolicy
+                if (activePolicy != null && activePolicy.isUpdateRequired && (activePolicy.forceUpdate || !optionalUpdateDismissed)) {
+                    ForceUpdateScreen(
+                        policy = activePolicy,
+                        onDismissOptional = if (activePolicy.forceUpdate) null else ({ optionalUpdateDismissed = true })
+                    )
+                } else {
+                    MystxMainScreen(
+                        incomingPdfUri = incomingPdfUri,
+                        onIncomingPdfConsumed = { incomingPdfUri = null },
+                        incomingOpenPro = pendingOpenPro,
+                        onIncomingOpenProConsumed = { pendingOpenPro = false }
+                    )
                 }
             }
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean("pendingPdf", incomingPdfUri != null)
-        outState.putBoolean("pendingPro", pendingOpenPro)
-        super.onSaveInstanceState(outState)
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        (application as MystxApp).requiredAccess.refresh()
         extractPdfUri(intent)?.let { incomingPdfUri = it }
         if (intent.getBooleanExtra(AdUnlockActivity.EXTRA_OPEN_PRO, false)) { pendingOpenPro = true }
     }
@@ -204,8 +196,8 @@ fun MystxMainScreen(
     val tourSteps = remember {
         listOf(
             TourStep(
-                title = "1. Manage Mystx access",
-                description = "Pause shortcuts and Lens on Home, or open the Privacy dashboard to choose which apps they can use.",
+                title = "1. Enable Mystx Service",
+                description = "Tap this card to turn on Mystx Accessibility so slash commands work inside WhatsApp, Chrome, Notes, or any app.",
                 tapHint = "Tap the highlighted area or Next to continue",
                 spotlightTopDp = 96.dp,
                 spotlightStartDp = 14.dp,
@@ -215,7 +207,7 @@ fun MystxMainScreen(
             ),
             TourStep(
                 title = "2. Free 6-Hour Pass or Pro",
-                description = "A rewarded video unlocks six hours with your provider. Pro includes a daily allowance of built-in text AI.",
+                description = "Watch a short rewarded video to unlock 6 hours of free AI anytime, or upgrade to Pro for ad-free unlimited access.",
                 tapHint = "Tap the highlighted area or Next to continue",
                 spotlightTopDp = 190.dp,
                 spotlightStartDp = 14.dp,
@@ -224,8 +216,8 @@ fun MystxMainScreen(
                 cardAtBottom = true
             ),
             TourStep(
-                title = "3. Choose a provider",
-                description = "If you use your own provider, select it and add your key. You can enable backup providers in Settings.",
+                title = "3. Add Gemini & Groq Keys",
+                description = "Pick Gemini or Groq, paste your key, and tap Add. Multiple Gemini keys auto-split requests and fail over to Groq if rate-limited.",
                 tapHint = "Tap the highlighted area or Next to see how to add commands",
                 spotlightTopDp = 156.dp,
                 spotlightStartDp = 14.dp,
@@ -235,7 +227,7 @@ fun MystxMainScreen(
             ),
             TourStep(
                 title = "4. Create Custom Commands",
-                description = "Tap New in Command Studio to try a template or create a shortcut. Type a message first and the trigger at the end.",
+                description = "Tap '+ New' in Command Studio to create your own slash triggers like /heng, /reply, or /fix with custom AI prompts.",
                 tapHint = "Tap the highlighted '+ New' button or Next to continue",
                 spotlightTopDp = 38.dp,
                 spotlightStartDp = 210.dp,
@@ -279,6 +271,9 @@ fun MystxMainScreen(
             onComplete = {
                 vm.prefs.edit().putBoolean(PrefKeys.QUICK_START_COMPLETED, true).apply()
                 showQuickStart = false
+                if (!vm.prefs.getBoolean(PrefKeys.WALKTHROUGH_COMPLETED, false)) {
+                    advanceTour(0)
+                }
             }
         )
         return
@@ -341,6 +336,27 @@ fun MystxMainScreen(
             studioSubScreen = null
         } else if (selectedTab == Tab.Commands) {
             selectedTab = Tab.Dashboard
+        }
+    }
+
+    // Request notification permission on first launch (Android 13+)
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> // Result not needed — we just need to prompt once
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .edit().putBoolean("notification_permission_requested", true).apply()
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                val alreadyRequested = prefs.getBoolean("notification_permission_requested", false)
+                if (!alreadyRequested) {
+                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            } catch (_: Exception) {
+            }
         }
     }
 

@@ -7,17 +7,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mystx.app.R
 import com.mystx.app.MystxApp
-import com.mystx.app.api.AiPrompts
 import com.mystx.app.api.GeminiClient
 import com.mystx.app.api.OpenAICompatibleClient
+import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.CommandStudioStore
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
 import com.mystx.app.model.HistoryManager
+import com.mystx.app.model.Command
 import com.mystx.app.model.CommandType
 import com.mystx.app.model.PrefKeys
-import com.mystx.app.model.WritingPreferences
+import com.mystx.app.model.PromptPlaceholders
 import com.mystx.app.model.RichCommand
 import com.mystx.app.service.CommandOutcome
 import com.mystx.app.service.runTextCommandStream
@@ -39,11 +40,11 @@ sealed interface UiState {
      * arrived, which read as a stutter in the middle of the open animation.
      */
     data object Initializing : UiState
-    data class CommandList(val commands: List<RichCommand>) : UiState
-    data class Loading(val command: RichCommand, val streamingText: String = "") : UiState
+    data class CommandList(val commands: List<Command>) : UiState
+    data class Loading(val command: Command, val streamingText: String = "") : UiState
     data class Preview(val result: String, val canInsert: Boolean) : UiState
     /** [retry] is null for failures that re-running cannot fix (e.g. nothing configured). */
-    data class Error(val message: String, val retry: RichCommand? = null) : UiState
+    data class Error(val message: String, val retry: Command? = null) : UiState
 }
 
 /**
@@ -59,8 +60,6 @@ class ProcessTextViewModel(
     private companion object {
         const val REQUEST_TIMEOUT_MS = 90_000L
         const val TAG = "ProcessTextViewModel"
-        val QUICK_ACTIONS = listOf("fix", "ask", "improve", "formal", "shorten", "reply", "en", "te", "hi", "teng", "heng")
-            .withIndex().associate { it.value to it.index }
     }
 
     // All lazy: each constructor touches SharedPreferences (and, for KeyManager, the
@@ -79,7 +78,7 @@ class ProcessTextViewModel(
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     /** Loaded once; the picker returns to this list rather than re-reading it from disk. */
-    private var commands: List<RichCommand> = emptyList()
+    private var commands: List<Command> = emptyList()
 
     /**
      * Gated synchronously in [run] before any suspension point — two rapid taps must not both
@@ -97,12 +96,13 @@ class ProcessTextViewModel(
                     // accessibility service has and this flow does not. Filtered on isBuiltIn, not
                     // on trigger text: the prefix is user-configurable, so matching "?copy" would
                     // silently stop filtering the moment someone changed it.
-                    // Reply to just the selected message. Explicit screen templates need Accessibility.
+                    // Also filter out commands that depend on screen context ({screen_text} / ?reply)
+                    // since ProcessText has no accessibility screen tree.
                     commandStudioStore.getRichCommands()
                         .filter { it.enabled }
                         .filterNot { it.isBuiltIn && (it.trigger.endsWith("undo") || it.trigger.endsWith("copy") || it.trigger.endsWith("cut") || it.trigger.endsWith("paste") || it.trigger.endsWith("replace")) }
-                        .filterNot { it.type == CommandType.AI && it.promptTemplate.contains("{screen_text}") }
-                        .sortedBy { QUICK_ACTIONS[it.metaKey] ?: Int.MAX_VALUE }
+                        .filterNot { it.promptTemplate.contains("{screen_text}") || it.trigger.endsWith("reply") }
+                        .map { Command(it.trigger, it.promptTemplate, it.isBuiltIn, it.type) }
                 }
             } catch (e: Exception) {
                 // This activity shares the process with the accessibility service — an
@@ -115,39 +115,53 @@ class ProcessTextViewModel(
         }
     }
 
-    fun run(command: RichCommand) {
+    fun run(command: Command) {
         if (!inFlight.compareAndSet(false, true)) return
 
         viewModelScope.launch {
             try {
+                val richCommand = withContext(Dispatchers.IO) {
+                    commandStudioStore.getRichForCommand(command)
+                }
+
                 // A snippet needs no request at all — resolve it without touching the network.
-                if (command.type == CommandType.TEXT_REPLACER) {
-                    _uiState.value = UiState.Preview(command.promptTemplate, canInsert = !selection.readOnly)
+                if (richCommand.type == CommandType.TEXT_REPLACER) {
+                    _uiState.value = UiState.Preview(richCommand.promptTemplate, canInsert = !selection.readOnly)
                     try {
-                        withContext(Dispatchers.IO) { statsManager.recordUsage(command.trigger) }
+                        withContext(Dispatchers.IO) { statsManager.recordUsage(richCommand.trigger) }
                     } catch (e: Exception) {
                         Log.w(TAG, "recording usage failed", e)
                     }
                     return@launch
                 }
 
+                // A new AI action requires access even when its answer is already cached.
+                // Reading saved history and the local snippet branch above stay available.
+                val appContext = getApplication<Application>()
+                val hasAccess = withContext(Dispatchers.IO) {
+                    AccessGateManager.hasAiAccess(appContext)
+                }
+                if (!hasAccess) {
+                    AccessGateManager.launchUnlockPrompt(appContext)
+                    _uiState.value = UiState.Error(AccessGateManager.accessRequiredMessage(appContext))
+                    return@launch
+                }
+
                 _uiState.value = UiState.Loading(command)
 
-                val appContext = getApplication<Application>()
-                val prefs = appContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
-                val finalPrompt = AiPrompts.command(
-                    command.promptTemplate, command.trigger, callingPackage,
-                    style = WritingPreferences.style(prefs, callingPackage)
+                val context = PromptPlaceholders.Context(
+                    text = selection.text,
+                    language = PromptPlaceholders.languageFromTrigger(richCommand.trigger),
+                    app = callingPackage
                 )
-                val cacheKey = withContext(Dispatchers.IO) {
-                    HistoryManager.cacheKey(appContext, finalPrompt, command.modelOverride, command.temperature)
-                }
+                val finalPrompt = PromptPlaceholders.render(richCommand.promptTemplate, context)
+
                 val cached = withContext(Dispatchers.IO) {
-                    HistoryManager.findCachedResponse(appContext, selection.text, command.trigger, true, cacheKey)
+                    HistoryManager.findCachedResponse(getApplication(), selection.text, richCommand.trigger, isSelection = true)
                 }
                 if (cached != null) {
                     try {
-                        withContext(Dispatchers.IO) { statsManager.recordUsage(command.trigger) }
+                        withContext(Dispatchers.IO) { statsManager.recordUsage(richCommand.trigger) }
                     } catch (e: Exception) {
                         Log.w(TAG, "recording usage failed", e)
                     }
@@ -160,7 +174,8 @@ class ProcessTextViewModel(
                 val streamedBuffer = StringBuilder()
                 val outcome = withTimeout(REQUEST_TIMEOUT_MS) {
                     withContext(Dispatchers.IO) {
-                        val effectiveTemp = command.temperature
+                        val prefs = appContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                        val effectiveTemp = richCommand.temperature
                             ?: prefs.getFloat(PrefKeys.TEMPERATURE, 0.5f)
                         runTextCommandStream(
                             context = appContext,
@@ -171,8 +186,6 @@ class ProcessTextViewModel(
                             prompt = finalPrompt,
                             text = selection.text,
                             temperature = effectiveTemp,
-                            modelOverride = command.modelOverride,
-                            forReplacement = true,
                             onChunk = { chunk ->
                                 if (chunk.isNotEmpty()) {
                                     val partialText = synchronized(streamedBuffer) {
@@ -191,9 +204,9 @@ class ProcessTextViewModel(
                 }
                 _uiState.value = when (outcome) {
                     is CommandOutcome.Success -> {
-                        try { withContext(Dispatchers.IO) { statsManager.recordUsage(command.trigger) } }
+                        try { withContext(Dispatchers.IO) { statsManager.recordUsage(richCommand.trigger) } }
                         catch (e: Exception) { Log.w(TAG, "recording usage failed", e) }
-                        try { withContext(Dispatchers.IO) { HistoryManager.addEntry(getApplication(), selection.text, command.trigger, outcome.text, true, cacheKey) } }
+                        try { withContext(Dispatchers.IO) { HistoryManager.addEntry(getApplication(), selection.text, richCommand.trigger, outcome.text, true) } }
                         catch (e: Exception) { Log.w(TAG, "saving history failed", e) }
                         UiState.Preview(outcome.text, canInsert = !selection.readOnly)
                     }

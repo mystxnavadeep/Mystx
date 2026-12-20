@@ -2,7 +2,6 @@ package com.mystx.app.manager
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.mystx.app.api.AiPrompts
 import com.mystx.app.model.Command
 import com.mystx.app.model.CommandMeta
 import com.mystx.app.model.CommandType
@@ -39,7 +38,7 @@ class CommandManager(context: Context) {
     // Typed prefs reads can throw ClassCastException on a corrupted store; this runs on the
     // accessibility service's bind path, where an escape would kill the whole process (#125).
     private var aiCommandsSeeded =
-        try { prefs.getBoolean("ai_commands_seeded_v2", false) } catch (_: Exception) { false }
+        try { prefs.getBoolean("ai_commands_seeded", false) } catch (_: Exception) { false }
 
     companion object {
         const val DEFAULT_PREFIX = "?"
@@ -70,6 +69,24 @@ class CommandManager(context: Context) {
         "cut" to "Cut the text to clipboard.",
         "paste" to "Paste from clipboard.",
         "replace" to "Replace text with clipboard content."
+    )
+
+    // Default AI commands — seeded into custom commands on first run so users can edit/delete them
+    private val defaultAiDefinitions = listOf(
+        "fix" to "Fix grammar, spelling, and punctuation errors.",
+        "improve" to "Rewrite to improve clarity, flow, and coherence.",
+        "shorten" to "Rewrite to be more concise while preserving the core meaning.",
+        "expand" to "Rewrite with more detail. Elaborate only on what is stated or widely known \u2014 do not fabricate information.",
+        "formal" to "Rewrite in a formal, professional tone.",
+        "casual" to "Rewrite in a casual, friendly tone.",
+        "emoji" to "Rewrite the text, inserting highly relevant emojis throughout. Always output actual unicode emojis.",
+        "human" to "Rewrite to sound naturally human, not AI-generated. Never use emdashes or semicolons, use commas or periods instead. Drop AI clichés and filler phrases. Use contractions, everyday words, and varied sentence lengths. Keep all facts, names, and numbers intact.",
+        "reply" to "Generate a contextual reply to this message.",
+        "en" to "Translate the text into clear, natural English. Output only the translation.",
+        "te" to "Translate the text into natural Telugu script. Output only the translation.",
+        "hi" to "Translate the text into natural Hindi (Devanagari). Output only the translation.",
+        "teng" to "Translate the text into natural conversational Tenglish (Telugu written in English letters). Output only the translation.",
+        "heng" to "Translate the text into natural conversational Hinglish (Hindi written in English letters). Output only the translation."
     )
 
     /** Drops the cache and its validity key so the next [getCommands] rebuilds from prefs. */
@@ -135,26 +152,23 @@ class CommandManager(context: Context) {
             .mapNotNull { arr.optJSONObject(it)?.optString("trigger")?.takeIf { t -> t.isNotEmpty() } }
             .toSet()
         var added = false
-        // Older installs get only Ask. Do not resurrect deleted defaults or replace a user's Ask.
-        val upgrading = runCatching { prefs.getBoolean("ai_commands_seeded", false) }.getOrDefault(false)
-        for ((name, prompt) in AiPrompts.defaults) {
-            if (upgrading && name != "ask") continue
-            if (arr.length() >= MAX_CUSTOM_COMMANDS) break
-            if (existingTriggers.any { RichCommand.keyFor(it) == name }) continue
+        for ((name, prompt) in defaultAiDefinitions) {
             val trigger = "$prefix$name"
-            val obj = JSONObject()
-            obj.put("trigger", trigger)
-            obj.put("prompt", prompt)
-            obj.put("type", CommandType.AI.name)
-            arr.put(obj)
-            added = true
+            if (trigger !in existingTriggers) {
+                val obj = JSONObject()
+                obj.put("trigger", trigger)
+                obj.put("prompt", prompt)
+                obj.put("type", CommandType.AI.name)
+                arr.put(obj)
+                added = true
+            }
         }
         val editor = prefs.edit()
         if (added) {
             editor.putString("custom_commands", arr.toString())
             invalidateCache()
         }
-        editor.putBoolean("ai_commands_seeded", true).putBoolean("ai_commands_seeded_v2", true).apply()
+        editor.putBoolean("ai_commands_seeded", true).apply()
         aiCommandsSeeded = true
     }
 
@@ -257,25 +271,6 @@ class CommandManager(context: Context) {
 
     @Synchronized fun exportCommands(): String {
         return prefs.getString("custom_commands", "[]") ?: "[]"
-    }
-
-    /** Community imports are additive. A pack cannot replace an installed shortcut or its metadata. */
-    @Synchronized
-    internal fun addPack(commands: List<Command>): Int {
-        val prefix = getTriggerPrefix()
-        val installed = getCommands()
-        val used = installed.mapTo(mutableSetOf()) { RichCommand.keyFor(it.trigger) }
-        val room = (MAX_CUSTOM_COMMANDS - installed.count { !it.isBuiltIn }).coerceAtLeast(0)
-        val additions = JSONArray()
-        for (command in commands) {
-            if (additions.length() >= room) break
-            val key = RichCommand.keyFor(command.trigger)
-            if (!isValidCommand(command.trigger, command.prompt, prefix) ||
-                key.startsWith("translate:") || !used.add(key)) continue
-            additions.put(JSONObject().put("trigger", command.trigger)
-                .put("prompt", command.prompt).put("type", command.type.name))
-        }
-        return if (additions.length() > 0 && importCommands(additions.toString())) additions.length() else 0
     }
 
     /**

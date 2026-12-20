@@ -1,10 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
-    <string name="ai_working">Mystx is working…</string>
-    <string name="ai_incomplete">Response cut short. Try a shorter input or request a shorter answer.</string>
     <string name="app_name">Mystx</string>
-    <string name="screen_context_missing">Add a message before Reply, or review app access and screen context in the Privacy dashboard.</string>
     <string name="accessibility_service_label">Mystx Assistant</string>
-    <string name="accessibility_service_desc">Required for Mystx typing shortcuts and Lens. Mystx checks changing text for triggers and can replace it. AI commands share input with your selected service. Review or pause access in Mystx.</string>
+    <string name="accessibility_service_desc">Provides system-wide AI text replacements when trigger commands are typed.</string>
 
     <!-- Dashboard -->
     <string name="dashboard_title">Dashboard</string>
@@ -13,7 +10,7 @@
     <string name="service_enable">Enable</string>
     <string name="dashboard_api_keys_title">API Keys</string>
     <string name="dashboard_keys_configured">%1$d keys configured</string>
-    <string name="dashboard_add_key_hint">Choose an AI provider</string>
+    <string name="dashboard_add_key_hint">Add an API key to get started.</string>
     <string name="dashboard_monthly_requests">This Month</string>
     <string name="dashboard_favorite_command">Top Command</string>
     <string name="dashboard_no_data">—</string>
@@ -85,6 +82,7 @@
     <string name="backup_import_confirm">This will merge the imported commands with your existing ones. Continue?</string>
     <string name="backup_import_cancel">Cancel</string>
     <string name="settings_check_updates">Check for updates</string>
+    <string name="settings_sponsor">Sponsor on GitHub</string>
     <string name="settings_made_by">Crafted by Navadeep · Instagram @mystx.navadeep</string>
     <string name="commands_collapse">Collapse</string>
     <string name="commands_expand">Expand</string>
@@ -205,8 +203,8 @@
     <string name="tab_home">Home</string>
     <string name="tab_keys">Keys</string>
     <string name="tab_studio">Studio</string>
-    <string name="mystx_commands">Mystx Commands</string>
-    <string name="mystx_explain">Mystx Explain</string>
+    <string name="mystx_commands">mystx2</string>
+    <string name="mystx_explain">mystx1</string>
     <!--<string name="action_settings">Settings</string>-->
     <string name="action_previous">Previous page</string>
     <string name="action_next">Next page</string>
@@ -269,29 +267,7 @@
     <string name="zoom_range">Percentage (%1$d–%2$d%%)</string>
 
     <string name="unknown_file_size">Unknown</string>
-    <string name="setup_close">Close</string>
-    <string name="setup_progress">Required setup · %1$d of 3 ready</string>
-    <string name="setup_restore_accessibility">Turn on Accessibility</string>
-    <string name="setup_service_steps">In Android Accessibility, choose %1$s under installed or downloaded apps and turn the service on.</string>
-    <string name="setup_open_accessibility">Open Accessibility settings</string>
-    <string name="setup_agree_and_open">Agree and open settings</string>
-    <string name="setup_notifications">Turn on notifications</string>
-    <string name="setup_notifications_why">Mystx uses notifications to show when shortcuts are active and when payment protection turns them off. Firebase announcements stay optional.</string>
-    <string name="setup_notifications_steps">Open Notifications for %1$s and enable app notifications.</string>
-    <string name="setup_allow_notifications">Allow notifications</string>
-    <string name="setup_open_notifications">Open notification settings</string>
-    <string name="setup_battery">Turn off battery optimization</string>
-    <string name="setup_battery_why">Mystx requires a battery optimization exemption to keep shortcuts available while you use other apps. This may increase battery use.</string>
-    <string name="setup_battery_steps">In Battery optimization, show all apps, choose %1$s and select “Don’t optimize” or “Unrestricted”.</string>
-    <string name="setup_open_battery">Open battery settings</string>
-    <string name="setup_all">Mystx requires Accessibility, notifications and a battery optimization exemption. You can close setup at any time.</string>
-    <string name="setup_resume">Return to Mystx after this change. Your other settings are already in place.</string>
-    <string name="setup_withdraw">Withdraw Accessibility consent</string>
-    <string name="setup_no_settings">Open the app’s settings manually from Android Settings.</string>
-
-    <string name="accessibility_disclosure_title">Allow Mystx to read and edit text?</string>
-    <string name="accessibility_disclosure_text">While you use other apps, Accessibility lets Mystx check the active app and read changing text fields to detect shortcuts, even before you finish typing. It can replace text and use the list of launchable apps to open one at your request.\n\nMystx skips marked password fields and known sensitive apps. Lens reads visible text when opened. An AI command sends your input or selected Lens text to the AI service. Optional screen context can add other visible text from the same app. Some shortcuts use the clipboard or pass your input to the app you open.</string>
-    <string name="accessibility_disclosure_agree">I agree</string>
-    <string name="tile_ocr_label">Mystx OCR</string>
-    <string name="tile_ocr_subtitle">Super Lens 2.0</string>
+    <string name="accessibility_disclosure_title">Accessibility Service Required</string>
+    <string name="accessibility_disclosure_text">Mystx needs accessibility access to read the text you type and replace it with AI-generated text. We do not store or transmit this data anywhere other than to your chosen AI provider.</string>
+    <string name="accessibility_disclosure_agree">Agree and Continue</string>
 </resources>

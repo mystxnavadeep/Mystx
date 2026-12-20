@@ -30,7 +30,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mystx.app.R
-import com.mystx.app.api.AiPrompts
 import com.mystx.app.api.ApiClientUtils
 import com.mystx.app.api.GeminiClient
 import com.mystx.app.api.OpenAICompatibleClient
@@ -595,12 +594,16 @@ fun CommandEditorScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Generated Prompt Preview
-            val renderedPreview = remember(promptFieldValue.text, commandType, trigger) {
-                if (commandType == CommandType.TEXT_REPLACER) promptFieldValue.text
-                else AiPrompts.command(
-                    promptFieldValue.text, trigger, "com.mystx.test",
-                    style = WritingPreferences.style(prefs)
+            val renderedPreview = remember(promptFieldValue.text, sampleText, trigger) {
+                val lang = PromptPlaceholders.languageFromTrigger(trigger)
+                val testCtx = PromptPlaceholders.Context(
+                    text = sampleText,
+                    language = lang,
+                    tone = "Friendly",
+                    instruction = "Sample instruction",
+                    app = "com.mystx.test"
                 )
+                PromptPlaceholders.render(promptFieldValue.text, testCtx)
             }
 
             Text(
@@ -631,11 +634,6 @@ fun CommandEditorScreen(
                        else stringResource(R.string.command_studio_test_run),
                 onClick = {
                     if (isTesting) return@MystTonalButton
-                    if (commandType == CommandType.TEXT_REPLACER) {
-                        testResultText = promptFieldValue.text
-                        testResultIsError = false
-                        return@MystTonalButton
-                    }
                     isTesting = true
                     testResultText = null
                     testResultIsError = false

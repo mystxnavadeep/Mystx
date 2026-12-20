@@ -3,9 +3,10 @@ package com.mystx.app.api
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.core.content.edit
+import android.os.SystemClock
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.AndroidKeystoreCipher
+import com.mystx.app.manager.ProExpiryPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -13,6 +14,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import javax.net.ssl.HttpsURLConnection
 
 data class CloudSession(
     val accessToken: String,
@@ -89,12 +91,7 @@ object MystxCloudClient {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    // If secure storage is unavailable the signed-in session lasts only for this process.
-    private var temporarySession: CloudSession? = null
-
-    @Synchronized
     fun getSession(context: Context): CloudSession? {
-        temporarySession?.let { return it }
         val raw = prefs(context).getString(KEY_SESSION, null) ?: return null
         val jsonStr = if (raw.trimStart().startsWith("{")) raw else (cipher.decrypt(raw) ?: return null)
         return try {
@@ -110,18 +107,15 @@ object MystxCloudClient {
                 displayName = o.optString("displayName"),
                 isPaid = o.optBoolean("isPaid", false),
                 plan = o.optString("plan", "free"),
-                paidUntil = o.optString("paidUntil").ifBlank { null },
+                paidUntil = readPaidUntil(o, "paidUntil"),
                 dailyAiLimit = o.optInt("dailyAiLimit", 500),
                 referralCode = o.optString("referralCode")
-            ).also { session ->
-                if (raw.trimStart().startsWith("{")) saveSession(context, session)
-            }
+            )
         } catch (_: Exception) {
             null
         }
     }
 
-    @Synchronized
     fun saveSession(context: Context, session: CloudSession) {
         val o = JSONObject().apply {
             put("accessToken", session.accessToken)
@@ -135,17 +129,14 @@ object MystxCloudClient {
             put("dailyAiLimit", session.dailyAiLimit)
             put("referralCode", session.referralCode)
         }.toString()
-        val encrypted = runCatching { cipher.encrypt(o) }.getOrNull()
-        temporarySession = if (encrypted == null) session else null
-        prefs(context).edit {
-            if (encrypted == null) remove(KEY_SESSION) else putString(KEY_SESSION, encrypted)
-        }
+        val payload = if (cipher.available) {
+            try { cipher.encrypt(o) } catch (_: Exception) { o }
+        } else o
+        prefs(context).edit().putString(KEY_SESSION, payload).apply()
     }
 
-    @Synchronized
     fun clearSession(context: Context) {
-        temporarySession = null
-        prefs(context).edit { remove(KEY_SESSION) }
+        prefs(context).edit().remove(KEY_SESSION).apply()
     }
 
     private const val PREF_USE_MYSTX_AI = "use_mystx_cloud_ai"
@@ -160,35 +151,29 @@ object MystxCloudClient {
     }
 
     fun parseIsoUtcMillis(iso: String?): Long {
-        if (iso.isNullOrBlank()) return 0L
-        val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
-            "yyyy-MM-dd'T'HH:mm:ssXXX",
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'"
-        )
-        for (p in patterns) {
-            try {
-                val sdf = java.text.SimpleDateFormat(p, java.util.Locale.US).apply {
-                    timeZone = java.util.TimeZone.getTimeZone("UTC")
-                }
-                val t = sdf.parse(iso)?.time
-                if (t != null) return t
-            } catch (_: Exception) {}
-        }
-        return 0L
+        return ProExpiryPolicy.parseMillis(iso)
+    }
+
+    internal fun readPaidUntil(json: JSONObject, key: String): String? {
+        if (!json.has(key) || json.isNull(key)) return null
+        // Real JSON null/absence means the legacy no-expiry record. The literal text
+        // "null" (or another malformed nonblank value) must still fail validation.
+        return json.optString(key).takeIf { it.isNotBlank() }
     }
 
     fun isProExpired(session: CloudSession?): Boolean {
         if (session == null) return false
-        val expMs = parseIsoUtcMillis(session.paidUntil)
-        return expMs > 0L && expMs <= System.currentTimeMillis()
+        return ProExpiryPolicy.isExpired(session.paidUntil, System.currentTimeMillis())
     }
 
     fun isProActive(session: CloudSession?): Boolean {
         if (session == null || !session.isPaid) return false
-        return !isProExpired(session)
+        return ProExpiryPolicy.isActive(session.isPaid, session.paidUntil, System.currentTimeMillis())
     }
+
+    /** A well-formed paid record; AccessGateManager separately enforces its timed lease. */
+    fun hasValidProRecord(session: CloudSession?): Boolean = session != null &&
+        ProExpiryPolicy.hasValidPaidRecord(session.isPaid, session.paidUntil)
 
     fun getPreferMystxAi(context: Context): Boolean =
         context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -272,9 +257,11 @@ object MystxCloudClient {
         urlStr: String,
         method: String = "GET",
         headers: Map<String, String> = emptyMap(),
-        body: String? = null
+        body: String? = null,
+        onServerTime: ((Long) -> Unit)? = null
     ): Pair<Int, String> {
         var conn: HttpURLConnection? = null
+        val requestStarted = SystemClock.elapsedRealtime()
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
@@ -282,6 +269,14 @@ object MystxCloudClient {
                 readTimeout = 25_000
                 setRequestProperty("Content-Type", "application/json")
                 headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                if (onServerTime != null) {
+                    // Only an uncached successful response from this HTTPS endpoint may
+                    // repair a clock-sealed Pro lease. A redirect is not a profile result.
+                    useCaches = false
+                    instanceFollowRedirects = false
+                    setRequestProperty("Cache-Control", "no-cache, no-store")
+                    setRequestProperty("Pragma", "no-cache")
+                }
                 if (body != null) {
                     doOutput = true
                     outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
@@ -290,6 +285,17 @@ object MystxCloudClient {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (onServerTime != null && code in 200..299 && conn is HttpsURLConnection) {
+                val age = conn.getHeaderField("Age")
+                val fresh = age.isNullOrBlank() || age.trim().toLongOrNull() == 0L
+                val serverDate = ProExpiryPolicy.parseHttpDateMillis(conn.getHeaderField("Date"))
+                if (fresh && serverDate > 0L) {
+                    // Date has one-second precision. Include the complete request duration
+                    // conservatively so transit/body time cannot lengthen a paid lease.
+                    val elapsed = (SystemClock.elapsedRealtime() - requestStarted).coerceAtLeast(0L)
+                    onServerTime(serverDate + elapsed + 1_000L)
+                }
+            }
             code to text
         } catch (e: Exception) {
             0 to (e.message ?: "Network error")
@@ -535,27 +541,43 @@ object MystxCloudClient {
     // 4. Sync Profile (is_paid, plan, referral_code, daily_ai_limit)
     suspend fun syncProfile(context: Context): CloudSession? = withContext(Dispatchers.IO) {
         val current = getSession(context) ?: return@withContext null
+        var serverTime: Long? = null
+        var serverTimeReceivedAt = 0L
         val (code, resp) = httpJson(
             urlStr = "$SUPABASE_URL/rest/v1/profiles?id=eq.${current.userId}&select=id,email,display_name,is_paid,plan,paid_until,daily_ai_limit,referral_code",
             method = "GET",
             headers = mapOf(
                 "apikey" to SUPABASE_PUBLISHABLE_KEY,
                 "Authorization" to "Bearer ${current.accessToken}"
-            )
+            ),
+            onServerTime = { value ->
+                serverTime = value
+                serverTimeReceivedAt = SystemClock.elapsedRealtime()
+            }
         )
         if (code !in 200..299) return@withContext current
         val arr = try { JSONArray(resp) } catch (_: Exception) { return@withContext current }
         val row = arr.optJSONObject(0) ?: return@withContext current
-        val updated = current.copy(
-            displayName = row.optString("display_name").ifBlank { current.displayName },
+        if (row.optString("id") != current.userId) return@withContext current
+        // A response started for a prior account must not restore it after sign-out/switch.
+        val latest = getSession(context) ?: return@withContext null
+        if (latest.userId != current.userId) return@withContext latest
+        val updated = latest.copy(
+            displayName = row.optString("display_name").ifBlank { latest.displayName },
             isPaid = row.optBoolean("is_paid", false),
             plan = row.optString("plan", "free"),
-            paidUntil = row.optString("paid_until").ifBlank { null },
+            paidUntil = readPaidUntil(row, "paid_until"),
             dailyAiLimit = row.optInt("daily_ai_limit", 500),
             referralCode = row.optString("referral_code")
         )
         saveSession(context, updated)
-        AccessGateManager.setProStatus(context, isProActive(updated), parseIsoUtcMillis(updated.paidUntil))
+        val verifiedNow = serverTime?.let {
+            it + (SystemClock.elapsedRealtime() - serverTimeReceivedAt).coerceAtLeast(0L)
+        }
+        AccessGateManager.setProStatus(
+            context, hasValidProRecord(updated), parseIsoUtcMillis(updated.paidUntil),
+            verifiedServerTimeMillis = verifiedNow
+        )
         updated
     }
 
@@ -594,10 +616,9 @@ object MystxCloudClient {
     ): Result<String> = withContext(Dispatchers.IO) {
         var session = getSession(context)
             ?: return@withContext Result.failure(Exception("Sign in to use Mystx Built-in AI"))
-        val request = AiPrompts.request(prompt, text)
         val payload = JSONObject().apply {
-            put("prompt", request.system)
-            put("text", request.input)
+            put("prompt", prompt)
+            put("text", text)
             put("model", model)
         }.toString()
         val sig = getApkCertSha256(context)
@@ -629,7 +650,7 @@ object MystxCloudClient {
         }
         if (code in 200..299) {
             val json = try { JSONObject(resp) } catch (_: Exception) { null }
-            val out = (json?.opt("text") as? String).orEmpty().trim()
+            val out = json?.optString("text").orEmpty()
             val usedFromServer = when {
                 json?.has("used_today") == true -> json.optInt("used_today", -1)
                 json?.has("used") == true -> json.optInt("used", -1)
@@ -700,8 +721,6 @@ object MystxCloudClient {
 
     /** Lightweight fire-and-forget BYOK usage ping for Admin Monitor (never blocks commands). */
     fun pingByokUsageAsync(context: Context, provider: String) {
-        if (!context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-                .getBoolean(com.mystx.app.model.PrefKeys.USAGE_REPORTS, false)) return
         val appCtx = context.applicationContext
         Thread {
             try {

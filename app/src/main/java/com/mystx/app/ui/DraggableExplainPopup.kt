@@ -1,5 +1,6 @@
 package com.mystx.app.ui
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,15 +31,45 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mystx.app.api.AiPrompts
+import com.mystx.app.MystxApp
+import com.mystx.app.R
+import com.mystx.app.api.ApiClientUtils
+import com.mystx.app.api.GeminiClient
+import com.mystx.app.api.OpenAICompatibleClient
+import com.mystx.app.manager.AccessGateManager
+import com.mystx.app.model.HistoryManager
+import com.mystx.app.model.PrefKeys
 import com.mystx.app.service.CommandOutcome
+import com.mystx.app.service.ErrorMessages
+import com.mystx.app.service.runTextCommandStream
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
+private const val POPUP_REQUEST_TIMEOUT_MS = 90_000L
 private const val MAX_EXPLAIN_TEXT_CHARS = 8_000
 private const val MIN_POPUP_WIDTH_DP = 250f
 private const val MIN_POPUP_HEIGHT_DP = 250f
+private const val MAX_POPUP_FOLLOWUP_TURNS = 6
+private const val MAX_POPUP_FOLLOWUP_CHARS = 8_000
+
+private fun buildPopupFollowUpTranscript(history: List<Pair<String, String>>): String {
+    val recent = history.takeLast(MAX_POPUP_FOLLOWUP_TURNS)
+    val joined = recent.joinToString("\n\n") { (role, content) ->
+        val speaker = if (role == "user") "User" else "Assistant"
+        "$speaker: $content"
+    }
+    return if (joined.length > MAX_POPUP_FOLLOWUP_CHARS) {
+        joined.takeLast(MAX_POPUP_FOLLOWUP_CHARS)
+    } else {
+        joined
+    }
+}
 
 @Composable
 fun DraggableExplainPopup(
@@ -90,12 +121,77 @@ fun DraggableExplainPopup(
         chatHistory.clear()
         val bypassCache = skipCache
         try {
-            val initial = explainText(context, boundedText, bypassCache = bypassCache) { streamingText = it }
-            result = initial.explanationText(context)
+            val resolvedResult = withContext(Dispatchers.IO) {
+                // Cached answers still belong to this newly requested premium AI action.
+                if (!AccessGateManager.hasAiAccess(context)) {
+                    AccessGateManager.launchUnlockPrompt(context)
+                    return@withContext AccessGateManager.accessRequiredMessage(context)
+                }
+                val keyManager = (context.applicationContext as MystxApp).keyManager
+                val geminiClient = GeminiClient()
+                val openAIClient = OpenAICompatibleClient()
+
+                val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                val lang = prefs.getString(PrefKeys.EXPLAIN_LANGUAGE, "Tenglish") ?: "Tenglish"
+
+                val prompt = """
+                    Analyze the provided text.
+                    If it is a single word or short phrase (like a name, URL, or domain), provide its meaning or identify what it is.
+                    If it is a question, provide a concise answer.
+                    Please respond natively in $lang.
+                """.trimIndent()
+
+                val cached = if (bypassCache) {
+                    null
+                } else {
+                    HistoryManager.findCachedResponse(context, boundedText, "QuickExplain", isSelection = true)
+                }
+                if (!cached.isNullOrBlank()) {
+                    return@withContext cached
+                }
+
+                val streamedBuffer = StringBuilder()
+                val outcome = try {
+                    withTimeout(POPUP_REQUEST_TIMEOUT_MS) {
+                        runTextCommandStream(
+                            context, prefs, keyManager, geminiClient, openAIClient,
+                            prompt, boundedText
+                        ) { chunk ->
+                            val snapshot = synchronized(streamedBuffer) {
+                                streamedBuffer.append(chunk)
+                                streamedBuffer.toString()
+                            }
+                            coroutineScope.launch(Dispatchers.Main) {
+                                streamingText = snapshot
+                            }
+                        }
+                    }
+                } catch (_: TimeoutCancellationException) {
+                    CommandOutcome.Failure(context.getString(R.string.toast_request_timed_out))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val safeRaw = ApiClientUtils.redactSecrets(e.message ?: "")
+                    CommandOutcome.Failure(context.getString(ErrorMessages.map(safeRaw)))
+                }
+
+                when (outcome) {
+                    is CommandOutcome.Success -> {
+                        if (outcome.text.isNotBlank()) {
+                            HistoryManager.addEntry(context, boundedText, "QuickExplain", outcome.text, true)
+                        }
+                        outcome.text
+                    }
+                    is CommandOutcome.Failure -> ApiClientUtils.redactSecrets(outcome.message)
+                    is CommandOutcome.Refusal -> context.getString(R.string.error_safety_blocked)
+                    is CommandOutcome.Unavailable -> ApiClientUtils.redactSecrets(outcome.message)
+                }
+            }
+            result = resolvedResult
             streamingText = ""
-            if (initial is CommandOutcome.Success && initial.text.isNotBlank()) {
+            if (resolvedResult.isNotBlank()) {
                 chatHistory.add("user" to boundedText)
-                chatHistory.add("assistant" to initial.text)
+                chatHistory.add("assistant" to resolvedResult)
             }
         } finally {
             skipCache = false
@@ -105,19 +201,64 @@ fun DraggableExplainPopup(
 
     fun sendFollowUp() {
         val question = followUpInput.trim()
-        if (question.isEmpty() || isFollowUpLoading || isLoading || chatHistory.isEmpty()) return
+        if (question.isEmpty() || isFollowUpLoading || isLoading) return
 
         followUpInput = ""
         chatHistory.add("user" to question)
-        val transcript = AiPrompts.transcript(chatHistory)
+        val transcript = buildPopupFollowUpTranscript(chatHistory.toList())
         isFollowUpLoading = true
         followUpStreamingText = ""
 
         followUpJob = coroutineScope.launch {
             try {
-                val reply = explainText(context, transcript, followUp = true) { followUpStreamingText = it }
-                val role = if (reply is CommandOutcome.Success) "assistant" else "error"
-                chatHistory.add(role to reply.explanationText(context))
+                val reply = withContext(Dispatchers.IO) {
+                    val keyManager = (context.applicationContext as MystxApp).keyManager
+                    val geminiClient = GeminiClient()
+                    val openAIClient = OpenAICompatibleClient()
+                    val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                    val lang = prefs.getString(PrefKeys.EXPLAIN_LANGUAGE, "Tenglish") ?: "Tenglish"
+
+                    val followUpPrompt = """
+                        Continue the conversation below by answering the user's latest follow-up question concisely and accurately.
+                        Please respond natively in $lang.
+                    """.trimIndent()
+
+                    val streamedBuffer = StringBuilder()
+                    val outcome = try {
+                        withTimeout(POPUP_REQUEST_TIMEOUT_MS) {
+                            runTextCommandStream(
+                                context, prefs, keyManager, geminiClient, openAIClient,
+                                followUpPrompt, transcript
+                            ) { chunk ->
+                                val snapshot = synchronized(streamedBuffer) {
+                                    streamedBuffer.append(chunk)
+                                    streamedBuffer.toString()
+                                }
+                                coroutineScope.launch(Dispatchers.Main) {
+                                    followUpStreamingText = snapshot
+                                }
+                            }
+                        }
+                    } catch (_: TimeoutCancellationException) {
+                        CommandOutcome.Failure(context.getString(R.string.toast_request_timed_out))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        val safeRaw = ApiClientUtils.redactSecrets(e.message ?: "")
+                        CommandOutcome.Failure(context.getString(ErrorMessages.map(safeRaw)))
+                    }
+
+                    when (outcome) {
+                        is CommandOutcome.Success -> outcome.text
+                        is CommandOutcome.Failure -> ApiClientUtils.redactSecrets(outcome.message)
+                        is CommandOutcome.Refusal -> context.getString(R.string.error_safety_blocked)
+                        is CommandOutcome.Unavailable -> ApiClientUtils.redactSecrets(outcome.message)
+                    }
+                }
+                followUpStreamingText = ""
+                if (reply.isNotBlank()) {
+                    chatHistory.add("assistant" to reply)
+                }
             } finally {
                 followUpStreamingText = ""
                 isFollowUpLoading = false
@@ -294,7 +435,7 @@ fun DraggableExplainPopup(
                         }
                     }
 
-                    if (!isLoading && chatHistory.isNotEmpty()) {
+                    if (!isLoading && !result.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         HorizontalDivider()
                         Spacer(modifier = Modifier.height(6.dp))

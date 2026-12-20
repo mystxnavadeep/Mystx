@@ -140,12 +140,12 @@ class GeminiClient {
             connection.connectTimeout = 30_000
             connection.readTimeout = 60_000
 
-            val request = AiPrompts.request(prompt, text)
+            val boundaryTag = ApiClientUtils.generateBoundaryTag()
             val jsonBody = JSONObject().apply {
                 put("systemInstruction", JSONObject().apply {
                     put("parts", JSONArray().apply {
                         put(JSONObject().apply {
-                            put("text", request.system)
+                            put("text", ApiClientUtils.buildSystemPromptPrefix(boundaryTag) + prompt)
                         })
                     })
                 })
@@ -153,7 +153,7 @@ class GeminiClient {
                     put(JSONObject().apply {
                         put("parts", JSONArray().apply {
                             put(JSONObject().apply {
-                                put("text", request.input)
+                                put("text", ApiClientUtils.wrapUserTextWithTag(text, boundaryTag))
                             })
                         })
                     })
@@ -283,11 +283,12 @@ class GeminiClient {
 
             val encodedImage = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
             val jsonBody = JSONObject().apply {
-                put("systemInstruction", JSONObject().put("parts",
-                    JSONArray().put(JSONObject().put("text", AiPrompts.vision(prompt)))))
                 put("contents", JSONArray().apply {
                     put(JSONObject().apply {
                         put("parts", JSONArray().apply {
+                            put(JSONObject().apply {
+                                put("text", prompt)
+                            })
                             put(JSONObject().apply {
                                 put("inlineData", JSONObject().apply {
                                     put("mimeType", mimeType)
@@ -492,12 +493,12 @@ class GeminiClient {
             connection.connectTimeout = 30_000
             connection.readTimeout = 60_000
 
-            val request = AiPrompts.request(prompt, text, withStructured)
+            val boundaryTag = ApiClientUtils.generateBoundaryTag()
             val jsonBody = JSONObject().apply {
                 put("systemInstruction", JSONObject().apply {
                     put("parts", JSONArray().apply {
                         put(JSONObject().apply {
-                            put("text", request.system)
+                            put("text", ApiClientUtils.buildSystemPromptPrefix(boundaryTag) + prompt)
                         })
                     })
                 })
@@ -505,7 +506,7 @@ class GeminiClient {
                     put(JSONObject().apply {
                         put("parts", JSONArray().apply {
                             put(JSONObject().apply {
-                                put("text", request.input)
+                                put("text", ApiClientUtils.wrapUserTextWithTag(text, boundaryTag))
                             })
                         })
                     })
@@ -578,7 +579,7 @@ class GeminiClient {
                             // Same guard as the OpenAI-compatible client: never paste a raw
                             // JSON payload into the user's field when the structured response
                             // is unusable (parsed with no "text", or malformed/truncated JSON).
-                            if (!parseFailed || ApiClientUtils.stripMarkdownFences(resultText).startsWith("{")) {
+                            if (!parseFailed || resultText.trimStart().startsWith("{")) {
                                 return Result.failure(Exception(
                                     "Model returned empty response (${ApiClientUtils.STRUCTURED_UNUSABLE_MARKER})"))
                             }

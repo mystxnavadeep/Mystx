@@ -8,8 +8,6 @@ import android.content.Context
 import android.os.Build
 import android.content.ContextWrapper
 import android.content.Intent
-import java.text.DecimalFormatSymbols
-import java.text.NumberFormat
 import android.util.Log
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -135,6 +133,8 @@ import kotlinx.coroutines.launch
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.text.DecimalFormatSymbols
+import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt

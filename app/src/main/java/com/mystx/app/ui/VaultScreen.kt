@@ -100,7 +100,7 @@ fun VaultScreen(onBack: () -> Unit) {
         contactsGranted = readOk
         deviceEmails = store.getDeviceEmails()
         if (readOk) {
-            Toast.makeText(context, "Contact suggestions enabled", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "@phone Contacts & !numsave synced ✓", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -118,8 +118,6 @@ fun VaultScreen(onBack: () -> Unit) {
                 addLabel = ""
                 showAddDialog = false
                 Toast.makeText(context, "Saved PDF under ${saved.tag}", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(context, "Could not save this file securely. Check the file and device storage.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -134,8 +132,6 @@ fun VaultScreen(onBack: () -> Unit) {
                 addLabel = ""
                 showAddDialog = false
                 Toast.makeText(context, "Saved QR under ${saved.tag}", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(context, "Could not save this file securely. Check the file and device storage.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -279,13 +275,13 @@ fun VaultScreen(onBack: () -> Unit) {
                                     ) {
                                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                             Text(
-                                                text = "Local contact suggestions",
+                                                text = "Auto-Sync @phone Contacts & @mail",
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
-                                                text = "Allow reading contacts for @phone and @mail suggestions and writing contacts for !numsave. Account email suggestions are controlled separately in Privacy. Inserting a suggestion into an AI request shares it with that provider. You can decline and use manual entries.",
+                                                text = "Allow Contacts once so typing @phone or @mail pops up your device contacts & emails automatically.",
                                                 fontSize = 11.5.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -315,9 +311,7 @@ fun VaultScreen(onBack: () -> Unit) {
                                     item = item,
                                     onDelete = if (item.isAutoDetected) null else {
                                         {
-                                            if (!store.deleteItem(item.id)) {
-                                                Toast.makeText(context, "Could not finish removing this item.", Toast.LENGTH_LONG).show()
-                                            }
+                                            store.deleteItem(item.id)
                                             manualItems = store.getAllItems()
                                         }
                                     }
@@ -554,10 +548,7 @@ fun VaultScreen(onBack: () -> Unit) {
                     TextButton(
                         onClick = {
                             if (addValue.isNotBlank()) {
-                                if (store.addTextItem(effectiveAddTag, addLabel, addValue) == null) {
-                                    Toast.makeText(context, "Secure storage unavailable. Item was not saved.", Toast.LENGTH_LONG).show()
-                                    return@TextButton
-                                }
+                                store.addTextItem(effectiveAddTag, addLabel, addValue)
                                 manualItems = store.getAllItems()
                                 addLabel = ""
                                 addValue = ""

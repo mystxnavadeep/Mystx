@@ -3,6 +3,7 @@ import com.mystx.app.R
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import android.text.format.Formatter
 import android.util.Log
@@ -66,13 +67,13 @@ class DocumentPropertiesRetriever(
         )
 
         try {
-            context.contentResolver.query(
-                uri,
-                proj,
-                null,
-                null,
-                null
-            )?.use { cursor ->
+            val resolver = context.contentResolver
+            val fileCursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                resolver.query(uri, proj, null, null)
+            } else {
+                resolver.query(uri, proj, null, null, null)
+            }
+            fileCursor?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val indexName: Int = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     if (indexName >= 0) {

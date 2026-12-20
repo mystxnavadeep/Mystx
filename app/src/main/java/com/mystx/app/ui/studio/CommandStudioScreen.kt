@@ -36,10 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mystx.app.R
-import androidx.compose.ui.platform.LocalContext
 import com.mystx.app.manager.CommandStudioStore
-import com.mystx.app.manager.MystxFlowStore
-import com.mystx.app.model.MystxFlow
 import com.mystx.app.model.CommandCategory
 import com.mystx.app.model.RichCommand
 import com.mystx.app.ui.components.*
@@ -52,37 +49,11 @@ fun CommandStudioScreen(
     onCreateCommand: () -> Unit,
     onBack: (() -> Unit)? = null
 ) {
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val flowStore = remember(context) { MystxFlowStore(context) }
     var commands by remember { mutableStateOf(store.getRichCommands()) }
-    var flows by remember { mutableStateOf(flowStore.getFlows()) }
-    var studioTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Commands, 1 = Flows
-    var editingFlowId by rememberSaveable { mutableStateOf<String?>(null) }
-    var creatingNewFlow by rememberSaveable { mutableStateOf(false) }
 
     fun refresh() {
         commands = store.getRichCommands()
-        flows = flowStore.getFlows()
-    }
-
-    if (creatingNewFlow || editingFlowId != null) {
-        val targetFlow = editingFlowId?.let { flowStore.getFlowById(it) }
-        FlowEditorScreen(
-            flowStore = flowStore,
-            existingFlow = targetFlow,
-            availableCommands = commands,
-            onSaved = {
-                creatingNewFlow = false
-                editingFlowId = null
-                refresh()
-            },
-            onBack = {
-                creatingNewFlow = false
-                editingFlowId = null
-            }
-        )
-        return
     }
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -129,124 +100,10 @@ fun CommandStudioScreen(
             }
 
             MystGradientButton(
-                text = if (studioTab == 0) "New" else "New Flow",
-                onClick = {
-                    if (studioTab == 0) onCreateCommand() else creatingNewFlow = true
-                },
+                text = "New",
+                onClick = onCreateCommand,
                 leadingIcon = Icons.Default.Add
             )
-        }
-
-        // Commands | Flows Segmented Switch (Mystx Flow integration)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 10.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            listOf("Commands (${commands.size})", "Flows (${flows.size})").forEachIndexed { idx, label ->
-                val selected = studioTab == idx
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                        .clickable { studioTab = idx }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        if (studioTab == 1) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)
-            ) {
-                if (flows.isEmpty()) {
-                    item {
-                        MystCard(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "No Mystx Flows yet. Chain up to 8 AI commands into a single inline trigger (like /fmail).",
-                                fontSize = 13.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                } else {
-                    items(flows, key = { it.id }) { flow ->
-                        MystCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { editingFlowId = flow.id }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = flow.trigger,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = "${flow.steps.size} steps",
-                                            fontSize = 11.5.sp,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = flow.name,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    if (flow.description.isNotBlank()) {
-                                        Text(
-                                            text = flow.description,
-                                            fontSize = 12.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                Switch(
-                                    checked = flow.enabled,
-                                    onCheckedChange = { checked ->
-                                        flowStore.setFlowEnabled(flow.id, checked)
-                                        refresh()
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            return
         }
 
         // Compact Search Bar

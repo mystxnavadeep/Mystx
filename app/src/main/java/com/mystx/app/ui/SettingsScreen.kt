@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
@@ -29,7 +28,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.os.ConfigurationCompat
 import com.mystx.app.BuildConfig
 import com.mystx.app.R
 import com.mystx.app.api.ApiClientUtils
@@ -44,7 +42,6 @@ import com.mystx.app.model.GroqModels
 import com.mystx.app.model.OpenCodeModels
 import com.mystx.app.model.SarvamModels
 import com.mystx.app.model.PrefKeys
-import com.mystx.app.service.AssistantService
 import com.mystx.app.model.ProviderType
 import com.mystx.app.provider.BaiConfig
 import com.mystx.app.provider.EndpointValidator
@@ -264,7 +261,7 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp).padding(top = 16.dp).padding(bottom = 150.dp)
+            .padding(horizontal = 20.dp).padding(top = 16.dp).padding(bottom = 28.dp)
     ) {
         ScreenTitle(stringResource(R.string.settings_title))
 
@@ -330,9 +327,6 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        WritingSettings(prefs)
-        Spacer(modifier = Modifier.height(10.dp))
-
         // Command Studio Entry Card
         MystCard(
             modifier = Modifier
@@ -376,6 +370,10 @@ fun SettingsScreen(
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        OcrShortcutSettings(prefs = prefs)
 
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -759,10 +757,7 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = String.format(
-                        ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: java.util.Locale.ROOT,
-                        "%.1f", temperature
-                    ),
+                    text = String.format("%.1f", temperature),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
@@ -806,7 +801,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Allow the same input to reach multiple providers. Smart routing can try a backup first. If Mystx AI fails, your configured providers can receive the request.",
+                        text = "Automatically fall back to another provider if all keys hit rate limits",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -979,148 +974,6 @@ fun SettingsScreen(
                     modifier = Modifier.padding(top = 8.dp)
                 )
             }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Mystx V4.0: Smart AI Router, Mystx Edge OCR Handle, Super Lens OCR 2.0 & Omni
-        var smartRouterOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.SMART_ROUTER_ENABLED, true)) }
-        var edgeOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.EDGE_HANDLE_ENABLED, false)) }
-        var edgeSide by remember { mutableStateOf(prefs.getString(PrefKeys.EDGE_HANDLE_SIDE, "right") ?: "right") }
-        var edgeSize by remember { mutableIntStateOf(prefs.getInt(PrefKeys.EDGE_HANDLE_SIZE, 1)) }
-        var edgeAlpha by remember { mutableFloatStateOf(prefs.getFloat(PrefKeys.EDGE_HANDLE_ALPHA, 0.58f)) }
-        var omniDoubleSlashOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.OMNI_DOUBLE_SLASH_ENABLED, true)) }
-
-        MystCard {
-            Text(
-                text = "Smart Router, Omni & Super Lens OCR 2.0",
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Smart AI Router", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("Auto-routes fast writing vs reasoning & coding models", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = smartRouterOn,
-                    onCheckedChange = {
-                        smartRouterOn = it
-                        prefs.edit().putBoolean(PrefKeys.SMART_ROUTER_ENABLED, it).apply()
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            MystDivider()
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Mystx Omni (// Palette)", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("Type // or /omni anywhere for floating command palette", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = omniDoubleSlashOn,
-                    onCheckedChange = {
-                        omniDoubleSlashOn = it
-                        prefs.edit().putBoolean(PrefKeys.OMNI_DOUBLE_SLASH_ENABLED, it).apply()
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            MystDivider()
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Mystx Edge (Floating OCR Handle)", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("Tap edge tab for instant keyboard-free OCR (auto-hides on sensitive apps)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = edgeOn,
-                    onCheckedChange = {
-                        edgeOn = it
-                        prefs.edit().putBoolean(PrefKeys.EDGE_HANDLE_ENABLED, it).apply()
-                        AssistantService.requestEdgeRefresh()
-                    }
-                )
-            }
-
-            if (edgeOn) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("left" to "Left Edge", "right" to "Right Edge").forEach { (key, label) ->
-                        val sel = edgeSide == key
-                        FilterChip(
-                            selected = sel,
-                            onClick = {
-                                edgeSide = key
-                                prefs.edit().putString(PrefKeys.EDGE_HANDLE_SIDE, key).apply()
-                                AssistantService.requestEdgeRefresh()
-                            },
-                            label = { Text(label, fontSize = 12.sp) }
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(0 to "Compact", 1 to "Medium", 2 to "Tall").forEach { (tier, label) ->
-                        FilterChip(
-                            selected = edgeSize == tier,
-                            onClick = {
-                                edgeSize = tier
-                                prefs.edit().putInt(PrefKeys.EDGE_HANDLE_SIZE, tier).apply()
-                                AssistantService.requestEdgeRefresh()
-                            },
-                            label = { Text(label, fontSize = 12.sp) }
-                        )
-                    }
-                }
-                Text(
-                    text = "Edge Opacity: ${(edgeAlpha * 100).toInt()}%",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Slider(
-                    value = edgeAlpha,
-                    onValueChange = {
-                        edgeAlpha = it
-                        prefs.edit().putFloat(PrefKeys.EDGE_HANDLE_ALPHA, it).apply()
-                        AssistantService.requestEdgeRefresh()
-                    },
-                    valueRange = 0.15f..0.90f
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            MystDivider()
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text("Super Lens reads accessible text in the area you select. For handwriting, diagrams or screenshots, " +
-                "share an image to Mystx Explain. This sends the image to Gemini using your key.",
-                style = MaterialTheme.typography.bodySmall)
         }
 
         Spacer(modifier = Modifier.height(8.dp))

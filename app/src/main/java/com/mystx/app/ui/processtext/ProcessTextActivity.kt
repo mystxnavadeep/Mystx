@@ -4,8 +4,6 @@ import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import com.mystx.app.model.AccessibilityPrivacy
-import com.mystx.app.ui.rememberTextRoute
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -53,7 +51,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.mystx.app.R
-import com.mystx.app.model.RichCommand
+import com.mystx.app.model.Command
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.components.MystTonalButton
@@ -61,12 +59,11 @@ import com.mystx.app.ui.components.MystItemCard
 import com.mystx.app.ui.components.MystToast
 import com.mystx.app.ui.components.MystToastTokens
 import com.mystx.app.ui.theme.MystxTheme
-import com.mystx.app.ui.RequireMystxAccess
 import kotlinx.coroutines.delay
 
 /**
  * Handles ACTION_PROCESS_TEXT: the entry point Android offers in the text-selection popup.
- * Uses the same required setup as Home before displaying the selected text.
+ * A one-shot dialog activity — no overlay, no new permissions, gone as soon as it finishes.
  *
  * Owns everything Activity-scoped (clipboard, setResult/finish); the request policy lives in
  * [ProcessTextViewModel] and the pure modules behind it.
@@ -99,17 +96,15 @@ class ProcessTextActivity : ComponentActivity() {
 
         setContent {
             MystxTheme(forceLight = true) {
-                RequireMystxAccess {
-                    ProcessTextRoot(
-                        selection = selection,
-                        rejectionMessage = rejectionMessage,
-                        factory = { app, sel -> viewModelFactory { initializer { ProcessTextViewModel(app, sel, callerPkg) } } },
-                        application = application,
-                        onInsert = { original, text -> replaceAndFinish(original, text) },
-                        onCopy = { text -> copyToClipboard(text) },
-                        onFinish = { finish() }
-                    )
-                }
+                ProcessTextRoot(
+                    selection = selection,
+                    rejectionMessage = rejectionMessage,
+                    factory = { app, sel -> viewModelFactory { initializer { ProcessTextViewModel(app, sel, callerPkg) } } },
+                    application = application,
+                    onInsert = { original, text -> replaceAndFinish(original, text) },
+                    onCopy = { text -> copyToClipboard(text) },
+                    onFinish = { finish() }
+                )
             }
         }
     }
@@ -122,8 +117,7 @@ class ProcessTextActivity : ComponentActivity() {
         if (resultDelivered) return
         resultDelivered = true
         val caller = callingPackage
-        if (caller != null && intent?.action == Intent.ACTION_PROCESS_TEXT &&
-            AccessibilityPrivacy.allows(getSharedPreferences("settings", MODE_PRIVATE), caller, packageName)) {
+        if (caller != null && intent?.action == Intent.ACTION_PROCESS_TEXT) {
             ProcessTextReplacementBridge.prepare(
                 original = original,
                 replacement = replacement,
@@ -236,16 +230,7 @@ private fun ProcessTextSheet(
 
             when (val s = state) {
                 null, is UiState.Initializing -> Unit
-                is UiState.CommandList -> {
-                    val route = rememberTextRoute()
-                    Text(
-                        if (route == null) "Checking AI destinations…"
-                        else "AI commands can send this selection to $route. Snippets stay on this device.",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    if (route != null) CommandRows(s.commands) { viewModel.run(it) }
-                }
+                is UiState.CommandList -> CommandRows(s.commands) { viewModel.run(it) }
                 is UiState.Loading -> MystCard {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -387,7 +372,7 @@ private fun ResultCard(result: String) {
 }
 
 @Composable
-private fun CommandRows(commands: List<RichCommand>, onPick: (RichCommand) -> Unit) {
+private fun CommandRows(commands: List<Command>, onPick: (Command) -> Unit) {
     if (commands.isEmpty()) {
         MystCard {
             Text(
@@ -420,13 +405,12 @@ private fun CommandRows(commands: List<RichCommand>, onPick: (RichCommand) -> Un
                         }
                 ) {
                     Text(
-                        text = command.name,
+                        text = command.trigger,
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(command.trigger, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
                 }
             }
         }

@@ -2,8 +2,6 @@ package com.mystx.app.model
 
 import android.content.Context
 import com.mystx.app.manager.AndroidKeystoreCipher
-import com.mystx.app.api.MystxCloudClient
-import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -17,8 +15,7 @@ object HistoryManager {
         val commandTrigger: String,
         val response: String,
         val timestamp: Long,
-        val isSelection: Boolean,
-        val cacheKey: String? = null
+        val isSelection: Boolean
     ) {
         fun toJson(): JSONObject {
             return JSONObject().apply {
@@ -27,7 +24,6 @@ object HistoryManager {
                 put("response", response)
                 put("timestamp", timestamp)
                 put("isSelection", isSelection)
-                put("cacheKey", cacheKey)
             }
         }
 
@@ -38,8 +34,7 @@ object HistoryManager {
                     commandTrigger = json.optString("commandTrigger", ""),
                     response = json.optString("response", ""),
                     timestamp = json.optLong("timestamp", 0L),
-                    isSelection = json.optBoolean("isSelection", false),
-                    cacheKey = json.optString("cacheKey", "").ifBlank { null }
+                    isSelection = json.optBoolean("isSelection", false)
                 )
             }
         }
@@ -98,45 +93,11 @@ object HistoryManager {
         }
     }
 
-    /** Prevent a stale answer after editing a command, changing language, or switching model. */
-    fun cacheKey(context: Context, instruction: String, model: String? = null, temperature: Float? = null): String {
-        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-        val settings = listOf(
-            PrefKeys.PROVIDER_TYPE, PrefKeys.GEMINI_MODEL, PrefKeys.GROQ_MODEL, PrefKeys.CUSTOM_MODEL,
-            PrefKeys.SARVAM_MODEL, PrefKeys.OPENCODE_MODEL, PrefKeys.BAI_MODEL, PrefKeys.CUSTOM_ENDPOINT,
-            PrefKeys.FAILOVER_ORDER
-        )
-        val config = JSONArray().put(instruction).put(model).put(temperature?.toDouble())
-            .put(prefs.getFloat(PrefKeys.TEMPERATURE, 0.5f).toDouble())
-            .put(prefs.getBoolean(PrefKeys.FAILOVER_ENABLED, false))
-            .put(prefs.getBoolean(PrefKeys.SMART_ROUTER_ENABLED, true))
-            .put(MystxCloudClient.hasActivePaidCloudAi(context))
-        settings.forEach { config.put(prefs.getString(it, null)) }
-        val bytes = MessageDigest.getInstance("SHA-256").digest(config.toString().toByteArray(Charsets.UTF_8))
-        return android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-    }
-
-    private fun enabled(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-        .getBoolean(PrefKeys.SAVE_HISTORY, true)
-
     @Synchronized
-    fun clear(context: Context): Boolean {
-        val files = listOf(File(context.filesDir, FILE_NAME), File(context.filesDir, "$FILE_NAME.tmp"))
-        if (!files.all { !it.exists() || it.delete() }) return false
-        cachedHistory.clear()
-        isLoaded = true
-        return true
-    }
-
-    @Synchronized
-    fun addEntry(
-        context: Context, originalText: String, commandTrigger: String, response: String,
-        isSelection: Boolean, cacheKey: String?
-    ) {
-        if (!enabled(context)) return
+    fun addEntry(context: Context, originalText: String, commandTrigger: String, response: String, isSelection: Boolean) {
         loadHistory(context)
         if (!isLoaded) return
-        val newItem = HistoryItem(originalText, commandTrigger, response, System.currentTimeMillis(), isSelection, cacheKey)
+        val newItem = HistoryItem(originalText, commandTrigger, response, System.currentTimeMillis(), isSelection)
         // Remove exact duplicate if exists
         cachedHistory.removeAll { it.originalText == originalText && it.commandTrigger == commandTrigger && it.isSelection == isSelection }
         cachedHistory.add(0, newItem)
@@ -157,17 +118,13 @@ object HistoryManager {
         context: Context,
         originalText: String,
         commandTrigger: String,
-        isSelection: Boolean = false,
-        cacheKey: String
+        isSelection: Boolean = false
     ): String? {
-        if (!enabled(context)) return null
         loadHistory(context)
-        val now = System.currentTimeMillis()
         return cachedHistory.find {
             it.originalText == originalText &&
                 it.commandTrigger == commandTrigger &&
-                it.isSelection == isSelection && it.cacheKey == cacheKey &&
-                now - it.timestamp in 0L..3_600_000L
+                it.isSelection == isSelection
         }?.response
     }
 }

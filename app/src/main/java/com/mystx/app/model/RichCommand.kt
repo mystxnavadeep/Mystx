@@ -135,12 +135,6 @@ data class CommandMeta(
  */
 object StudioDefaults {
     val NAMES = mapOf(
-        "en" to "Translate to English",
-        "te" to "Translate to Telugu",
-        "hi" to "Translate to Hindi",
-        "teng" to "Translate to Tenglish",
-        "heng" to "Translate to Hinglish",
-        "ask" to "Ask AI",
         "fix" to "Fix Grammar",
         "improve" to "Improve",
         "shorten" to "Shorten",
@@ -158,7 +152,6 @@ object StudioDefaults {
     )
 
     val CATEGORIES = mapOf(
-        "ask" to CommandCategory.PRODUCTIVITY,
         "fix" to CommandCategory.WRITING,
         "improve" to CommandCategory.WRITING,
         "shorten" to CommandCategory.WRITING,
@@ -180,7 +173,7 @@ object StudioDefaults {
 
     fun categoryFor(command: Command): CommandCategory {
         val key = RichCommand.keyFor(command.trigger).substringBefore(':')
-        if (key in setOf("translate", "en", "te", "hi", "teng", "heng")) {
+        if (key == "translate" || command.trigger.contains("translate:")) {
             return CommandCategory.TRANSLATION
         }
         return CATEGORIES[key] ?: CommandCategory.CUSTOM

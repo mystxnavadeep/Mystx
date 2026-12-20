@@ -46,7 +46,6 @@ data class UpdatePolicy(
 object ForceUpdateManager {
 
     private const val PREFS_NAME = "mystx_force_update"
-    private const val DEFAULT_DONATE_UPI = "peedavan630-1@okaxis"
     private const val CHANNEL_ID = "mystx_mandatory_updates"
     private const val NOTIF_ID_UPDATE = 9401
     private const val BG_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours
@@ -180,8 +179,6 @@ object ForceUpdateManager {
         context: Context,
         notifyIfBackground: Boolean
     ): UpdatePolicy? {
-        // The stable APK cannot update the side-by-side preview package.
-        if (BuildConfig.BUILD_TYPE == "preview") return null
         return try {
             val candidates = mutableListOf<UpdatePolicy>()
             var anyServerSuccess = false
@@ -376,7 +373,10 @@ object ForceUpdateManager {
             val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 conn.contentLengthLong
             } else {
-                conn.contentLength.toLong()
+                // Android 6 has no getContentLengthLong; preserve a long header when
+                // available and the existing unknown-size behavior otherwise.
+                conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull()
+                    ?: conn.contentLength.toLong()
             }
             var downloaded = 0L
             var lastReportedPct = -1

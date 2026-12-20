@@ -79,7 +79,7 @@ private fun resolveProviderChain(
         seenTypes.add(primaryConfig.type)
     }
 
-    if (prefs.getBoolean(PrefKeys.FAILOVER_ENABLED, false)) {
+    if (prefs.getBoolean(PrefKeys.FAILOVER_ENABLED, true)) {
         val rawOrder = prefs.getString(PrefKeys.FAILOVER_ORDER, PrefKeys.DEFAULT_FAILOVER_ORDER)
             ?: PrefKeys.DEFAULT_FAILOVER_ORDER
         for (entry in rawOrder.split(",")) {
@@ -97,32 +97,6 @@ private fun resolveProviderChain(
     }
 
     return chain
-}
-
-/** Candidates, not a request log. Smart routing can reorder this list. Never display a key,
- * username, URL path, fragment or query from a custom base URL. */
-internal fun textDestinations(prefs: SharedPreferences, cloud: Boolean): List<String> {
-    val result = mutableListOf<String>()
-    if (cloud) {
-        result.add("Mystx AI (api.mystx.in)")
-        if (!prefs.getBoolean(PrefKeys.FAILOVER_ENABLED, false)) return result
-    }
-    resolveProviderChain(prefs).forEach { resolved ->
-        val type = resolved.config.type
-        val host = runCatching { java.net.URI(resolved.endpoint.trim()).host }.getOrNull()
-        val name = when (type) {
-            ProviderType.GEMINI -> "Google Gemini"
-            ProviderType.SARVAM -> "Sarvam"
-            ProviderType.OPENCODE -> "OpenCode"
-            ProviderType.GROQ -> "Groq"
-            ProviderType.BAI -> "B.ai"
-            else -> "Custom provider"
-        }
-        val domain = if (type == ProviderType.GEMINI) "generativelanguage.googleapis.com" else host
-        val warning = if (resolved.endpoint.trim().startsWith("http://", true)) " · unencrypted HTTP" else ""
-        result.add(name + (domain?.let { " ($it)" } ?: "") + warning)
-    }
-    return result.distinct()
 }
 
 private fun buildFailureOutcome(
@@ -161,44 +135,6 @@ private fun buildFailureOutcome(
     )
 }
 
-private fun rankedProviders(
-    prefs: SharedPreferences, prompt: String, text: String, modelOverride: String?
-): List<ResolvedProvider> {
-    val taskClass = SmartAiRouter.classifyTask(prompt, text)
-    val rawChain = resolveProviderChain(prefs, modelOverride)
-    return SmartAiRouter.rankChain(
-        prefs = prefs,
-        chain = rawChain.map { resolved ->
-            val decision = SmartAiRouter.selectModelForProvider(
-                prefs = prefs,
-                provider = resolved.config,
-                configuredModel = resolved.model,
-                explicitModelOverride = modelOverride,
-                taskClass = taskClass
-            )
-            resolved.copy(model = decision.selectedModel)
-        },
-        taskClass = taskClass,
-        providerTypeOf = { it.config.type },
-        modelOf = { it.model }
-    )
-}
-
-/** A null result allows a user-enabled fallback to configured keys. Cloud returns one complete answer. */
-private suspend fun cloudOutcome(
-    context: Context, prefs: SharedPreferences, keyManager: KeyManager, prompt: String, text: String
-): CommandOutcome? {
-    val result = MystxCloudClient.runCloudAi(context, prompt, text)
-    val output = result.getOrNull()
-    if (output != null) {
-        return if (ApiClientUtils.isModelRefusal(output)) CommandOutcome.Refusal else CommandOutcome.Success(output)
-    }
-    if (prefs.getBoolean(PrefKeys.FAILOVER_ENABLED, false) && keyManager.keystoreAvailable &&
-        keyManager.getKeys().isNotEmpty()) return null
-    val message = result.exceptionOrNull()?.message.orEmpty().ifBlank { "Mystx Cloud AI failed. Please try again." }
-    return CommandOutcome.Failure(ApiClientUtils.redactSecrets(message))
-}
-
 /**
  * Everything a trigger command does between "user asked" and "text came back": provider
  * resolution, key rotation, rate-limit benching, cross-provider failover and error mapping.
@@ -209,7 +145,7 @@ private suspend fun cloudOutcome(
  * on the caller's dispatcher and reads disk (prefs, Keystore), so call it off the main thread.
  *
  * @param onFirstAttempt run just before the first request actually goes out — after it is known
- *   that a usable key exists. The service can show a progress notification here.
+ *   that a usable key exists. The service starts its inline spinner here.
  */
 suspend fun runTextCommand(
     context: Context,
@@ -222,22 +158,32 @@ suspend fun runTextCommand(
     temperatureOverride: Float? = null,
     onFirstAttempt: () -> Unit = {}
 ): CommandOutcome {
-    val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    val useCloud = MystxCloudClient.hasActivePaidCloudAi(context)
-    if (useCloud) {
+    // keys_keystore_error rather than a "reinstall" message: the usual cause is the Keystore key
+    // being invalidated by a lock-screen change, where re-adding the keys is enough.
+    // Mystx V3 Built-In Paid AI via api.mystx.in (no user API key needed for paid users!)
+    if (MystxCloudClient.hasActivePaidCloudAi(context)) {
         onFirstAttempt()
-        cloudOutcome(context, prefs, keyManager, prompt, text)?.let { return it }
+        val cloudRes = MystxCloudClient.runCloudAi(context, prompt, text)
+        if (cloudRes.isSuccess) {
+            return CommandOutcome.Success(cloudRes.getOrThrow())
+        }
+        val localKeys = try { keyManager.getKeys() } catch (_: Exception) { emptyList() }
+        if (localKeys.isEmpty()) {
+            val errMsg = cloudRes.exceptionOrNull()?.message.orEmpty().ifBlank { "Mystx Cloud AI failed. Please try again." }
+            return CommandOutcome.Failure(errMsg)
+        }
     }
 
     if (!AccessGateManager.hasAiAccess(context)) {
         AccessGateManager.launchUnlockPrompt(context)
-        return CommandOutcome.Unavailable("Watch a short video to unlock 6 hours of AI (or Go Pro).")
+        return CommandOutcome.Unavailable(AccessGateManager.accessRequiredMessage(context))
     }
     if (!keyManager.keystoreAvailable) {
         return CommandOutcome.Unavailable(context.getString(R.string.keys_keystore_error))
     }
 
-    val providerChain = rankedProviders(prefs, prompt, text, modelOverride)
+    val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    val providerChain = resolveProviderChain(prefs, modelOverride)
     if (providerChain.isEmpty()) {
         return CommandOutcome.Unavailable(context.getString(R.string.toast_custom_not_configured))
     }
@@ -251,7 +197,7 @@ suspend fun runTextCommand(
     var lastErrorWasRateLimit = false
     var lastErrorWasPermission = false
     var lastFailedKey: String? = null
-    var started = useCloud
+    var started = false
     val hasFailover = providerChain.size > 1
 
     for (resolved in providerChain) {
@@ -285,7 +231,6 @@ suspend fun runTextCommand(
                 onFirstAttempt()
             }
 
-            val attemptStartMs = android.os.SystemClock.elapsedRealtime()
             val result = try {
                 when (provider.transport) {
                     Transport.OPENAI_COMPAT -> openAIClient.generate(
@@ -303,29 +248,27 @@ suspend fun runTextCommand(
             }
 
             result.onSuccess { generated ->
-                SmartAiRouter.recordSuccess(
-                    provider.type,
-                    model,
-                    (android.os.SystemClock.elapsedRealtime() - attemptStartMs).coerceAtLeast(1L)
-                )
                 if (ApiClientUtils.isModelRefusal(generated.text)) return CommandOutcome.Refusal
                 if (generated.structuredOutputFailed) {
                     prefs.edit()
                         .putLong(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT, System.currentTimeMillis())
                         .apply()
                 }
-                // Do not replace a draft or feed a flow step with a cut-off result.
-                if (generated.truncated) return CommandOutcome.Failure(context.getString(R.string.ai_incomplete))
+                // Keep the truncation warning localized and shared by both entry points rather than
+                // leaving callers to duplicate it (or clients to inject an English-only string).
+                val outputText = if (generated.truncated) {
+                    generated.text + "\n\n" + context.getString(R.string.note_response_truncated)
+                } else {
+                    generated.text
+                }
                 MystxCloudClient.pingByokUsageAsync(context, provider.type)
-                return CommandOutcome.Success(generated.text)
+                return CommandOutcome.Success(outputText)
             }
 
             val error = result.exceptionOrNull()
             val msg = error?.message ?: ""
             lastErrorMsg = msg
-            val parsedApiError = (error as? ApiException)?.apiError
-            SmartAiRouter.recordFailure(provider.type, model, parsedApiError is ApiError.RateLimit)
-            when (val apiError = parsedApiError) {
+            when (val apiError = (error as? ApiException)?.apiError) {
                 is ApiError.RateLimit -> {
                     lastErrorWasRateLimit = true
                     lastErrorWasPermission = false
@@ -400,24 +343,19 @@ suspend fun runTextCommandStream(
     openAIClient: OpenAICompatibleClient,
     prompt: String,
     text: String,
-    temperature: Float = prefs.getFloat(PrefKeys.TEMPERATURE, DEFAULT_TEMPERATURE),
+    temperature: Float = 0.7f,
     maxOutputTokens: Int = 2048,
-    modelOverride: String? = null,
-    forReplacement: Boolean = false,
     onChunk: (String) -> Unit
 ): CommandOutcome {
-    if (MystxCloudClient.hasActivePaidCloudAi(context)) {
-        cloudOutcome(context, prefs, keyManager, prompt, text)?.let { return it }
-    }
     if (!AccessGateManager.hasAiAccess(context)) {
         AccessGateManager.launchUnlockPrompt(context)
-        return CommandOutcome.Unavailable("Watch a short video to unlock 6 hours of AI (or Go Pro).")
+        return CommandOutcome.Unavailable(AccessGateManager.accessRequiredMessage(context))
     }
     if (!keyManager.keystoreAvailable) {
         return CommandOutcome.Unavailable(context.getString(R.string.keys_keystore_error))
     }
 
-    val providerChain = rankedProviders(prefs, prompt, text, modelOverride)
+    val providerChain = resolveProviderChain(prefs)
     if (providerChain.isEmpty()) {
         return CommandOutcome.Unavailable(context.getString(R.string.toast_custom_not_configured))
     }
@@ -487,9 +425,6 @@ suspend fun runTextCommandStream(
 
             result.onSuccess { generated ->
                 if (ApiClientUtils.isModelRefusal(generated.text)) return CommandOutcome.Refusal
-                if (generated.truncated && forReplacement) {
-                    return CommandOutcome.Failure(context.getString(R.string.ai_incomplete))
-                }
                 val outputText = if (generated.truncated) {
                     generated.text + "\n\n" + context.getString(R.string.note_response_truncated)
                 } else {
@@ -577,7 +512,7 @@ suspend fun runImageCommand(
 ): CommandOutcome {
     if (!AccessGateManager.hasAiAccess(context)) {
         AccessGateManager.launchUnlockPrompt(context)
-        return CommandOutcome.Unavailable("Watch a short video to unlock 6 hours of AI (or Go Pro).")
+        return CommandOutcome.Unavailable(AccessGateManager.accessRequiredMessage(context))
     }
     if (!keyManager.keystoreAvailable) {
         return CommandOutcome.Unavailable(context.getString(R.string.keys_keystore_error))
@@ -668,61 +603,4 @@ suspend fun runImageCommand(
         lastErrorWasPermission = lastErrorWasPermission,
         lastFailedKey = lastFailedKey
     )
-}
-
-
-/**
- * Runs a multimodal Gemini Vision request (diagrams, handwriting, Telugu/Tamil/complex images)
- * using the same AccessGate check and Gemini API key rotation as [runTextCommand].
- */
-suspend fun runVisionCommand(
-    context: Context,
-    keyManager: KeyManager,
-    geminiClient: GeminiClient,
-    prompt: String,
-    imageBytes: ByteArray,
-    mimeType: String = "image/jpeg"
-): CommandOutcome {
-    if (!AccessGateManager.hasAiAccess(context)) {
-        AccessGateManager.launchUnlockPrompt(context)
-        return CommandOutcome.Unavailable("Watch a short video to unlock 6 hours of AI (or Go Pro).")
-    }
-    if (!keyManager.keystoreAvailable) {
-        return CommandOutcome.Unavailable(context.getString(R.string.keys_keystore_error))
-    }
-    val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    val activeProviderType = ProviderType.sanitize(prefs.getString(PrefKeys.PROVIDER_TYPE, ProviderType.GEMINI))
-    val configuredModel = prefs.getString(PrefKeys.GEMINI_MODEL, GeminiModels.DEFAULT) ?: GeminiModels.DEFAULT
-    val model = GeminiConfig.sanitizeModel(configuredModel)
-    val keys = keyManager.getKeysForProvider(ProviderType.GEMINI, activeProviderType, "")
-    if (keys.isEmpty()) {
-        return CommandOutcome.Unavailable("Add a Gemini API key in Keys to use Gemini Vision mode (or turn off Vision for local OCR).")
-    }
-
-    val tried = mutableSetOf<String>()
-    var lastError: String? = null
-    while (tried.size < keys.size) {
-        currentCoroutineContext().ensureActive()
-        val key = keyManager.getNextKeyForProvider(ProviderType.GEMINI, tried, activeProviderType, "") ?: break
-        tried.add(key)
-        val startMs = android.os.SystemClock.elapsedRealtime()
-        val res = geminiClient.generateFromImage(
-            apiKey = key,
-            model = model,
-            prompt = prompt,
-            imageBytes = imageBytes,
-            mimeType = mimeType
-        )
-        res.onSuccess { apiResult ->
-            SmartAiRouter.recordSuccess(ProviderType.GEMINI, model, (android.os.SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L))
-            if (ApiClientUtils.isModelRefusal(apiResult.text)) return CommandOutcome.Refusal
-            return CommandOutcome.Success(apiResult.text)
-        }
-        res.onFailure { e ->
-            val apiErr = (e as? ApiException)?.apiError
-            SmartAiRouter.recordFailure(ProviderType.GEMINI, model, apiErr is ApiError.RateLimit)
-            lastError = e.message
-        }
-    }
-    return CommandOutcome.Failure(lastError ?: "Gemini Vision request failed.")
 }

@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
@@ -16,7 +17,9 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -24,31 +27,39 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import com.mystx.app.model.PrefKeys
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
+data class ScreenTextWord(val text: String, val bounds: Rect)
+
 data class ScreenTextBlock(
     val text: String,
-    val bounds: Rect
+    val bounds: Rect,
+    val words: List<ScreenTextWord> = emptyList()
 )
 
 enum class LensMode(val badge: String, val actionLabel: String) {
-    EXTRACT_OCR("⎙ Copy OCR", "⎙  Extract & Copy Text"),
+    EXTRACT("▤ Extract", "▤  Extract Text"),
     TRANSLATE("文A Translate", "文A  Translate Area"),
     SOLVE("∑ Solve", "∑  Solve Selected"),
     SUMMARIZE("⚡ Summary", "⚡  Summarize Area"),
     REPLY("💬 Reply", "💬  Generate Replies"),
-    QR_SCAN("⊞ Links", "⊞  Find Links")
+    QR_SCAN("⊞ Scan QR", "⊞  Scan QR / Links")
 }
 
 sealed class LensResult {
+    data class Extraction(
+        val blocks: List<ScreenTextBlock>,
+        val text: String,
+        val fromScreenText: Boolean = false
+    ) : LensResult()
     data class InPlaceTranslations(val pairs: List<Pair<ScreenTextBlock, String>>) : LensResult()
     data class TextCard(val title: String, val body: String) : LensResult()
     data class ReplyOptions(val replies: List<String>) : LensResult()
@@ -75,7 +86,9 @@ class ScreenTranslateOverlay(
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private var rootOverlay: View? = null
+    private var frozenPreview: ImageView? = null
     private var dismissCallback: (() -> Unit)? = null
+    private var cancelActionCallback: (() -> Unit)? = null
 
     fun getSavedLanguage(): String =
         prefs.getString(KEY_TARGET_LANG, "Tenglish") ?: "Tenglish"
@@ -87,31 +100,50 @@ class ScreenTranslateOverlay(
     @SuppressLint("ClickableViewAccessibility")
     fun show(
         blocks: List<ScreenTextBlock>,
-        hasImage: Boolean,
+        screenshot: Bitmap? = null,
+        sourceWidth: Int = context.resources.displayMetrics.widthPixels,
+        sourceHeight: Int = context.resources.displayMetrics.heightPixels,
         initialLangOverride: String? = null,
         initialMode: LensMode = LensMode.TRANSLATE,
         onDismissed: (() -> Unit)? = null,
+        onCancelAction: () -> Unit = {},
         onRunLensAction: (
             mode: LensMode,
             cropRect: Rect,
             fallbackBlocks: List<ScreenTextBlock>,
             targetLang: String,
-            useVision: Boolean,
+            script: OcrScript,
             onResult: (LensResult) -> Unit
         ) -> Unit
     ) {
-        mainHandler.post {
+        check(Looper.myLooper() == mainHandler.looper) { "Lens must open on the main thread" }
+        run showOverlay@ {
             dismiss()
-            val manager = wm ?: return@post
+            val manager = wm ?: run { onDismissed?.invoke(); return@showOverlay }
 
             dismissCallback = onDismissed
+            cancelActionCallback = onCancelAction
             MystxLensOcrEngine.warmUp()
             var activeMode = initialMode
             var activeLang = initialLangOverride ?: getSavedLanguage()
+            var activeScript = OcrScript.fromPreference(prefs.getString(KEY_OCR_SCRIPT, null))
             if (initialLangOverride != null) saveLanguage(initialLangOverride)
 
             val root = FrameLayout(context)
-            val dm = context.resources.displayMetrics
+            val dm = android.util.DisplayMetrics().also {
+                @Suppress("DEPRECATION")
+                manager.defaultDisplay.getRealMetrics(it)
+            }
+            // The selected pixels stay stable while underlying applications animate or scroll.
+            screenshot?.let { frozen ->
+                val preview = ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.FIT_XY
+                    setImageBitmap(frozen)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+                frozenPreview = preview
+                root.addView(preview, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
             val initialRect = RectF(
                 dm.widthPixels * 0.08f,
                 dm.heightPixels * 0.19f,
@@ -120,7 +152,9 @@ class ScreenTranslateOverlay(
             )
 
             // Layer 1: Google Lens 4-corner resizable crop box
-            val cropView = LensCropView(context, initialRect, blocks)
+            val cropView = LensCropView(context, initialRect, blocks, sourceWidth, sourceHeight)
+            fun directExtract() = activeMode == LensMode.EXTRACT && (screenshot != null || blocks.isNotEmpty())
+            cropView.setTextSelectionMode(directExtract())
             root.addView(
                 cropView,
                 FrameLayout.LayoutParams(
@@ -160,12 +194,18 @@ class ScreenTranslateOverlay(
 
             var hasActiveResult = false
             var lastCopyText = ""
+            var processing = false
+            var requestSerial = 0L
+            var copyButton: TextView? = null
+            lateinit var requestAction: (LensMode, Boolean) -> Unit
+            var refreshViewport: () -> Unit = {}
 
-            fun clearResults() {
+            fun clearResults(clearCopy: Boolean = true) {
                 inPlaceLayer.removeAllViews()
                 resultSheetContainer.removeAllViews()
                 resultSheetContainer.visibility = View.GONE
                 hasActiveResult = false
+                if (clearCopy) lastCopyText = ""
             }
 
             fun renderInPlaceTranslations(pairs: List<Pair<ScreenTextBlock, String>>) {
@@ -184,7 +224,7 @@ class ScreenTranslateOverlay(
 
                 pairs.forEachIndexed { idx, (block, translated) ->
                     if (translated.isBlank()) return@forEachIndexed
-                    val b = block.bounds
+                    val b = cropView.mapBoundsToView(block.bounds)
                     val clampedLeft = if (maxLeft <= minLeft) minLeft else b.left.coerceIn(minLeft, maxLeft)
                     var clampedTop = if (maxTop <= safeTop) safeTop else b.top.coerceIn(safeTop, maxTop)
                     for ((prevX, prevBottom) in placedBottoms) {
@@ -208,8 +248,9 @@ class ScreenTranslateOverlay(
                         elevation = dp(6).toFloat()
                         alpha = 0f
                         setOnClickListener {
-                            copyToClipboard(translated)
-                            Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
+                            if (copyToClipboard(translated)) {
+                                Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                     val lp = FrameLayout.LayoutParams(
@@ -227,7 +268,7 @@ class ScreenTranslateOverlay(
             }
 
             fun renderCompactSheet(title: String, buildContent: (LinearLayout) -> Unit) {
-                clearResults()
+                clearResults(clearCopy = false)
                 val header = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -252,8 +293,9 @@ class ScreenTranslateOverlay(
                             background = pillBg("#E6F4F1", 10, "#4D0F766E")
                             setPadding(dp(10), dp(4), dp(10), dp(4))
                             setOnClickListener {
-                                copyToClipboard(lastCopyText)
-                                Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
+                                if (copyToClipboard(lastCopyText)) {
+                                    Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     )
@@ -310,38 +352,6 @@ class ScreenTranslateOverlay(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            val settingsPrefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-            var useVisionAi = hasImage && settingsPrefs.getBoolean(PrefKeys.LENS_VISION_AI_ENABLED, false)
-            val visionToggle = TextView(context).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(10), dp(6), dp(10), dp(6))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(6) }
-            }
-            fun refreshVisionToggle() {
-                visionToggle.text = if (useVisionAi) "✦ Vision ON" else "✦ Vision"
-                visionToggle.background = pillBg(
-                    if (useVisionAi) "#297E92" else "#CC031820",
-                    14,
-                    if (useVisionAi) "#80C6D0" else "#4D80C6D0"
-                )
-                visionToggle.setTextColor(if (useVisionAi) Color.WHITE else Color.parseColor("#B8E9EE"))
-            }
-            refreshVisionToggle()
-            visionToggle.setOnClickListener {
-                useVisionAi = !useVisionAi
-                settingsPrefs.edit().putBoolean(PrefKeys.LENS_VISION_AI_ENABLED, useVisionAi).apply()
-                refreshVisionToggle()
-                Toast.makeText(
-                    context,
-                    if (useVisionAi) "Gemini Vision ON (diagrams, handwriting, Telugu/Tamil)" else "Local OCR 2.0 mode (fast offline)",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-
             val titlePill = TextView(context).apply {
                 text = "Mystx Super Lens"
                 setTextColor(Color.parseColor("#1C1917"))
@@ -351,8 +361,20 @@ class ScreenTranslateOverlay(
                 setPadding(dp(14), dp(7), dp(14), dp(7))
             }
             titleRow.addView(titlePill)
-            if (hasImage) titleRow.addView(visionToggle)
             titleRow.addView(View(context).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+            val scriptButton = TextView(context).apply {
+                text = if (activeScript == OcrScript.DEVANAGARI) "Read: Hindi" else "Read: Latin"
+                contentDescription = "OCR reading script. Tap to switch Latin and Hindi."
+                setTextColor(Color.parseColor("#0F766E"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                background = pillBg("#F2FAF8F3", 16, "#990F766E")
+                setPadding(dp(9), dp(10), dp(9), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+            }
+            titleRow.addView(scriptButton)
             titleRow.addView(
                 TextView(context).apply {
                     text = "✕"
@@ -395,10 +417,47 @@ class ScreenTranslateOverlay(
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = pillBg("#297E92", 24, "#80C6D0")
+                background = pillBg("#0F766E", 24, "#99F6E4")
                 setPadding(dp(16), dp(12), dp(16), dp(12))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = dp(8)
+                }
+            }
+
+            fun setProcessing(value: Boolean) {
+                processing = value
+                cropView.isEnabled = !value
+                scriptButton.isEnabled = !value
+                modeButtons.values.forEach { it.isEnabled = !value }
+                langButtons.values.forEach { it.isEnabled = !value }
+                copyButton?.isEnabled = !value && (!directExtract() || lastCopyText.isNotBlank())
+                primaryBtn.isEnabled = true
+                primaryBtn.text = if (value) "Cancel" else if (directExtract()) {
+                    if (cropView.hasRecognizedText()) "Select all" else "Scan screen"
+                } else activeMode.actionLabel
+            }
+
+            scriptButton.setOnClickListener {
+                activeScript = if (activeScript == OcrScript.LATIN) OcrScript.DEVANAGARI else OcrScript.LATIN
+                prefs.edit().putString(KEY_OCR_SCRIPT, activeScript.preferenceValue).apply()
+                scriptButton.text = if (activeScript == OcrScript.DEVANAGARI) "Read: Hindi" else "Read: Latin"
+                clearResults()
+                cropView.clearRecognizedBlocks()
+                primaryBtn.text = activeMode.actionLabel
+                titlePill.text = "Mystx Super Lens"
+                if (directExtract()) requestAction(LensMode.EXTRACT, false)
+            }
+
+            cropView.onSelectionChanged = {
+                if (directExtract()) {
+                    lastCopyText = cropView.selectedText()
+                    copyButton?.isEnabled = lastCopyText.isNotBlank() && !processing
+                    titlePill.text = if (lastCopyText.isBlank()) "Tap or drag text" else "Text selected"
+                    primaryBtn.text = "Select all"
+                } else {
+                    clearResults()
+                    primaryBtn.text = activeMode.actionLabel
+                    titlePill.text = "Mystx Super Lens"
                 }
             }
 
@@ -406,18 +465,21 @@ class ScreenTranslateOverlay(
                 modeButtons.forEach { (m, tv) ->
                     val sel = m == activeMode
                     tv.background = pillBg(
-                        if (sel) "#297E92" else "#D9031820",
+                        if (sel) "#0F766E" else "#F0FAF8F3",
                         16,
-                        if (sel) "#80C6D0" else "#4D80C6D0"
+                        if (sel) "#0F766E" else "#590F766E"
                     )
-                    tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#D2F2F8"))
+                    tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#1C1917"))
                 }
                 langScroll.visibility = if (activeMode == LensMode.TRANSLATE || activeMode == LensMode.REPLY) {
                     View.VISIBLE
                 } else View.GONE
                 if (!hasActiveResult) {
-                    primaryBtn.text = activeMode.actionLabel
+                    primaryBtn.text = if (directExtract()) {
+                        if (cropView.hasRecognizedText()) "Select all" else "Scan screen"
+                    } else activeMode.actionLabel
                 }
+                copyButton?.isEnabled = !processing && (!directExtract() || lastCopyText.isNotBlank())
             }
 
             LensMode.entries.forEach { mode ->
@@ -431,10 +493,16 @@ class ScreenTranslateOverlay(
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { marginEnd = dp(6) }
                     setOnClickListener {
-                        activeMode = mode
-                        clearResults()
-                        titlePill.text = "Mystx Super Lens"
-                        refreshModeUi()
+                        if (activeMode != mode) {
+                            activeMode = mode
+                            clearResults()
+                            cropView.setTextSelectionMode(directExtract())
+                            cropView.clearRecognizedBlocks()
+                            titlePill.text = "Mystx Super Lens"
+                            refreshModeUi()
+                            root.post { refreshViewport() }
+                            if (directExtract()) requestAction(LensMode.EXTRACT, false)
+                        }
                     }
                 }
                 modeButtons[mode] = btn
@@ -447,11 +515,11 @@ class ScreenTranslateOverlay(
                 langButtons.forEach { (lang, tv) ->
                     val selected = lang == activeLang
                     tv.background = pillBg(
-                        if (selected) "#297E92" else "#CC031820",
+                        if (selected) "#0F766E" else "#EBFAF8F3",
                         14,
-                        if (selected) "#80C6D0" else "#4D80C6D0"
+                        if (selected) "#0F766E" else "#4D0F766E"
                     )
-                    tv.setTextColor(if (selected) Color.WHITE else Color.parseColor("#D2F2F8"))
+                    tv.setTextColor(if (selected) Color.WHITE else Color.parseColor("#1C1917"))
                 }
             }
 
@@ -468,6 +536,9 @@ class ScreenTranslateOverlay(
                     setOnClickListener {
                         activeLang = lang
                         saveLanguage(lang)
+                        clearResults()
+                        primaryBtn.text = activeMode.actionLabel
+                        titlePill.text = "Mystx Super Lens"
                         refreshLangButtons()
                     }
                 }
@@ -496,27 +567,65 @@ class ScreenTranslateOverlay(
                 elevation = dp(18).toFloat()
             }
 
-            primaryBtn.setOnClickListener {
-                if (hasActiveResult) {
-                    clearResults()
-                    primaryBtn.text = activeMode.actionLabel
-                    titlePill.text = "Mystx Super Lens"
-                    return@setOnClickListener
-                }
-                val cropRect = cropView.getCropRect()
-                val fallback = cropView.extractSelectedBlocks()
-                primaryBtn.isEnabled = false
-                primaryBtn.text = "Processing…"
-                titlePill.text = "${activeMode.badge}…"
+            requestAction = { requestedMode, copyOnSuccess ->
+                val fullScreen = directExtract() && requestedMode == LensMode.EXTRACT
+                val cropRect = if (fullScreen) Rect(0, 0, sourceWidth, sourceHeight) else cropView.getCropRect()
+                val fallback = if (fullScreen) blocks else cropView.extractSelectedBlocks()
+                val request = ++requestSerial
+                val requestedLanguage = activeLang
+                clearResults()
+                if (fullScreen) cropView.clearRecognizedBlocks()
+                setProcessing(true)
+                titlePill.text = if (fullScreen) "Scanning screen…" else requestedMode.badge + "…"
 
-                onRunLensAction(activeMode, cropRect, fallback, activeLang, useVisionAi) { result ->
+                onRunLensAction(requestedMode, cropRect, fallback, requestedLanguage, activeScript) { result ->
                     mainHandler.post {
-                        if (rootOverlay !== root) return@post
+                        if (rootOverlay !== root || request != requestSerial) return@post
                         try {
-                        primaryBtn.isEnabled = true
+                        setProcessing(false)
                         when (result) {
+                            is LensResult.Extraction -> {
+                                cropView.showRecognizedBlocks(result.blocks)
+                                if (fullScreen) {
+                                    // Keep the screenshot visible instead of covering it with a result sheet.
+                                    lastCopyText = ""
+                                    copyButton?.isEnabled = false
+                                    primaryBtn.text = "Select all"
+                                    titlePill.text = if (result.fromScreenText) "Select app text" else "Tap or drag text"
+                                } else {
+                                lastCopyText = result.text
+                                if (copyOnSuccess && copyToClipboard(result.text)) {
+                                    Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
+                                    dismiss()
+                                } else {
+                                    val title = if (result.fromScreenText) "Available screen text · local" else "Extracted text · on device"
+                                    renderCompactSheet(title) { col ->
+                                        col.addView(TextView(context).apply {
+                                            text = result.text
+                                            setTextColor(Color.parseColor("#1C1917"))
+                                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                                            setLineSpacing(dp(3).toFloat(), 1f)
+                                        })
+                                    }
+                                    primaryBtn.text = "↺ Select Again"
+                                    titlePill.text = "Text ready · Copy"
+                                }
+                                }
+                            }
                             is LensResult.InPlaceTranslations -> {
-                                renderInPlaceTranslations(result.pairs)
+                                if (result.pairs.size <= MAX_TRANSLATION_BUBBLES) {
+                                    renderInPlaceTranslations(result.pairs)
+                                } else {
+                                    // Dense selections get a complete scrollable result.
+                                    lastCopyText = result.pairs.joinToString("\n") { it.second }
+                                    renderCompactSheet("Full translation · " + requestedLanguage) { col ->
+                                        col.addView(TextView(context).apply {
+                                            text = lastCopyText
+                                            setTextColor(Color.parseColor("#1C1917"))
+                                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                                        })
+                                    }
+                                }
                                 primaryBtn.text = "↺ Select Again"
                                 titlePill.text = "Translated ($activeLang) · Tap text to copy"
                             }
@@ -551,9 +660,10 @@ class ScreenTranslateOverlay(
                                                     ViewGroup.LayoutParams.WRAP_CONTENT
                                                 ).apply { bottomMargin = dp(8) }
                                                 setOnClickListener {
-                                                    copyToClipboard(reply)
-                                                    Toast.makeText(context, "Reply copied — paste in chat ✓", Toast.LENGTH_SHORT).show()
-                                                    dismiss()
+                                                    if (copyToClipboard(reply)) {
+                                                        Toast.makeText(context, "Reply copied — paste in chat ✓", Toast.LENGTH_SHORT).show()
+                                                        dismiss()
+                                                    }
                                                 }
                                             }
                                         )
@@ -613,9 +723,10 @@ class ScreenTranslateOverlay(
                                                 background = pillBg("#F2EFE9", 10, "#4D0F766E")
                                                 setPadding(dp(12), dp(6), dp(12), dp(6))
                                                 setOnClickListener {
-                                                    copyToClipboard(qr.rawValue)
-                                                    Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
-                                                    dismiss()
+                                                    if (copyToClipboard(qr.rawValue)) {
+                                                        Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
+                                                        dismiss()
+                                                    }
                                                 }
                                             }
                                         )
@@ -654,18 +765,35 @@ class ScreenTranslateOverlay(
                                 titlePill.text = "QR / Link Found"
                             }
                             is LensResult.Error -> {
-                                primaryBtn.text = activeMode.actionLabel
-                                titlePill.text = "Mystx Super Lens"
-                                Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                                primaryBtn.text = if (fullScreen) "Scan screen" else activeMode.actionLabel
+                                titlePill.text = if (fullScreen) "Scan failed · Retry" else "Mystx Super Lens"
+                                Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
                             }
                         }
                         } catch (_: Throwable) {
-                            primaryBtn.isEnabled = true
+                            setProcessing(false)
                             primaryBtn.text = activeMode.actionLabel
                             titlePill.text = "Mystx Super Lens"
                             Toast.makeText(context, "Could not render selection — try a smaller area", Toast.LENGTH_SHORT).show()
                         }
                     }
+                }
+            }
+
+            primaryBtn.setOnClickListener {
+                if (processing) {
+                    ++requestSerial
+                    onCancelAction()
+                    setProcessing(false)
+                    titlePill.text = "Cancelled · selection kept"
+                } else if (directExtract() && cropView.hasRecognizedText()) {
+                    cropView.selectAllText()
+                } else if (hasActiveResult) {
+                    clearResults()
+                    primaryBtn.text = activeMode.actionLabel
+                    titlePill.text = "Mystx Super Lens"
+                } else {
+                    requestAction(activeMode, false)
                 }
             }
 
@@ -682,20 +810,19 @@ class ScreenTranslateOverlay(
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = dp(8) }
                 setOnClickListener {
-                    val txt = if (hasActiveResult && lastCopyText.isNotBlank()) {
-                        lastCopyText
-                    } else {
-                        cropView.extractSelectedBlocks().joinToString("\n") { it.text }
-                    }
-                    if (txt.isNotBlank()) {
-                        copyToClipboard(txt)
-                        Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
-                        dismiss()
-                    } else {
-                        Toast.makeText(context, "No text inside box", Toast.LENGTH_SHORT).show()
+                    if (lastCopyText.isNotBlank()) {
+                        if (copyToClipboard(lastCopyText)) {
+                            Toast.makeText(context, "Copied ✓", Toast.LENGTH_SHORT).show()
+                            dismiss()
+                        }
+                    } else if (!directExtract()) {
+                        // Crop modes can still run a local copy of the selected area.
+                        requestAction(LensMode.EXTRACT, true)
                     }
                 }
             }
+            copyButton = copyBtn
+            copyBtn.isEnabled = !directExtract()
 
             val closeBtn = TextView(context).apply {
                 text = "Close"
@@ -724,25 +851,75 @@ class ScreenTranslateOverlay(
             topBar.bringToFront()
             bottomBar.bringToFront()
 
+            // Fit the whole captured screen between controls in Extract mode. The image
+            // and touch/highlight layer always share the identical viewport, so even
+            // text at the original screen edges remains reachable and correctly mapped.
+            refreshViewport = viewport@{
+                if (rootOverlay !== root || root.width <= 0 || root.height <= 0) return@viewport
+                val direct = directExtract() && screenshot != null
+                val top = if (direct) topBar.bottom.coerceIn(0, root.height) else 0
+                val bottom = if (direct) bottomBar.top.coerceIn(top, root.height) else root.height
+                if (bottom <= top || sourceWidth <= 0 || sourceHeight <= 0) return@viewport
+                val scale = min(root.width.toFloat() / sourceWidth, (bottom - top).toFloat() / sourceHeight)
+                val targetW = if (direct) (sourceWidth * scale).toInt().coerceAtLeast(1) else root.width
+                val targetH = if (direct) (sourceHeight * scale).toInt().coerceAtLeast(1) else root.height
+                val x = (root.width - targetW) / 2
+                val y = top + (bottom - top - targetH) / 2
+                listOfNotNull(frozenPreview, cropView).forEach { child ->
+                    val old = child.layoutParams as FrameLayout.LayoutParams
+                    if (old.width != targetW || old.height != targetH || old.leftMargin != x || old.topMargin != y) {
+                        child.layoutParams = FrameLayout.LayoutParams(targetW, targetH, Gravity.TOP or Gravity.LEFT).apply {
+                            leftMargin = x
+                            topMargin = y
+                        }
+                    }
+                }
+                root.setBackgroundColor(if (direct) Color.BLACK else Color.TRANSPARENT)
+            }
+            root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshViewport() }
+
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_SECURE or
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT
-            )
+            ).apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
 
             try {
                 manager.addView(root, params)
                 rootOverlay = root
+                root.post {
+                    refreshViewport()
+                    if (rootOverlay === root && directExtract() && !processing && !cropView.hasRecognizedText()) {
+                        requestAction(LensMode.EXTRACT, false)
+                    }
+                }
             } catch (_: Exception) {
+                frozenPreview?.setImageDrawable(null)
+                frozenPreview = null
                 rootOverlay = null
+                val callback = dismissCallback
+                dismissCallback = null
+                cancelActionCallback = null
+                callback?.invoke()
             }
         }
     }
 
     fun dismiss() {
+        cancelActionCallback?.invoke()
+        cancelActionCallback = null
+        // The source owner may recycle after this returns, even if removal is asynchronous.
+        frozenPreview?.setImageDrawable(null)
+        frozenPreview = null
         val cb = dismissCallback
         dismissCallback = null
         val v = rootOverlay
@@ -757,11 +934,15 @@ class ScreenTranslateOverlay(
         cb?.invoke()
     }
 
-    private fun copyToClipboard(text: String) {
-        try {
+    private fun copyToClipboard(text: String): Boolean {
+        return try {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            cm?.setPrimaryClip(ClipData.newPlainText("Mystx Lens", text))
+                ?: throw IllegalStateException("Clipboard unavailable")
+            cm.setPrimaryClip(ClipData.newPlainText("Mystx Lens", text))
+            true
         } catch (_: Exception) {
+            Toast.makeText(context, "Could not copy this text. Keep the result and try a smaller selection.", Toast.LENGTH_LONG).show()
+            false
         }
     }
 
@@ -782,10 +963,41 @@ class ScreenTranslateOverlay(
     private inner class LensCropView(
         ctx: Context,
         initialRect: RectF,
-        private val blocks: List<ScreenTextBlock>
+        private val blocks: List<ScreenTextBlock>,
+        private val sourceWidth: Int,
+        private val sourceHeight: Int
     ) : View(ctx) {
 
         private val crop = RectF(initialRect)
+        private var displayedBlocks = blocks
+        private var textSelectionMode = false
+        private val textSelection = LensTextSelection()
+        private var selectingText = false
+        private val availableTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#7034D399")
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1).coerceAtLeast(1).toFloat()
+        }
+        private val selectedTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#8059A5FF")
+        }
+
+        fun setTextSelectionMode(enabled: Boolean) {
+            textSelectionMode = enabled
+            textSelection.clear()
+            selectingText = false
+            invalidate()
+        }
+
+        fun hasRecognizedText() = textSelection.hasText
+        fun selectedText() = textSelection.selectedText()
+        fun selectAllText() {
+            textSelection.selectAll()
+            onSelectionChanged?.invoke()
+            invalidate()
+        }
+
+        var onSelectionChanged: (() -> Unit)? = null
         private val minBoxPx = dp(80).toFloat()
         private val cornerLen = dp(26).toFloat()
         private val cornerRadius = dp(14).toFloat()
@@ -819,12 +1031,40 @@ class ScreenTranslateOverlay(
             setLayerType(LAYER_TYPE_SOFTWARE, null)
         }
 
-        fun getCropRect(): Rect = Rect(
-            crop.left.toInt(),
-            crop.top.toInt(),
-            crop.right.toInt(),
-            crop.bottom.toInt()
-        )
+        fun getCropRect(): Rect {
+            val sx = sourceWidth.coerceAtLeast(1).toFloat() / width.coerceAtLeast(1)
+            val sy = sourceHeight.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1)
+            return Rect(
+                kotlin.math.floor(crop.left * sx).toInt().coerceIn(0, sourceWidth),
+                kotlin.math.floor(crop.top * sy).toInt().coerceIn(0, sourceHeight),
+                kotlin.math.ceil(crop.right * sx).toInt().coerceIn(0, sourceWidth),
+                kotlin.math.ceil(crop.bottom * sy).toInt().coerceIn(0, sourceHeight)
+            )
+        }
+
+        fun mapBoundsToView(bounds: Rect): Rect {
+            val sx = width.toFloat() / sourceWidth.coerceAtLeast(1)
+            val sy = height.toFloat() / sourceHeight.coerceAtLeast(1)
+            return Rect(
+                kotlin.math.floor(bounds.left * sx).toInt(),
+                kotlin.math.floor(bounds.top * sy).toInt(),
+                kotlin.math.ceil(bounds.right * sx).toInt(),
+                kotlin.math.ceil(bounds.bottom * sy).toInt()
+            )
+        }
+
+        fun showRecognizedBlocks(result: List<ScreenTextBlock>) {
+            displayedBlocks = result
+            if (textSelectionMode) textSelection.setBlocks(result)
+            invalidate()
+        }
+
+        fun clearRecognizedBlocks() {
+            displayedBlocks = blocks
+            textSelection.clear()
+            selectingText = false
+            invalidate()
+        }
 
         private fun isBlockInsideCrop(cropInt: Rect, b: Rect): Boolean {
             val interL = max(cropInt.left, b.left)
@@ -843,23 +1083,30 @@ class ScreenTranslateOverlay(
             return blocks
                 .filter { isBlockInsideCrop(cropInt, it.bounds) }
                 .sortedWith(compareBy<ScreenTextBlock> { it.bounds.top / 24 }.thenBy { it.bounds.left })
-                .distinctBy { it.text.trim() }
-                .take(18)
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
+            if (textSelectionMode) {
+                textSelection.units.forEachIndexed { index, unit ->
+                    val rect = RectF(mapBoundsToView(unit.bounds))
+                    canvas.drawRoundRect(rect, dp(3).toFloat(), dp(3).toFloat(),
+                        if (textSelection.isSelected(index)) selectedTextPaint else availableTextPaint)
+                }
+                return
+            }
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
             canvas.drawRoundRect(crop, cornerRadius, cornerRadius, clearPaint)
 
             val cropInt = getCropRect()
-            blocks.forEach { b ->
+            displayedBlocks.forEach { b ->
                 if (isBlockInsideCrop(cropInt, b.bounds)) {
+                    val viewBounds = mapBoundsToView(b.bounds)
                     val clipped = RectF(
-                        b.bounds.left.toFloat().coerceAtLeast(crop.left),
-                        b.bounds.top.toFloat().coerceAtLeast(crop.top),
-                        b.bounds.right.toFloat().coerceAtMost(crop.right),
-                        b.bounds.bottom.toFloat().coerceAtMost(crop.bottom)
+                        viewBounds.left.toFloat().coerceAtLeast(crop.left),
+                        viewBounds.top.toFloat().coerceAtLeast(crop.top),
+                        viewBounds.right.toFloat().coerceAtMost(crop.right),
+                        viewBounds.bottom.toFloat().coerceAtMost(crop.bottom)
                     )
                     if (clipped.width() > 4f && clipped.height() > 4f) {
                         canvas.drawRoundRect(clipped, dp(6).toFloat(), dp(6).toFloat(), highlightPaint)
@@ -885,8 +1132,38 @@ class ScreenTranslateOverlay(
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (!isEnabled) return true
             val x = event.x
             val y = event.y
+            if (textSelectionMode) {
+                val sx = sourceWidth.toFloat() / width.coerceAtLeast(1)
+                val sy = sourceHeight.toFloat() / height.coerceAtLeast(1)
+                val hit = textSelection.hit(x * sx, y * sy, dp(18) * max(sx, sy))
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        selectingText = hit != null
+                        if (hit != null) textSelection.begin(hit) else textSelection.clearSelection()
+                        onSelectionChanged?.invoke()
+                        invalidate()
+                    }
+                    MotionEvent.ACTION_MOVE -> if (selectingText && hit != null) {
+                        textSelection.extend(hit)
+                        onSelectionChanged?.invoke()
+                        invalidate()
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (selectingText && hit != null) {
+                            textSelection.extend(hit)
+                            onSelectionChanged?.invoke()
+                            invalidate()
+                        }
+                        selectingText = false
+                        performClick()
+                    }
+                    MotionEvent.ACTION_CANCEL -> selectingText = false
+                }
+                return true
+            }
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     dragMode = hitTest(x, y)
@@ -936,6 +1213,8 @@ class ScreenTranslateOverlay(
                         }
                         lastX = x
                         lastY = y
+                        displayedBlocks = blocks
+                        onSelectionChanged?.invoke()
                         invalidate()
                         return true
                     } catch (_: Throwable) {
@@ -948,6 +1227,11 @@ class ScreenTranslateOverlay(
                 }
             }
             return false
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
         }
 
         private fun hitTest(x: Float, y: Float): DragMode {
@@ -965,6 +1249,8 @@ class ScreenTranslateOverlay(
     companion object {
         private const val PREFS_NAME = "mystx_lens_translate"
         private const val KEY_TARGET_LANG = "target_lang"
+        private const val KEY_OCR_SCRIPT = "ocr_script"
+        private const val MAX_TRANSLATION_BUBBLES = 28
 
         val SUPPORTED_LANGUAGES = listOf(
             "Tenglish", "Hinglish", "Tanglish",

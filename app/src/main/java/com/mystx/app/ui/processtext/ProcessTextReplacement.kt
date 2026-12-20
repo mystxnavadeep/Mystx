@@ -20,8 +20,6 @@ internal object ProcessTextReplacementBridge {
     private const val MAX_AGE_MS = 3_000L
     private val pending = AtomicReference<PendingProcessTextReplacement?>()
 
-    fun clear() = pending.set(null)
-
     fun prepare(original: String, replacement: String, sourcePackage: String?, now: Long) {
         pending.set(PendingProcessTextReplacement(original, replacement, sourcePackage, now))
     }

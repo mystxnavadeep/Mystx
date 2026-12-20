@@ -92,8 +92,6 @@ android {
         create("preview") {
             initWith(getByName("release"))
             applicationIdSuffix = ".preview"
-            buildConfigField("boolean", "ENABLE_UPDATER", "false")
-            buildConfigField("boolean", "UNITY_TEST_MODE", "true")
             versionNameSuffix = "-preview"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
@@ -112,8 +110,8 @@ android {
         includeInBundle = false
     }
     lint {
-        disable += setOf("MissingTranslation", "ExtraTranslation", "LocalContextGetResourceValueCall")
-        abortOnError = false
+        disable += setOf("MissingTranslation", "LocalContextGetResourceValueCall")
+        abortOnError = true
     }
     packaging {
         resources {
@@ -130,12 +128,6 @@ android {
             )
         }
     }
-}
-
-// The main Google configuration only registers com.mystx.app. A preview installs under
-// its own package and can use Google services when given its own client configuration.
-if (!file("src/preview/google-services.json").isFile) {
-    tasks.matching { it.name == "processPreviewGoogleServices" }.configureEach { enabled = false }
 }
 
 kotlin {
@@ -163,7 +155,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.work:work-runtime:2.11.2")
-    implementation("androidx.startup:startup-runtime:1.1.1")
 
     implementation(platform("com.google.firebase:firebase-bom:33.12.0"))
     implementation("com.google.firebase:firebase-messaging")

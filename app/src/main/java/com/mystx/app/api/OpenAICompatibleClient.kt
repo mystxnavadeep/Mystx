@@ -318,18 +318,20 @@ class OpenAICompatibleClient {
             connection.connectTimeout = 30_000
             connection.readTimeout = 60_000
 
-            val request = AiPrompts.request(prompt, text)
+            val boundaryTag = ApiClientUtils.generateBoundaryTag()
+            val systemContent = ApiClientUtils.buildSystemPromptPrefix(boundaryTag) + prompt
+
             val jsonBody = JSONObject().apply {
                 val safeModel = model.replace(SAFE_MODEL_REGEX, "")
                 put("model", safeModel)
                 put("messages", JSONArray().apply {
                     put(JSONObject().apply {
                         put("role", "system")
-                        put("content", request.system)
+                        put("content", systemContent)
                     })
                     put(JSONObject().apply {
                         put("role", "user")
-                        put("content", request.input)
+                        put("content", ApiClientUtils.wrapUserTextWithTag(text, boundaryTag))
                     })
                 })
                 put("temperature", temperature.toDouble())
@@ -572,18 +574,25 @@ class OpenAICompatibleClient {
             connection.connectTimeout = 30_000
             connection.readTimeout = 60_000
 
-            val request = AiPrompts.request(prompt, text, withJsonObject)
+            val boundaryTag = ApiClientUtils.generateBoundaryTag()
+            val systemPrefix = ApiClientUtils.buildSystemPromptPrefix(boundaryTag)
+            val systemContent = if (withJsonObject) {
+                systemPrefix + prompt + " Respond with JSON: {\"text\": \"your result\"}"
+            } else {
+                systemPrefix + prompt
+            }
+
             val jsonBody = JSONObject().apply {
                 val safeModel = model.replace(SAFE_MODEL_REGEX, "")
                 put("model", safeModel)
                 put("messages", JSONArray().apply {
                     put(JSONObject().apply {
                         put("role", "system")
-                        put("content", request.system)
+                        put("content", systemContent)
                     })
                     put(JSONObject().apply {
                         put("role", "user")
-                        put("content", request.input)
+                        put("content", ApiClientUtils.wrapUserTextWithTag(text, boundaryTag))
                     })
                 })
                 put("temperature", temperature)
@@ -636,7 +645,7 @@ class OpenAICompatibleClient {
                         // Do not fall through with a raw JSON payload — that pasted literal
                         // JSON such as {"text": ""} (parsed, no usable field) or a truncated
                         // object (unparseable but clearly JSON) into the user's text field.
-                        if (!parseFailed || ApiClientUtils.stripMarkdownFences(resultText).startsWith("{")) {
+                        if (!parseFailed || resultText.trimStart().startsWith("{")) {
                             return Result.failure(Exception(
                                 "Model returned empty response (${ApiClientUtils.STRUCTURED_UNUSABLE_MARKER})"))
                         }

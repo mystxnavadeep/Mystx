@@ -1,12 +1,22 @@
 package com.mystx.app.ui
 
-import androidx.core.content.edit
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.PowerManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,9 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.horizontalScroll
-import com.mystx.app.manager.CommandManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +36,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -77,7 +85,22 @@ private fun isMystxAccessibilityShortcutEnabled(context: Context): Boolean {
     }
 }
 
-/** Optional walkthrough shown after the required Android settings are granted. */
+private fun isMystxAccessibilityActive(context: Context): Boolean {
+    return try {
+        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
+        am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_GENERIC)
+            .any { it.resolveInfo.serviceInfo.packageName == context.packageName }
+    } catch (_: Exception) {
+        false
+    }
+}
+
+/**
+ * 2-Step Post-Login Quick Start flow:
+ * Step 1: Accessibility Permission (+ Android 13+ Restricted Settings shortcut)
+ * Step 2: Add API Keys (supports multiple Gemini keys for round-robin load balancing
+ *         + Groq / Custom backup keys for automatic failover)
+ */
 @Composable
 fun QuickStartScreen(
     keyManager: KeyManager,
@@ -90,16 +113,32 @@ fun QuickStartScreen(
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var step by rememberSaveable { mutableIntStateOf(0) }
-    val prefix = prefs.getString(CommandManager.PREF_TRIGGER_PREFIX, null) ?: CommandManager.DEFAULT_PREFIX
-    val scroll = rememberScrollState()
-    LaunchedEffect(step) { scroll.scrollTo(0) }
-    androidx.activity.compose.BackHandler(step > 0) { step-- }
-    val (_, accessPaused) = rememberAccessFlags(prefs)
-    var openedShortcutSettings by remember { mutableStateOf(false) }
+    var step by remember { mutableIntStateOf(1) }
+    var serviceEnabled by remember { mutableStateOf(isMystxAccessibilityActive(context)) }
+    var notificationsGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val notifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationsGranted = granted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+    }
     var shortcutEnabled by remember { mutableStateOf(isMystxAccessibilityShortcutEnabled(context)) }
+    var openedShortcutSettings by remember { mutableStateOf(false) }
     var userConfirmedShortcut by remember { mutableStateOf(false) }
     val shortcutReady = shortcutEnabled || userConfirmedShortcut
+    val allRequiredPermissionsGranted = serviceEnabled && shortcutReady && notificationsGranted
+    var batteryOk by remember {
+        mutableStateOf(
+            try {
+                (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                    ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+            } catch (_: Exception) { true }
+        )
+    }
     var keys by remember { mutableStateOf<List<String>>(emptyList()) }
     var selectedProvider by remember {
         mutableStateOf(
@@ -117,7 +156,14 @@ fun QuickStartScreen(
 
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            serviceEnabled = withContext(Dispatchers.IO) { isMystxAccessibilityActive(context) }
             shortcutEnabled = isMystxAccessibilityShortcutEnabled(context)
+            notificationsGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            batteryOk = try {
+                (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                    ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+            } catch (_: Exception) { true }
             keys = withContext(Dispatchers.IO) { keyManager.getKeys() }
         }
     }
@@ -135,7 +181,7 @@ fun QuickStartScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .verticalScroll(scroll)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -154,23 +200,21 @@ fun QuickStartScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = if (step == 0) "Try a shortcut" else "Step $step of 3 · Optional",
+                        text = "Step $step of 3 · Ready in 30 seconds",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                TextButton(onClick = onComplete) { Text("Skip tour") }
-            }
-
-            if (step == 0) {
-                ShortcutDemo(prefs, prefix)
-                MystGradientButton(
-                    text = "Set up Mystx", onClick = { step = 1 }, modifier = Modifier.fillMaxWidth()
-                )
-                MystTonalButton(
-                    text = "Explore the app", onClick = onComplete, modifier = Modifier.fillMaxWidth()
-                )
-                return@Column
+                if (allRequiredPermissionsGranted && step >= 2) {
+                    TextButton(onClick = onComplete) {
+                        Text(
+                            text = "Skip",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
             // Step Progress Pills
@@ -180,9 +224,9 @@ fun QuickStartScreen(
             ) {
                 StepIndicatorChip(
                     number = "1",
-                    label = "Typing",
+                    label = "Permission",
                     active = step == 1,
-                    done = step > 1,
+                    done = allRequiredPermissionsGranted,
                     onClick = { step = 1 },
                     modifier = Modifier.weight(1f)
                 )
@@ -191,7 +235,7 @@ fun QuickStartScreen(
                     label = "AI Setup",
                     active = step == 2,
                     done = keys.isNotEmpty() || step == 3,
-                    onClick = { step = 2 },
+                    onClick = { if (allRequiredPermissionsGranted) step = 2 },
                     modifier = Modifier.weight(1f)
                 )
                 StepIndicatorChip(
@@ -199,18 +243,127 @@ fun QuickStartScreen(
                     label = "5 Symbols",
                     active = step == 3,
                     done = false,
-                    onClick = { step = 3 },
+                    onClick = { if (allRequiredPermissionsGranted) step = 3 },
                     modifier = Modifier.weight(1f)
                 )
             }
 
             if (step == 1) {
+                // STEP 1: PERMISSION PAGE
                 MystCard {
-                    Text("Typing shortcuts and Lens", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Text(if (accessPaused) "Access is paused. Resume from Home when you’re ready."
-                        else "Use Pause access on Home to stop shortcuts and Lens. Manage individual apps from the Privacy dashboard.")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Enable Accessibility",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        MystPill(text = if (serviceEnabled) "ACTIVE" else "REQUIRED")
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Mystx uses Android Accessibility only to detect slash commands (like /fix or /heng) while you type and replace them with AI output. Passwords and banking fields are never read.",
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    MystGradientButton(
+                        text = if (serviceEnabled) "Accessibility Enabled ✓" else "Open Accessibility Settings",
+                        onClick = {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            } catch (_: ActivityNotFoundException) {
+                            } catch (_: Exception) {
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (!serviceEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        MystDivider()
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Android 13+ Restricted Settings?",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Tap App Info → tap ⋮ menu (top-right) → Allow restricted settings, then enable Mystx in Accessibility.",
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        MystTonalButton(
+                            text = "Open App Info",
+                            onClick = {
+                                try {
+                                    val intent = Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", context.packageName, null)
+                                    )
+                                    context.startActivity(intent)
+                                } catch (_: Exception) {
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
+
+                if (!batteryOk) {
+                    MystCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = "Disable Battery Restrictions",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Recommended on Poco / Xiaomi HyperOS so the system doesn't kill Mystx.",
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            MystTonalButton(
+                                text = "Setup",
+                                onClick = {
+                                    try {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                                Uri.parse("package:${context.packageName}")
+                                            )
+                                        )
+                                    } catch (_: Exception) {
+                                        try {
+                                            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                        } catch (_: Exception) {}
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
 
                 if (!shortcutReady) {
                     MystCard {
@@ -221,7 +374,7 @@ fun QuickStartScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                 Text(
-                                    text = "UPI shortcut (optional)",
+                                    text = "UPI Quick Shortcut (Required)",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -239,10 +392,12 @@ fun QuickStartScreen(
                                     text = "Setup",
                                     onClick = {
                                         openedShortcutSettings = true
-                                        openAccessSettings(context)
+                                        try {
+                                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                        } catch (_: Exception) {}
                                     }
                                 )
-                                if (openedShortcutSettings) {
+                                if (openedShortcutSettings && serviceEnabled) {
                                     MystTonalButton(
                                         text = "I Enabled It ✓",
                                         onClick = { userConfirmedShortcut = true }
@@ -253,9 +408,64 @@ fun QuickStartScreen(
                     }
                 }
 
+                if (!notificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    MystCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = "Allow Notifications (Required)",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Needed for Accessibility ON/OFF status and 1-tap UPI payment re-enable alerts.",
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            MystTonalButton(
+                                text = "Allow",
+                                onClick = {
+                                    try {
+                                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } catch (_: Exception) {}
+                                }
+                            )
+                        }
+                    }
+                }
+
                 MystGradientButton(
-                    text = "Continue to AI setup",
-                    onClick = { step = 2 },
+                    text = if (allRequiredPermissionsGranted) {
+                        "Next: AI Setup →"
+                    } else if (!serviceEnabled) {
+                        "Enable Accessibility to Continue"
+                    } else if (!shortcutReady) {
+                        "Enable Any 1 Shortcut (Floating / Vol / Swipe)"
+                    } else {
+                        "Allow Notifications to Continue"
+                    },
+                    onClick = {
+                        if (allRequiredPermissionsGranted) {
+                            step = 2
+                        } else if (!serviceEnabled) {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            } catch (_: Exception) {}
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            try {
+                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } catch (_: Exception) {}
+                        }
+                    },
+                    enabled = allRequiredPermissionsGranted,
                     modifier = Modifier.fillMaxWidth()
                 )
             } else if (step == 2) {
@@ -267,16 +477,16 @@ fun QuickStartScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Built-in Pro text AI",
+                            text = "Built-in Pro AI (Zero Keys Needed)",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        MystPill(text = "${MystxCloudClient.getCachedAppConfig(context).dailyAiLimit}/DAY")
+                        MystPill(text = "500/DAY")
                     }
                     Spacer(modifier = Modifier.height(5.dp))
                     Text(
-                        text = "Mystx Pro (₹${MystxCloudClient.getCachedAppConfig(context).proMonthlyInr}/mo or ₹${MystxCloudClient.getCachedAppConfig(context).proSixMonthInr}/6mo) includes ${MystxCloudClient.getCachedAppConfig(context).dailyAiLimit} built-in text AI requests/day without ads. Free access uses your provider and a six-hour rewarded video pass. Image analysis needs a Gemini key.",
+                        text = "Mystx Pro (₹${MystxCloudClient.getCachedAppConfig(context).proMonthlyInr}/mo or ₹${MystxCloudClient.getCachedAppConfig(context).proSixMonthInr}/6mo) includes ${MystxCloudClient.getCachedAppConfig(context).dailyAiLimit} Built-in AI requests/day with auto-failover and zero ads. Using the free plan? Add your own free Gemini or Sarvam key below.",
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -291,7 +501,7 @@ fun QuickStartScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Your first key selects the provider. For backups, enable provider failover in Settings. Provider limits and charges may apply.",
+                        text = "Add multiple Gemini keys to split requests automatically, plus a Sarvam AI or OpenCode key as instant backup if Gemini hits rate limits.",
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -405,7 +615,8 @@ fun QuickStartScreen(
                                     val saved = withContext(Dispatchers.IO) { keyManager.addKey(trimmed, detected) }
                                     if (saved) {
                                         keys = withContext(Dispatchers.IO) { keyManager.getKeys() }
-                                        if (existing.isEmpty()) prefs.edit { putString(PrefKeys.PROVIDER_TYPE, detected) }
+                                        // Enable automatic failover when user adds backup keys
+                                        prefs.edit().putBoolean(PrefKeys.FAILOVER_ENABLED, true).apply()
                                         newKey = ""
                                         statusIsError = false
                                         val label = when (detected) {
@@ -414,7 +625,7 @@ fun QuickStartScreen(
                                             ProviderType.OPENCODE -> "OpenCode"
                                             else -> "Custom"
                                         }
-                                        statusMessage = "$label key added! Add another or tap Next."
+                                        statusMessage = "$label key added! Add another key for rotation/failover or tap Finish."
                                         try {
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                             cm?.setPrimaryClip(ClipData.newPlainText("", ""))
@@ -501,11 +712,11 @@ fun QuickStartScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        MystPill(text = "TYPING")
+                        MystPill(text = "WORKS ANYWHERE")
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "With Accessibility enabled, put AI shortcuts at the end of your message. Tap a row to copy an example.",
+                        text = "Type any of these 5 triggers inside WhatsApp, Instagram, Gmail, or Notes. Tap any row to copy a ready-to-try example.",
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -513,11 +724,11 @@ fun QuickStartScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     val triggers = listOf(
-                        Triple(prefix, "AI Commands & Translations", "Good morning ${prefix}te"),
-                        Triple("@", "Vault (Email, UPI, Links)", "@email"),
+                        Triple("/", "AI Commands & Translations", "/te Good morning bro"),
+                        Triple("@", "Encrypted Vault (Email, UPI, Links)", "@email"),
                         Triple("!", "Instant App Launcher", "!whatsapp"),
                         Triple("=", "0ms Math & Currency Converter", "=2500*12"),
-                        Triple("~", "Super Lens (Translate · Solve · Reply)", "~")
+                        Triple("~", "Super Lens (Translate · Solve · QR)", "~")
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -588,8 +799,7 @@ fun QuickStartScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("en", "te", "hi", "teng", "heng").forEach { code ->
-                            val cmd = prefix + code
+                        listOf("/en", "/te", "/hi", "/teng", "/heng").forEach { cmd ->
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
@@ -597,10 +807,10 @@ fun QuickStartScreen(
                                     .clickable {
                                         try {
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                            cm?.setPrimaryClip(ClipData.newPlainText("Mystx Command", cmd))
+                                            cm?.setPrimaryClip(ClipData.newPlainText("Mystx Command", "$cmd "))
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             statusIsError = false
-                                            statusMessage = "Copied $cmd. Paste after your message."
+                                            statusMessage = "Copied \"$cmd \" — type text after it in any app!"
                                         } catch (_: Exception) {}
                                     },
                                 shape = RoundedCornerShape(8.dp),
@@ -746,46 +956,5 @@ private fun ProviderCountPill(
                 color = if (count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-    }
-}
-
-@Composable
-private fun ShortcutDemo(prefs: SharedPreferences, prefix: String) {
-    var selected by rememberSaveable { mutableStateOf("") }
-    var language by remember { mutableStateOf(prefs.getString(PrefKeys.EXPLAIN_LANGUAGE, "Tenglish")) }
-    val examples = mapOf(
-        "fix" to "I'm running late. Can we meet at 3?",
-        "formal" to "I’m running late. Would it be possible to meet at 3?",
-        "te" to "నాకు ఆలస్యమవుతోంది. మనం 3 గంటలకు కలుద్దామా?",
-        "hi" to "मुझे देर हो रही है। क्या हम 3 बजे मिल सकते हैं?"
-    )
-    MystCard {
-        Text("Write once, choose a tone", style = MaterialTheme.typography.titleMedium)
-        Text("Offline example · No message is sent", style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(16.dp))
-        Text("im running late can we meet at 3? $selected".trimEnd(), style = MaterialTheme.typography.bodyLarge)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            examples.keys.forEach { code ->
-                val trigger = prefix + code
-                FilterChip(selected == trigger, { selected = trigger }, label = { Text(trigger) })
-            }
-        }
-        val result = examples[selected.removePrefix(prefix)]
-        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(12.dp)) {
-            Text(result ?: "Tap a shortcut to preview the result.", modifier = Modifier.fillMaxWidth().padding(14.dp))
-        }
-    }
-    MystCard {
-        Text("Quick Explain language", style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("English", "Tenglish", "Telugu", "Hindi", "Hinglish", "Tamil", "Tanglish").forEach { name ->
-                FilterChip(language == name, {
-                    language = name
-                    prefs.edit { putString(PrefKeys.EXPLAIN_LANGUAGE, name) }
-                }, label = { Text(name) })
-            }
-        }
-        Text("After AI setup, select text in a supported app and choose Mystx or Explain. You can pause shortcuts on Home.",
-            style = MaterialTheme.typography.bodyMedium)
     }
 }
