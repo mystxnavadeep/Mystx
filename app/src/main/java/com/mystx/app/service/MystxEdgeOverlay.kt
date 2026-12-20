@@ -39,7 +39,7 @@ class MystxEdgeOverlay(
     fun refresh() {
         mainHandler.post {
             val enabled = prefs.getBoolean(PrefKeys.EDGE_HANDLE_ENABLED, false)
-            if (!enabled || isTemporarilyHidden) {
+            if (!enabled || isTemporarilyHidden || !com.mystx.app.model.AccessibilityPrivacy.active(prefs)) {
                 detachInternal()
                 return@post
             }

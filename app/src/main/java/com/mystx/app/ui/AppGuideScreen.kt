@@ -47,16 +47,13 @@ import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystDivider
 import com.mystx.app.ui.components.MystGradientButton
 
-/**
- * Mystx V3 in-app guide covering the 5-Symbol OS (/, @, !, =, ~),
- * inbuilt translations (/en, /te, /hi, /teng, /heng), Super Lens, and Pro 500 AI/day.
- */
 @Composable
 fun AppGuideScreen(
     onBack: () -> Unit,
     onStartTour: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val prefix = com.mystx.app.manager.CommandManager(context).getTriggerPrefix()
 
     fun copySample(sample: String) {
         try {
@@ -88,7 +85,7 @@ fun AppGuideScreen(
             }
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = "How to Use Mystx V3",
+                text = "How to use Mystx",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
@@ -100,11 +97,11 @@ fun AppGuideScreen(
         MystCard {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val symbols = listOf(
-                    Triple("/", "AI Commands & Translations", "/te Good morning bro"),
-                    Triple("@", "Encrypted Vault (Emails, UPI, Links)", "@email"),
+                    Triple(prefix, "AI Commands & Translations", "Good morning ${prefix}te"),
+                    Triple("@", "Vault (Emails, UPI, Links)", "@email"),
                     Triple("!", "Instant App Launcher & Actions", "!whatsapp"),
                     Triple("=", "0ms Math, Currency & Unit Converter", "=2500*12"),
-                    Triple("~", "Super Lens (Translate · Solve · QR · Reply)", "~")
+                    Triple("~", "Super Lens (Translate · Solve · Reply)", "~")
                 )
                 symbols.forEachIndexed { idx, (sym, desc, sample) ->
                     Row(
@@ -153,19 +150,20 @@ fun AppGuideScreen(
             }
         }
 
-        GuideSectionLabel("INBUILT SLASH COMMANDS")
+        GuideSectionLabel("ADD A SHORTCUT AFTER YOUR TEXT")
 
         MystCard {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val shortcuts = listOf(
-                    "/en" to "Translate any text to clean English",
-                    "/te" to "Translate to natural Telugu",
-                    "/hi" to "Translate to natural Hindi",
-                    "/teng" to "Translate to Tenglish (Telugu in English letters)",
-                    "/heng" to "Translate to Hinglish (Hindi in English letters)",
-                    "/fix" to "Fix grammar & spelling instantly",
-                    "/reply" to "Draft a smart reply from screen context",
-                    "/formal" to "Rewrite in polished professional tone"
+                    "${prefix}en" to "Translate any text to clean English",
+                    "${prefix}te" to "Translate to natural Telugu",
+                    "${prefix}hi" to "Translate to natural Hindi",
+                    "${prefix}teng" to "Translate to Tenglish (Telugu in English letters)",
+                    "${prefix}heng" to "Translate to Hinglish (Hindi in English letters)",
+                    "${prefix}ask" to "Answer a question with a short explanation",
+                    "${prefix}fix" to "Fix grammar and spelling",
+                    "${prefix}reply" to "Reply to a message. Screen context is optional in Settings.",
+                    "${prefix}formal" to "Rewrite in polished professional tone"
                 )
                 shortcuts.forEachIndexed { idx, (trigger, desc) ->
                     Row(
@@ -208,15 +206,15 @@ fun AppGuideScreen(
         GuideStepCard(
             icon = Icons.Outlined.AccessibilityNew,
             step = "Step 1",
-            title = "Enable Typing Assistant & UPI Safe Mode",
-            body = "Tap Enable on Home to use /, @, !, =, and ~ in any app. Passwords and banking screens are automatically protected with UPI Safe Mode."
+            title = "Choose how to start",
+            body = "Select text and choose Mystx in a supported app. Use Pause access or open the Privacy dashboard to block an app. Try: i am late ${prefix}fix. Type ${prefix}undo to restore the last replacement in the same field."
         )
 
         GuideStepCard(
             icon = Icons.Outlined.Key,
             step = "Step 2",
             title = "Use Built-in Pro AI or Your Own Free Keys",
-            body = "Mystx Pro includes 500 Built-in AI requests/day with zero setup. Free users can also add free Gemini, Sarvam, or OpenCode keys in the Keys tab — encrypted on-device in Android Keystore."
+            body = "Pro includes built-in text AI. Free users can add a provider key in Keys and watch a rewarded video for six hours of access. Image analysis requires a Gemini key."
         )
 
         MystCard {
@@ -247,7 +245,7 @@ fun AppGuideScreen(
                 FeatureGuideRow(
                     icon = Icons.Outlined.CenterFocusWeak,
                     title = "Super Lens (~)",
-                    description = "Type ~ anywhere to open the 5-mode on-screen overlay: Translate in-place (13 languages), Solve math/MCQs, Summarize, Smart Reply, or Scan QR/UPI links."
+                    description = "Type ~ to work with accessible text in a selected region. For diagrams or handwriting, share an image directly with Mystx Explain."
                 )
                 MystDivider()
                 FeatureGuideRow(
@@ -264,8 +262,8 @@ fun AppGuideScreen(
                 MystDivider()
                 FeatureGuideRow(
                     icon = Icons.Outlined.Shield,
-                    title = "AES-256 Encrypted Vault (@)",
-                    description = "Save emails, addresses, UPI IDs, and links securely on-device and paste them anywhere by typing @alias."
+                    title = "Vault (@)",
+                    description = "Vault encrypts saved text on this device. Imported files use private app storage. Check the destination before pasting with @alias."
                 )
             }
         }
@@ -275,8 +273,8 @@ fun AppGuideScreen(
         GuideStepCard(
             icon = Icons.Outlined.WorkspacePremium,
             step = "Mystx Pro",
-            title = "500 Built-in AI/day · Zero Ads",
-            body = "Upgrade to Mystx Pro for ₹${MystxCloudClient.getCachedAppConfig(context).proMonthlyInr}/month or ₹${MystxCloudClient.getCachedAppConfig(context).proSixMonthInr}/6 months via UPI to unlock ${MystxCloudClient.getCachedAppConfig(context).dailyAiLimit} Built-in AI requests/day with multi-provider failover and completely ad-free usage. Free users can watch 1 short ad to unlock 6 hours of access."
+            title = "${MystxCloudClient.getCachedAppConfig(context).dailyAiLimit} built-in text AI requests/day",
+            body = "Upgrade to Mystx Pro for ₹${MystxCloudClient.getCachedAppConfig(context).proMonthlyInr}/month or ₹${MystxCloudClient.getCachedAppConfig(context).proSixMonthInr}/6 months via UPI to unlock ${MystxCloudClient.getCachedAppConfig(context).dailyAiLimit} Built-in AI requests/day without ads. Free users can watch 1 short ad to unlock 6 hours of access."
         )
     }
 }

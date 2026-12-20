@@ -109,13 +109,15 @@ fun PdfReaderScreen(
             exit = fadeOut() + slideOutHorizontally()
         ) {
             selectedText?.let { currentSelection ->
-                DraggableExplainPopup(
-                    selectedText = currentSelection,
-                    onClose = {
-                        isPopupVisible = false
-                        selectedText = null
+                val close = {
+                    isPopupVisible = false
+                    selectedText = null
+                }
+                androidx.compose.runtime.key(currentSelection) {
+                    ExplainPermission(image = false, onClose = close) {
+                        DraggableExplainPopup(selectedText = currentSelection, onClose = close)
                     }
-                )
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.mystx.app.ui
 
+import androidx.core.content.edit
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
@@ -7,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,6 +51,8 @@ import com.mystx.app.R
 import com.mystx.app.api.UpdateChecker
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.model.PrefKeys
+import com.mystx.app.model.checkServiceEnabled
+import com.mystx.app.model.isBatteryUnrestricted
 import kotlinx.coroutines.delay
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.KeyManager
@@ -58,7 +60,6 @@ import com.mystx.app.manager.StatsManager
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystCardShape
 import com.mystx.app.ui.components.MystDialog
-import com.mystx.app.ui.components.MystDivider
 import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.components.MystPill
 import com.mystx.app.ui.components.MystStatTile
@@ -68,56 +69,9 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-private fun isBatteryUnrestricted(context: Context): Boolean {
-    return try {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
-        pm.isIgnoringBatteryOptimizations(context.packageName)
-    } catch (_: Exception) {
-        true
-    }
-}
-
-private fun openBatteryUnrestrictedSettings(context: Context) {
-    try {
-        val intent = Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${context.packageName}")
-        )
-        context.startActivity(intent)
-        return
-    } catch (_: Exception) {
-    }
-    try {
-        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        return
-    } catch (_: Exception) {
-    }
-    try {
-        context.startActivity(
-            Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.packageName, null)
-            )
-        )
-    } catch (_: Exception) {
-    }
-}
-
 private fun isXiaomiOrPoco(): Boolean {
     val m = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase(Locale.ROOT)
     return m.contains("xiaomi") || m.contains("poco") || m.contains("redmi")
-}
-
-private fun checkServiceEnabled(context: Context): Boolean {
-    return try {
-        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
-        val enabledServices = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_GENERIC)
-        enabledServices.any {
-            it.resolveInfo.serviceInfo.packageName == context.packageName
-        }
-    } catch (_: Exception) {
-        false
-    }
 }
 
 @SuppressLint("SoonBlockedPrivateApi")
@@ -268,6 +222,8 @@ fun DashboardScreen(
     val isProUser = liveAccess.isPro
     val passRemaining = liveAccess.hmsFormatted ?: liveAccess.shortFormatted
     val settingsPrefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    val (accessAgreed, typingPaused) = rememberAccessFlags(settingsPrefs)
+    var privacyOpen by remember { mutableStateOf(false) }
     var edgeEnabled by remember { mutableStateOf(settingsPrefs.getBoolean(PrefKeys.EDGE_HANDLE_ENABLED, false)) }
     var smartRouterEnabled by remember { mutableStateOf(settingsPrefs.getBoolean(PrefKeys.SMART_ROUTER_ENABLED, true)) }
 
@@ -314,7 +270,7 @@ fun DashboardScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
-            .padding(top = 12.dp, bottom = 20.dp),
+            .padding(top = 12.dp, bottom = 150.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Clean aligned header row: brand title + compact Guide chip
@@ -389,7 +345,7 @@ fun DashboardScreen(
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
                 1.dp,
-                if (isServiceEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                if (isServiceEnabled && accessAgreed && !typingPaused) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                 else MaterialTheme.colorScheme.outline
             )
         ) {
@@ -409,7 +365,7 @@ fun DashboardScreen(
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (isServiceEnabled) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
+                                    if (isServiceEnabled && accessAgreed && !typingPaused) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
                                     else MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
                                 ),
                             contentAlignment = Alignment.Center
@@ -419,20 +375,28 @@ fun DashboardScreen(
                                     .size(9.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (isServiceEnabled) MaterialTheme.colorScheme.tertiary
+                                        if (isServiceEnabled && accessAgreed && !typingPaused) MaterialTheme.colorScheme.tertiary
                                         else MaterialTheme.colorScheme.error
                                     )
                             )
                         }
                         Column {
                             Text(
-                                text = if (isServiceEnabled) "Service Active" else "Service Off",
+                                text = when {
+                                    !isServiceEnabled -> "Accessibility off"
+                                    !accessAgreed -> "Review access"
+                                    typingPaused -> "Access paused"
+                                    !AssistantService.isConnectedLive -> "Disconnected"
+                                    else -> "Access active"
+                                },
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (keyCount > 0) {
+                                text = if (mystxAiUsage.usingMystxAi) {
+                                    "Using Mystx AI"
+                                } else if (keyCount > 0) {
                                     stringResource(R.string.dashboard_keys_configured, keyCount)
                                 } else {
                                     stringResource(R.string.dashboard_add_key_hint)
@@ -443,55 +407,38 @@ fun DashboardScreen(
                         }
                     }
 
-                    if (!isServiceEnabled) {
+                    if (!isServiceEnabled || !accessAgreed) {
                         MystGradientButton(
-                            text = stringResource(R.string.service_enable),
+                            text = if (isServiceEnabled) "Review" else "Set up",
                             onClick = { showAccessibilityDisclosure = true }
                         )
                     } else {
-                        MystPill(text = "READY")
-                    }
-                }
-
-                if (!isServiceEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    MystDivider()
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Restricted Settings blocked? Open App Info → Allow restricted settings.",
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 10.dp)
-                        )
                         MystTonalButton(
-                            text = "App Info",
+                            text = if (typingPaused) "Resume access" else "Pause access",
                             onClick = {
-                                try {
-                                    val intent = Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.fromParts("package", context.packageName, null)
-                                    )
-                                    context.startActivity(intent)
-                                } catch (_: ActivityNotFoundException) {
-                                } catch (_: Exception) {
-                                }
+                                settingsPrefs.edit { putBoolean(PrefKeys.PAUSE_TYPING, !typingPaused) }
                             }
                         )
                     }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    when {
+                        !isServiceEnabled -> "Turn on Accessibility to return to Mystx."
+                        !accessAgreed -> "Mystx will wait for your agreement before reading text."
+                        typingPaused -> "Shortcuts and Lens are paused. Manual selection still works."
+                        else -> "Password fields and known sensitive apps are blocked. Pause stops shortcuts and Lens."
+                    }, style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(onClick = { privacyOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Privacy dashboard")
                 }
             }
         }
 
         // HyperOS / MIUI / POCO Anti-Malfunction Protection + Battery Keep-Alive
-        val isZombieMalfunction = isServiceEnabled && !AssistantService.isConnectedLive
+        val isZombieMalfunction = isServiceEnabled && accessAgreed && !typingPaused && !AssistantService.isConnectedLive
         if (isZombieMalfunction) {
             MystCard {
                 Text(
@@ -516,9 +463,7 @@ fun DashboardScreen(
                         text = "Fix Now (Toggle OFF → ON)",
                         onClick = {
                             clearCrashMarker(context)
-                            try {
-                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                            } catch (_: Throwable) {}
+                            showAccessibilityDisclosure = true
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -707,7 +652,7 @@ fun DashboardScreen(
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = when {
-                            isProUser -> "No ads · 500 Built-in AI requests/day active"
+                            isProUser -> "No ads · ${mystxAiUsage.dailyLimit} built-in AI requests/day"
                             passRemaining != null -> "6h free pass active · $passRemaining"
                             else -> "Watch 1 video for 6h free, or unlock Pro"
                         },
@@ -730,7 +675,7 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     MystTonalButton(
-                        text = if (passRemaining != null) "Extend 6h" else "Watch 6h Ad",
+                        text = if (passRemaining != null) "Extend 6h" else "Unlock 6h",
                         onClick = { AccessGateManager.launchUnlockPrompt(context) },
                         modifier = Modifier.weight(1f)
                     )
@@ -1033,21 +978,11 @@ fun DashboardScreen(
         )
     }
 
+    if (privacyOpen) PrivacyDashboard(settingsPrefs) { privacyOpen = false }
     if (showAccessibilityDisclosure) {
-        MystDialog(
-            title = stringResource(R.string.accessibility_disclosure_title),
-            message = stringResource(R.string.accessibility_disclosure_text),
-            confirmLabel = stringResource(R.string.accessibility_disclosure_agree),
-            dismissLabel = stringResource(R.string.commands_cancel),
-            onConfirm = {
-                showAccessibilityDisclosure = false
-                try {
-                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                } catch (_: ActivityNotFoundException) {
-                } catch (_: Exception) {
-                }
-            },
-            onDismissRequest = { showAccessibilityDisclosure = false }
-        )
+        AccessibilityDisclosure(settingsPrefs, onDismiss = { showAccessibilityDisclosure = false }) {
+            showAccessibilityDisclosure = false
+            if (!isServiceEnabled || !AssistantService.isConnectedLive) openAccessSettings(context)
+        }
     }
 }

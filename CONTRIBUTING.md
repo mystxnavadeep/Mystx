@@ -5,9 +5,9 @@ Thanks for wanting to contribute! Here's everything you need to know.
 ## Project Philosophy
 
 - **Zero external dependencies** for networking/JSON — use `HttpURLConnection` and `org.json`
-- **Minimal APK size** — currently ~1.4 MB, keep it that way
+- **APK size** — compare builds of the same variant and explain any significant increase
 - **API 23+ compatibility** — every feature must work on Android 6.0+
-- **Privacy first** — no analytics, no telemetry, no data leaves the device except to the user's configured AI provider
+- **Privacy first** — document every destination, minimize shared data, and preserve consent, pause and per-app controls. See the [privacy and Play review](docs/privacy-and-play-review.md).
 
 ## Development Setup
 
@@ -41,7 +41,7 @@ service/AssistantService.kt  → Core accessibility event handling
 service/CommandRunner.kt     → Shared request policy (key rotation, rate limits, errors),
                                 used by both the accessibility flow and the popup below
 ui/processtext/*.kt          → ACTION_PROCESS_TEXT entry point (the text-selection popup) —
-                                same commands and requests, no accessibility permission needed
+                                same setup gate and commands, with explicit selection as input
 api/*Client.kt               → AI provider communication
 manager/KeyManager.kt        → Encrypted key storage + rotation
 manager/CommandManager.kt    → Command CRUD + trigger matching
@@ -63,14 +63,15 @@ Add unit tests under `app/src/test/` for logic you can test without a device (se
 suite for patterns). For anything touching the accessibility service or the text-selection popup,
 manual testing on a real device is still essential:
 
-1. **Enable the Accessibility Service** on your device
+1. **Test required setup.** Close before agreeing and verify no app content opens. Then accept the disclosure, turn on Mystx Accessibility and notifications and exempt the app from battery optimization. Revoke each setting separately, check that only the missing step returns, and restore it.
 2. **Test trigger detection** — type triggers in WhatsApp, Gmail, Notes, and Chrome
 3. **Verify password fields are skipped** — type a trigger in a password field, nothing should happen
-4. **Test both command types** — AI commands (need API key) and text replacer (offline)
+4. **Test the available command types.** Try an offline snippet, an AI command using a configured provider and built-in text AI with an eligible Pro test account. Built-in text AI requires no personal API key.
 5. **Check the undo command** — `?undo` should restore previous text
 6. **Test the text-selection popup** — select text in an app, tap Mystx in the Copy/Share
-   menu, run a command, and confirm Insert/Copy work — with accessibility enabled and disabled
+   menu, run a command, and confirm Insert/Copy work when active and when paused. Turning off the Android service should return the popup to setup.
 7. **Verify on API 23** — if you use any newer API, guard it with a version check
+8. **Check the privacy dashboard.** Test pause, app blocks, shortcuts only, consent withdrawal and optional screen context with synthetic text. Follow the [release checks](docs/privacy-and-play-review.md#verification-before-distribution).
 
 ## Code Style
 

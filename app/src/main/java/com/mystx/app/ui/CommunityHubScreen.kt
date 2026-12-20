@@ -45,6 +45,7 @@ import com.mystx.app.api.CommunityChatMessage
 import com.mystx.app.api.CommunityCommandPack
 import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.manager.CommandManager
+import com.mystx.app.manager.CommandPacks
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.components.MystPill
@@ -61,6 +62,9 @@ fun CommunityHubScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
+    var packSearch by remember { mutableStateOf("") }
+    var reviewing by remember { mutableStateOf<CommunityCommandPack?>(null) }
+    val prefix = commandManager.getTriggerPrefix()
     var packs by remember { mutableStateOf<List<CommunityCommandPack>>(emptyList()) }
     var messages by remember { mutableStateOf<List<CommunityChatMessage>>(emptyList()) }
     var chatInput by remember { mutableStateOf("") }
@@ -73,6 +77,37 @@ fun CommunityHubScreen(
         if (selectedTab == 0) packs = MystxCloudClient.fetchCommunityCommands()
         if (selectedTab == 1) messages = MystxCloudClient.fetchCommunityChat()
         if (selectedTab == 2) session = MystxCloudClient.syncProfile(context) ?: session
+    }
+
+    reviewing?.let { pack ->
+        val commands = remember(pack.commandJson, prefix) { CommandPacks.parse(pack.commandJson, prefix) }
+        AlertDialog(
+            onDismissRequest = { reviewing = null },
+            title = { Text(pack.title) },
+            text = {
+                Column {
+                    Text("Review these prompts before use. Existing shortcuts will be skipped.")
+                    if (commands.isEmpty()) Text("No valid commands in this pack.")
+                    LazyColumn(Modifier.heightIn(max = 340.dp)) {
+                        items(commands) { command ->
+                            Text(command.trigger, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                            if (command.prompt.contains("{screen_text}")) {
+                                Text("Uses screen context", color = MaterialTheme.colorScheme.error)
+                            }
+                            Text(command.prompt, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = commands.isNotEmpty(), onClick = {
+                    val added = commandManager.addPack(commands)
+                    Toast.makeText(context, "Added $added of ${commands.size} commands", Toast.LENGTH_SHORT).show()
+                    reviewing = null
+                }) { Text("Add new commands") }
+            },
+            dismissButton = { TextButton(onClick = { reviewing = null }) { Text("Cancel") } }
+        )
     }
 
     Column(
@@ -116,7 +151,7 @@ fun CommunityHubScreen(
                     var showShareDialog by remember { mutableStateOf(false) }
                     var shareTitle by remember { mutableStateOf("") }
                     var shareCategory by remember { mutableStateOf("Productivity") }
-                    val allMyCommands = remember(showShareDialog) { commandManager.getCommands() }
+                    val allMyCommands = remember(showShareDialog) { commandManager.getCommands().filterNot { it.isBuiltIn } }
                     val selectedTriggers = remember(showShareDialog) { mutableStateListOf<String>() }
 
                     MystTonalButton(
@@ -141,7 +176,7 @@ fun CommunityHubScreen(
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     Text(
-                                        text = "Select ONLY the commands you want to share (${selectedTriggers.size} selected):",
+                                        text = "Published prompts and snippets are public with your name or email prefix. Check for private data. (${selectedTriggers.size} selected):",
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -227,15 +262,27 @@ fun CommunityHubScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = packSearch, onValueChange = { packSearch = it },
+                    label = { Text("Search packs, authors or shortcuts") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                val matches = remember(packs, packSearch) {
+                    (CommandPacks.bundled + packs).filter { pack ->
+                        listOf(pack.title, pack.authorName, pack.category, pack.commandJson)
+                            .any { it.contains(packSearch.trim(), ignoreCase = true) }
+                    }
+                }
+                if (matches.isEmpty()) Text("No matching packs.")
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                    items(packs, key = { it.id }) { pack ->
+                    items(matches, key = { it.id }) { pack ->
                         MystCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val previewItems = remember(pack.commandJson) { extractCommandPreviews(pack.commandJson) }
+                                val previewItems = remember(pack.commandJson, prefix) { CommandPacks.parse(pack.commandJson, prefix) }
                                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                     Text(pack.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                     Text(
@@ -263,11 +310,8 @@ fun CommunityHubScreen(
                                     }
                                 }
                                 MystTonalButton(
-                                    text = "Import",
-                                    onClick = {
-                                        val count = commandManager.importCommands(pack.commandJson)
-                                        Toast.makeText(context, "Imported $count commands!", Toast.LENGTH_SHORT).show()
-                                    }
+                                    text = "Review",
+                                    onClick = { reviewing = pack }
                                 )
                             }
                         }
@@ -276,6 +320,8 @@ fun CommunityHubScreen(
             }
 
             1 -> {
+                Text("Chat is public with your profile name or email prefix. Keep personal details private.",
+                    style = MaterialTheme.typography.bodySmall)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                     items(messages, key = { it.id }) { msg ->
                         MystCard {
@@ -381,30 +427,4 @@ fun CommunityHubScreen(
             }
         }
     }
-}
-
-
-private fun extractCommandPreviews(commandJson: String): List<Pair<String, String>> {
-    val out = ArrayList<Pair<String, String>>()
-    try {
-        val trimmed = commandJson.trim()
-        val arr = when {
-            trimmed.startsWith("[") -> JSONArray(trimmed)
-            trimmed.startsWith("{") -> {
-                val obj = JSONObject(trimmed)
-                obj.optJSONArray("commands") ?: JSONArray()
-            }
-            else -> JSONArray()
-        }
-        for (i in 0 until arr.length()) {
-            val item = arr.optJSONObject(i) ?: continue
-            val trig = item.optString("trigger", item.optString("name", "")).trim()
-            val desc = item.optString("promptTemplate", item.optString("prompt", item.optString("description", ""))).trim()
-            if (trig.isNotBlank()) {
-                val shortDesc = if (desc.length > 72) desc.take(69) + "..." else desc
-                out.add(trig to shortDesc)
-            }
-        }
-    } catch (_: Exception) {}
-    return out
 }

@@ -558,7 +558,7 @@ fun AuthScreen(
                                         }
                                     )
 
-                                    if (!isLoading) {
+                                    if (!isLoading && AuthManager.supportsGoogleSignIn(context)) {
                                         MystxGoogleGlassButton(
                                             enabled = !isLoading,
                                             onClick = {
@@ -849,7 +849,7 @@ fun AuthScreen(
                                     }
                                 )
 
-                                if (!isLoading) {
+                                if (!isLoading && AuthManager.supportsGoogleSignIn(context)) {
                                     MystxGoogleGlassButton(
                                         enabled = !isLoading,
                                         onClick = {

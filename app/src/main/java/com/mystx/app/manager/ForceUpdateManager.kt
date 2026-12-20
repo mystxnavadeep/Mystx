@@ -180,6 +180,8 @@ object ForceUpdateManager {
         context: Context,
         notifyIfBackground: Boolean
     ): UpdatePolicy? {
+        // The stable APK cannot update the side-by-side preview package.
+        if (BuildConfig.BUILD_TYPE == "preview") return null
         return try {
             val candidates = mutableListOf<UpdatePolicy>()
             var anyServerSuccess = false

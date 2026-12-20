@@ -1,6 +1,17 @@
 package com.mystx.app.model
 
 object PrefKeys {
+    const val NOTIFICATIONS_REQUESTED = "notifications_requested"
+    const val ACCESS_CONSENT = "accessibility_consent_version"
+    const val SHORTCUTS_ONLY_APPS = "accessibility_shortcuts_only_apps"
+    const val ACCOUNT_SUGGESTIONS = "allow_visible_account_suggestions"
+    const val PUSH_UPDATES = "firebase_updates_opt_in"
+    const val SAVE_HISTORY = "save_history"
+    const val USAGE_REPORTS = "usage_reports"
+    const val ALLOW_SCREEN_CONTEXT = "allow_screen_context"
+    const val PAUSE_TYPING = "pause_typing"
+    const val EXCLUDED_APPS = "excluded_apps"
+    const val WRITING_STYLE = "writing_style"
     const val PROVIDER_TYPE = "provider_type"
     const val GEMINI_MODEL = "model"
     const val SARVAM_MODEL = "sarvam_model"

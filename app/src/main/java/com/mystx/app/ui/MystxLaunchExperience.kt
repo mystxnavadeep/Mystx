@@ -115,21 +115,21 @@ private data class BokehSeed(
 )
 
 private val MystxVortexSeeds: List<VortexOrbSeed> = listOf(
-    VortexOrbSeed("/", true, 0.2f, 0.05f, 0.14f, 0.28f, 0.42f),
+    VortexOrbSeed("?", true, 0.2f, 0.05f, 0.14f, 0.28f, 0.42f),
     VortexOrbSeed("@", true, 1.1f, 0.18f, 0.16f, 0.31f, 0.56f),
     VortexOrbSeed("!", true, 2.3f, 0.31f, 0.15f, 0.25f, 0.48f),
     VortexOrbSeed("=", true, 3.5f, 0.44f, 0.17f, 0.30f, 0.62f),
     VortexOrbSeed("~", true, 4.7f, 0.57f, 0.14f, 0.26f, 0.50f),
-    VortexOrbSeed("/fix", false, 0.7f, 0.70f, 0.13f, 0.22f, 0.68f),
-    VortexOrbSeed("@te", false, 1.8f, 0.83f, 0.15f, 0.29f, 0.45f),
-    VortexOrbSeed("!sum", false, 2.9f, 0.94f, 0.14f, 0.24f, 0.60f),
+    VortexOrbSeed("?fix", false, 0.7f, 0.70f, 0.13f, 0.22f, 0.68f),
+    VortexOrbSeed("?te", false, 1.8f, 0.83f, 0.15f, 0.29f, 0.45f),
+    VortexOrbSeed("?reply", false, 2.9f, 0.94f, 0.14f, 0.24f, 0.60f),
     VortexOrbSeed("OCR", false, 4.1f, 0.12f, 0.16f, 0.27f, 0.72f),
     VortexOrbSeed("PDF", false, 5.2f, 0.26f, 0.13f, 0.31f, 0.52f),
     VortexOrbSeed("VAULT", false, 0.4f, 0.39f, 0.15f, 0.23f, 0.66f),
     VortexOrbSeed("BYOK", false, 1.5f, 0.52f, 0.14f, 0.28f, 0.44f),
     VortexOrbSeed("~pro", false, 2.6f, 0.64f, 0.16f, 0.25f, 0.58f),
-    VortexOrbSeed("/ask", false, 3.8f, 0.77f, 0.13f, 0.30f, 0.49f),
-    VortexOrbSeed("/", true, 4.9f, 0.89f, 0.15f, 0.26f, 0.64f),
+    VortexOrbSeed("?ask", false, 3.8f, 0.77f, 0.13f, 0.30f, 0.49f),
+    VortexOrbSeed("?", true, 4.9f, 0.89f, 0.15f, 0.26f, 0.64f),
     VortexOrbSeed("@", true, 5.8f, 0.22f, 0.14f, 0.29f, 0.38f),
     VortexOrbSeed("!", true, 1.3f, 0.48f, 0.16f, 0.24f, 0.54f),
     VortexOrbSeed("~", true, 3.1f, 0.73f, 0.15f, 0.27f, 0.46f)
@@ -472,12 +472,16 @@ fun MystxWelcomeLaunchFlow(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Swipe up to get started",
+                        text = "Swipe up to sign in or create an account",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFF04212A),
                         letterSpacing = 0.2.sp
                     )
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = onContinueAsGuest, colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF04212A), contentColor = Color.White
+                    )) { Text("Continue as guest") }
                 }
             }
         }
@@ -621,7 +625,7 @@ fun MystxWelcomeLaunchFlow(
 
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Continue as Guest (Free BYOK)",
+                        text = "Continue as guest",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = Color(0xFF052732).copy(alpha = 0.85f),

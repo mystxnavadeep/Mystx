@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.ContactsContract
 import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.content.FileProvider
 import com.mystx.app.manager.AndroidKeystoreCipher
 import org.json.JSONArray
@@ -53,6 +54,7 @@ class MystxVaultStore(private val context: Context) {
     private val vaultDir = File(context.filesDir, "vault_files").apply { mkdirs() }
     private val cipher by lazy { AndroidKeystoreCipher() }
     @Volatile private var cachedEmails: List<VaultItem>? = null
+    @Volatile private var cachedSources: Pair<Boolean, Boolean>? = null
     @Volatile private var cachedEmailsAtMs: Long = 0L
     @Volatile private var cachedAllContacts: List<VaultItem>? = null
     @Volatile private var cachedContactsAtMs: Long = 0L
@@ -61,7 +63,10 @@ class MystxVaultStore(private val context: Context) {
     // 1. Vault `@` Items (Manual + Auto-Detected Device Emails & Contacts)
     // =========================================================================
 
-    fun getAllItems(): List<VaultItem> {
+    fun getAllItems(): List<VaultItem> = readItems().orEmpty()
+
+    // An unreadable vault must never look like an empty writable vault.
+    private fun readItems(): List<VaultItem>? {
         val stored = prefs.getString(KEY_ITEMS, null) ?: return emptyList()
         val raw = if (stored.trimStart().startsWith("[")) {
             // One-time transparent migration from legacy plaintext JSON to AES-256-GCM
@@ -73,7 +78,7 @@ class MystxVaultStore(private val context: Context) {
             }
             stored
         } else {
-            cipher.decrypt(stored) ?: return emptyList()
+            cipher.decrypt(stored) ?: return null
         }
         return try {
             val arr = JSONArray(raw)
@@ -93,7 +98,7 @@ class MystxVaultStore(private val context: Context) {
             }
             list
         } catch (_: Exception) {
-            emptyList()
+            null
         }
     }
 
@@ -132,12 +137,16 @@ class MystxVaultStore(private val context: Context) {
         return (builtIn + custom).distinct()
     }
 
+    @Synchronized
     fun getDeviceEmails(): List<VaultItem> {
         val now = System.currentTimeMillis()
-        cachedEmails?.let { if (now - cachedEmailsAtMs < 60_000L) return it }
+        val accountsAllowed = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .getBoolean(PrefKeys.ACCOUNT_SUGGESTIONS, false)
+        val contactsAllowed = hasContactsPermission()
+        val sources = accountsAllowed to contactsAllowed
+        cachedEmails?.let { if (sources == cachedSources && now - cachedEmailsAtMs < 60_000L) return it }
         val found = LinkedHashSet<String>()
-        // 1. AccountManager (Google / device accounts when permitted)
-        try {
+        if (accountsAllowed) try {
             val am = AccountManager.get(context)
             am.accounts.forEach { acc ->
                 if (acc.name.contains("@") && acc.name.contains(".")) {
@@ -147,7 +156,7 @@ class MystxVaultStore(private val context: Context) {
         } catch (_: Exception) {
         }
         // 2. Contacts email addresses (if READ_CONTACTS granted)
-        if (hasContactsPermission()) {
+        if (contactsAllowed) {
             try {
                 context.contentResolver.query(
                     ContactsContract.CommonDataKinds.Email.CONTENT_URI,
@@ -182,6 +191,7 @@ class MystxVaultStore(private val context: Context) {
             )
         }
         cachedEmails = result
+        cachedSources = sources
         cachedEmailsAtMs = System.currentTimeMillis()
         return result
     }
@@ -249,7 +259,7 @@ class MystxVaultStore(private val context: Context) {
     fun getDefaultUpiId(): String? =
         getAllItems().firstOrNull { it.tag == "@upi" && it.type == VaultItemType.TEXT }?.value
 
-    fun addTextItem(rawTag: String, label: String, value: String): VaultItem {
+    fun addTextItem(rawTag: String, label: String, value: String): VaultItem? {
         val item = VaultItem(
             id = UUID.randomUUID().toString(),
             tag = normalizeTag(rawTag),
@@ -258,14 +268,14 @@ class MystxVaultStore(private val context: Context) {
             type = VaultItemType.TEXT,
             mimeType = "text/plain"
         )
-        val list = getAllItems().toMutableList()
-        list.add(0, item)
-        saveItems(list)
-        return item
+        val list = readItems() ?: return null
+        return item.takeIf { saveItems(listOf(item) + list) }
     }
 
     fun addFileItem(rawTag: String, label: String, sourceUri: Uri, itemType: VaultItemType): VaultItem? {
         return try {
+            val current = readItems() ?: return null
+            if (!cipher.available) return null
             val resolver = context.contentResolver
             val mime = resolver.getType(sourceUri)
                 ?: if (itemType == VaultItemType.FILE_PDF) "application/pdf" else "image/png"
@@ -275,9 +285,14 @@ class MystxVaultStore(private val context: Context) {
             val safeFileName = "${UUID.randomUUID()}.$ext"
             val destFile = File(vaultDir, safeFileName)
 
-            resolver.openInputStream(sourceUri)?.use { input ->
-                destFile.outputStream().use { output -> input.copyTo(output) }
-            } ?: return null
+            try {
+                resolver.openInputStream(sourceUri)?.use { input ->
+                    destFile.outputStream().use { output -> input.copyTo(output) }
+                } ?: return null
+            } catch (_: Exception) {
+                destFile.delete()
+                return null
+            }
 
             val item = VaultItem(
                 id = UUID.randomUUID().toString(),
@@ -287,22 +302,23 @@ class MystxVaultStore(private val context: Context) {
                 type = itemType,
                 mimeType = mime
             )
-            val list = getAllItems().toMutableList()
-            list.add(0, item)
-            saveItems(list)
+            if (!saveItems(listOf(item) + current)) {
+                destFile.delete()
+                return null
+            }
             item
         } catch (_: Exception) {
             null
         }
     }
 
-    fun deleteItem(id: String) {
-        val current = getAllItems()
-        val target = current.firstOrNull { it.id == id }
-        if (target != null && target.type != VaultItemType.TEXT) {
-            try { File(vaultDir, target.value).delete() } catch (_: Exception) {}
-        }
-        saveItems(current.filterNot { it.id == id })
+    fun deleteItem(id: String): Boolean {
+        val current = readItems() ?: return false
+        val target = current.firstOrNull { it.id == id } ?: return false
+        if (!saveItems(current.filterNot { it.id == id })) return false
+        if (target.type == VaultItemType.TEXT) return true
+        val file = File(vaultDir, target.value)
+        return runCatching { !file.exists() || file.delete() }.getOrDefault(false)
     }
 
     fun getShareableUri(item: VaultItem): Uri? {
@@ -418,7 +434,7 @@ class MystxVaultStore(private val context: Context) {
         }
     }
 
-    private fun saveItems(items: List<VaultItem>) {
+    private fun saveItems(items: List<VaultItem>): Boolean {
         val arr = JSONArray()
         items.forEach { item ->
             arr.put(
@@ -432,13 +448,9 @@ class MystxVaultStore(private val context: Context) {
                 }
             )
         }
-        val json = arr.toString()
-        val payload = if (cipher.available) {
-            try { cipher.encrypt(json) } catch (_: Exception) { json }
-        } else {
-            json
-        }
-        prefs.edit().putString(KEY_ITEMS, payload).apply()
+        val encrypted = runCatching { cipher.encrypt(arr.toString()) }.getOrNull() ?: return false
+        prefs.edit { putString(KEY_ITEMS, encrypted) }
+        return true
     }
 
     companion object {

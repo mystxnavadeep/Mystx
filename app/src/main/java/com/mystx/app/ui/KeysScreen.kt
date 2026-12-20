@@ -153,7 +153,7 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
                         text = when {
                             aiUsage.isProActive && aiUsage.paidUntilLabel.isNotBlank() ->
                                 "Active till ${aiUsage.paidUntilLabel} · Switch anytime"
-                            aiUsage.isProActive -> "500 Built-in AI requests/day · Switch anytime"
+                            aiUsage.isProActive -> "${aiUsage.dailyLimit} built-in AI requests/day · Switch anytime"
                             aiUsage.isExpired -> "Switched to BYOK automatically · Renew to restore Mystx AI"
                             else -> "Free plan uses your own API keys · Pro unlocks 500 Mystx AI/day"
                         },
@@ -193,7 +193,7 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(true to "Mystx AI (500/day)", false to "BYOK (My Keys)").forEach { (useCloud, label) ->
+                    listOf(true to "Mystx AI (${aiUsage.dailyLimit}/day)", false to "BYOK (My Keys)").forEach { (useCloud, label) ->
                         val selected = preferMystxAi == useCloud
                         Surface(
                             modifier = Modifier

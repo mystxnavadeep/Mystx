@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
@@ -28,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.os.ConfigurationCompat
 import com.mystx.app.BuildConfig
 import com.mystx.app.R
 import com.mystx.app.api.ApiClientUtils
@@ -262,7 +264,7 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp).padding(top = 16.dp).padding(bottom = 28.dp)
+            .padding(horizontal = 20.dp).padding(top = 16.dp).padding(bottom = 150.dp)
     ) {
         ScreenTitle(stringResource(R.string.settings_title))
 
@@ -326,6 +328,9 @@ fun SettingsScreen(
             }
         }
 
+        Spacer(modifier = Modifier.height(10.dp))
+
+        WritingSettings(prefs)
         Spacer(modifier = Modifier.height(10.dp))
 
         // Command Studio Entry Card
@@ -754,7 +759,10 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = String.format("%.1f", temperature),
+                    text = String.format(
+                        ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: java.util.Locale.ROOT,
+                        "%.1f", temperature
+                    ),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
@@ -798,7 +806,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Automatically fall back to another provider if all keys hit rate limits",
+                        text = "Allow the same input to reach multiple providers. Smart routing can try a backup first. If Mystx AI fails, your configured providers can receive the request.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -981,9 +989,6 @@ fun SettingsScreen(
         var edgeSide by remember { mutableStateOf(prefs.getString(PrefKeys.EDGE_HANDLE_SIDE, "right") ?: "right") }
         var edgeSize by remember { mutableIntStateOf(prefs.getInt(PrefKeys.EDGE_HANDLE_SIZE, 1)) }
         var edgeAlpha by remember { mutableFloatStateOf(prefs.getFloat(PrefKeys.EDGE_HANDLE_ALPHA, 0.58f)) }
-        var hindiOcrOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.LENS_OCR_DEVANAGARI_ENABLED, true)) }
-        var darkBoostOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.LENS_DARK_MODE_BOOST, true)) }
-        var visionDefaultOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.LENS_VISION_AI_ENABLED, false)) }
         var omniDoubleSlashOn by remember { mutableStateOf(prefs.getBoolean(PrefKeys.OMNI_DOUBLE_SLASH_ENABLED, true)) }
 
         MystCard {
@@ -1113,63 +1118,9 @@ fun SettingsScreen(
             MystDivider()
             Spacer(modifier = Modifier.height(8.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Offline Hindi / Devanagari OCR", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("Local ML Kit Devanagari + Latin up to 2200px", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = hindiOcrOn,
-                    onCheckedChange = {
-                        hindiOcrOn = it
-                        prefs.edit().putBoolean(PrefKeys.LENS_OCR_DEVANAGARI_ENABLED, it).apply()
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Dark-Mode Contrast Boost", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("Auto-inverts & sharpens dark screens during OCR", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = darkBoostOn,
-                    onCheckedChange = {
-                        darkBoostOn = it
-                        prefs.edit().putBoolean(PrefKeys.LENS_DARK_MODE_BOOST, it).apply()
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Gemini Vision OCR by Default", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("Best for diagrams, handwriting, Telugu & Tamil scripts", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = visionDefaultOn,
-                    onCheckedChange = {
-                        visionDefaultOn = it
-                        prefs.edit().putBoolean(PrefKeys.LENS_VISION_AI_ENABLED, it).apply()
-                    }
-                )
-            }
+            Text("Super Lens reads accessible text in the area you select. For handwriting, diagrams or screenshots, " +
+                "share an image to Mystx Explain. This sends the image to Gemini using your key.",
+                style = MaterialTheme.typography.bodySmall)
         }
 
         Spacer(modifier = Modifier.height(8.dp))

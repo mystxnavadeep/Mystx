@@ -16,7 +16,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.util.TypedValue
 import android.view.Gravity
@@ -46,7 +45,7 @@ enum class LensMode(val badge: String, val actionLabel: String) {
     SOLVE("∑ Solve", "∑  Solve Selected"),
     SUMMARIZE("⚡ Summary", "⚡  Summarize Area"),
     REPLY("💬 Reply", "💬  Generate Replies"),
-    QR_SCAN("⊞ Scan QR", "⊞  Scan QR / Links")
+    QR_SCAN("⊞ Links", "⊞  Find Links")
 }
 
 sealed class LensResult {
@@ -88,6 +87,7 @@ class ScreenTranslateOverlay(
     @SuppressLint("ClickableViewAccessibility")
     fun show(
         blocks: List<ScreenTextBlock>,
+        hasImage: Boolean,
         initialLangOverride: String? = null,
         initialMode: LensMode = LensMode.TRANSLATE,
         onDismissed: (() -> Unit)? = null,
@@ -103,7 +103,6 @@ class ScreenTranslateOverlay(
         mainHandler.post {
             dismiss()
             val manager = wm ?: return@post
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) return@post
 
             dismissCallback = onDismissed
             MystxLensOcrEngine.warmUp()
@@ -312,7 +311,7 @@ class ScreenTranslateOverlay(
                 gravity = Gravity.CENTER_VERTICAL
             }
             val settingsPrefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-            var useVisionAi = settingsPrefs.getBoolean(PrefKeys.LENS_VISION_AI_ENABLED, false)
+            var useVisionAi = hasImage && settingsPrefs.getBoolean(PrefKeys.LENS_VISION_AI_ENABLED, false)
             val visionToggle = TextView(context).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -352,7 +351,7 @@ class ScreenTranslateOverlay(
                 setPadding(dp(14), dp(7), dp(14), dp(7))
             }
             titleRow.addView(titlePill)
-            titleRow.addView(visionToggle)
+            if (hasImage) titleRow.addView(visionToggle)
             titleRow.addView(View(context).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
             titleRow.addView(
                 TextView(context).apply {

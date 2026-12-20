@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mystx.app.BuildConfig
 import com.mystx.app.MainActivity
+import com.mystx.app.MystxApp
 import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.ui.components.MystCard
@@ -42,6 +43,7 @@ import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.components.MystPill
 import com.mystx.app.ui.components.MystTonalButton
 import com.mystx.app.ui.theme.MystxTheme
+import com.mystx.app.ui.RequireMystxAccess
 import com.unity3d.ads.IUnityAdsInitializationListener
 import com.unity3d.ads.IUnityAdsLoadListener
 import com.unity3d.ads.IUnityAdsShowListener
@@ -51,47 +53,31 @@ import com.unity3d.ads.UnityAdsShowOptions
 /**
  * Translucent popup shown when a Free user's 6-hour AI pass has expired.
  * Powered by Unity Ads (third-party Rewarded Video SDK — no Google Play Store required).
- * Watching 1 full video ad unlocks 6 hours of unlimited AI; Pro users (₹40/mo · ₹200/yr) see zero ads.
+ * Watching 1 full video ad unlocks a six-hour access pass; Pro users do not need a video pass.
  */
 class AdUnlockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Pre-initialize Unity Ads in background so ads load faster when tapped
-        try {
-            if (!UnityAds.isInitialized) {
-                UnityAds.initialize(
-                    applicationContext,
-                    BuildConfig.UNITY_GAME_ID,
-                    BuildConfig.UNITY_TEST_MODE,
-                    object : IUnityAdsInitializationListener {
-                        override fun onInitializationComplete() {}
-                        override fun onInitializationFailed(
-                            error: UnityAds.UnityAdsInitializationError?,
-                            message: String?
-                        ) {}
-                    }
-                )
-            }
-        } catch (_: Throwable) {}
-
         setContent {
             MystxTheme {
-                AdUnlockContent(
-                    onWatchAd = { onStateUpdate ->
-                        initLoadAndShowUnityRewarded(onStateUpdate)
-                    },
-                    onGoPro = {
-                        val intent = Intent(this, MainActivity::class.java).apply {
-                            putExtra(EXTRA_OPEN_PRO, true)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                        }
-                        startActivity(intent)
-                        finish()
-                    },
-                    onDismiss = { finish() }
-                )
+                RequireMystxAccess {
+                    AdUnlockContent(
+                        onWatchAd = { onStateUpdate ->
+                            initLoadAndShowUnityRewarded(onStateUpdate)
+                        },
+                        onGoPro = {
+                            val intent = Intent(this, MainActivity::class.java).apply {
+                                putExtra(EXTRA_OPEN_PRO, true)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                            }
+                            startActivity(intent)
+                            finish()
+                        },
+                        onDismiss = { finish() }
+                    )
+                }
             }
         }
     }
@@ -110,6 +96,7 @@ class AdUnlockActivity : ComponentActivity() {
                         override fun onUnityAdsAdLoaded(id: String?) {
                             runOnUiThread {
                                 if (isFinishing || isDestroyed) return@runOnUiThread
+                                if ((application as MystxApp).requiredAccess.refresh().missing != null) return@runOnUiThread
                                 showUnityRewarded(placementId, onStateUpdate)
                             }
                         }
@@ -138,6 +125,10 @@ class AdUnlockActivity : ComponentActivity() {
         }
 
         try {
+            // The startup provider is removed in the manifest. Initialize only after Watch.
+            androidx.startup.AppInitializer.getInstance(applicationContext).initializeComponent(
+                com.unity3d.services.core.configuration.AdsSdkInitializer::class.java
+            )
             if (UnityAds.isInitialized) {
                 loadAndShow()
             } else {
@@ -281,12 +272,18 @@ private fun AdUnlockContent(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Watch 1 short video ad to get 6 hours of AI commands, or upgrade to Mystx Pro (₹${liveCfg.proMonthlyInr}/mo · ₹${liveCfg.proSixMonthInr}/6mo) for zero ads & ${liveCfg.dailyAiLimit} Built-in AI/day.",
+                    text = "Watch 1 short video ad to get 6 hours of AI commands, or upgrade to Mystx Pro (₹${liveCfg.proMonthlyInr}/mo · ₹${liveCfg.proSixMonthInr}/6mo) for ad-free access & ${liveCfg.dailyAiLimit} Built-in AI/day.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    "Watching loads Unity Ads. Unity may process your IP address, device and advertising identifiers, and video interactions for advertising and fraud prevention.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
 
                 statusMessage?.let { msg ->
                     Text(

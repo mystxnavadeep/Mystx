@@ -8,9 +8,10 @@
 
 # Mystx
 
-### System-wide AI text assistant for Android — powered by Gemini, Groq, **B.ai**, or any OpenAI-compatible endpoint
+### Write, translate and get answers inside Android apps
 
-Type a trigger like **`?fix`** at the end of any text, in any app, and watch it get replaced — instantly.
+For a correction, type **`can we met at 3? ?fix`**. For an answer, try **`What is 15% of ₹800? ?ask`**.
+You can also select text and choose Mystx in supported apps.
 
 <br>
 
@@ -29,50 +30,54 @@ Type a trigger like **`?fix`** at the end of any text, in any app, and watch it 
 
 </div>
 
-## ✨ Features
-
-- **Works system-wide** — WhatsApp, Gmail, Twitter/X, Messages, Notes, and more. No copy-pasting, no app switching.
-- **Type a trigger, get a transformation** — `?fix` fixes grammar, `?formal` rewrites formally, and more.
-- **Text-selection menu** — select text in any app and run a command from the popup.
-- **Custom commands** — define your own triggers and prompts.
-- **Four AI providers** — Google Gemini, Groq, **B.ai** (`https://api.b.ai/v1`), and any custom OpenAI-compatible endpoint.
-- **Multi-key rotation** — add several API keys; Mystx rotates them automatically on rate limits.
-- **Encrypted key storage** — keys live in the Android Keystore, never in plain text.
-- **Backup & restore** — export/import your commands as JSON.
-- **Private by design** — your text goes only to the AI provider you choose. No analytics, no tracking.
-- Glassmorphism interface with Poppins typography — frosted panels over a violet/blue aurora.
-- **43 languages** UI translation.
-
 ## 🚀 Getting Started
 
-1. **Download** the APK from [Releases](https://github.com/mystxnavadeep/Mystx/releases/latest) and install it.
-2. **Enable the accessibility service**: Settings → Accessibility → Mystx → On.
-3. **Add an API key** in the **Keys** tab:
-   - Gemini: [aistudio.google.com/api-keys](https://aistudio.google.com/api-keys)
-   - Groq: [console.groq.com/keys](https://console.groq.com/keys)
-   - B.ai: [b.ai](https://b.ai)
-4. Open any app, type your text, end it with **`?fix`**, and watch it transform.
+1. Install the APK from [Releases](https://github.com/mystxnavadeep/Mystx/releases/latest). Complete required setup, then continue as a guest to try an offline example and choose a Quick Explain language.
+2. Choose an AI mode. Free access uses a six-hour rewarded video pass and your configured provider, such as [Gemini](https://aistudio.google.com/api-keys), Sarvam, OpenCode, B.ai or a compatible endpoint such as Groq. Provider costs and limits may apply. Signed-in Pro users can use a daily allowance of Mystx AI for text. Image analysis uses your own Gemini key.
+3. Select a message and tap **Mystx Commands** to preview an edit, or **Mystx Explain** for an explanation and follow-up questions. You can share text or an image to Mystx from the Android share sheet.
+4. For inline typing, put a trigger at the **end** of your message. The examples use the default `?` prefix. Change it in Settings. Some editors do not support replacement.
 
-## ⚙️ Built-in Commands
+## ⚙️ Shortcuts
 
 | Trigger | Action |
 |---------|--------|
-| `?fix` | Fix grammar and spelling |
-| `?formal` | Make it formal |
-| `?casual` | Make it casual |
-| `?translate <lang>` | Translate to a language |
-| `?copy` | Copy selected text (text-selection menu) |
+| `?ask` | Answer a question |
+| `?fix` | Correct grammar and spelling without answering a question |
+| `?improve`, `?shorten`, `?expand` | Edit for clarity or length |
+| `?formal`, `?casual`, `?human`, `?emoji` | Change tone or add emojis |
+| `?reply` | Draft one reply to an incoming message |
+| `?en`, `?te`, `?hi` | Translate to English, Telugu or Hindi |
+| `?teng`, `?heng` | Translate to conversational Telugu or Hindi in Latin letters |
+| `?translate:es` | Translate to Spanish using a language code |
+| `?undo` | Restore the previous replacement in the same field |
 
-Add your own in the **Commands** tab.
+Create commands, offline text snippets and multi-step flows in Studio. Open Community to review and add client, study or multilingual reply packs. Check AI-generated details before sending. See [answer quality checks](docs/ai-quality.md) for sample requests and expected results.
+
+## Privacy and controls
+
+Use **Home → Privacy dashboard** or **Settings → Writing & privacy**. Review the [data flow audit and Google Play release checks](docs/privacy-and-play-review.md) before distributing a build.
+
+- **Required setup** checks Mystx Accessibility and in-app agreement, Android app notifications, and the battery optimization exemption. The battery setting helps shortcuts stay available in the background and may increase battery use. If access changes, reopening or resuming Mystx shows only the next missing step. This includes PDF, selection and share entry points. Close or Back exits setup. Contacts, the UPI shortcut and Firebase announcements remain separate.
+- Mystx checks permission before reading Accessibility events, including on upgrade. While active it checks foreground apps and reads changing fields for shortcuts, even before you type a trigger. Lens reads visible text on request. Fields marked as passwords and known sensitive apps are excluded. No app can detect every sensitive field.
+- **Pause access** stops shortcuts and Lens. It leaves the Android permission in place. Choose **Block access** or **Shortcuts only** for individual apps. Shortcuts only prevents Lens and additional screen context. Explicit selection and sharing remain available while paused. Withdrawing consent in the dashboard returns the app to setup. Use Android settings to revoke the service grant.
+- AI requests carry instructions and input. The dashboard lists possible recipients based on provider settings. Built-in text requests use Mystx AI. Your own provider can be a custom server. Optional backups may also receive the request. Shared images go to Google Gemini. Explain asks before sending. Follow-ups include recent conversation text.
+- **Include screen context** is off by default. If enabled, typed Reply and `{screen_text}` templates can send up to 4,000 extra characters from the same app. Local history is on by default and stores up to 100 inputs and answers. Disabling it stops new entries and reuse. Clear saved history separately.
+- Unity rewarded videos, online account and community services, update checks and optional Firebase messages have separate data flows. Firebase announcements, device account email suggestions and provider usage reporting start off. Enabling provider reports sends the provider name and key mode to Mystx, linked to the account when signed in. Published prompts and chat can be public.
+- New keys, saved sessions and Vault text use Android Keystore. When secure storage fails, new sessions stay in memory and new Vault saves fail. Imported Vault files use app-private storage. Do not include passwords or other secrets in messages, shared packs, snippets or backups.
 
 ## 🛠️ Building from Source
 
 ```bash
 git clone https://github.com/mystxnavadeep/Mystx.git
 cd Mystx
+# JDK 21, Android SDK Platform 37.0 and Build Tools 36.0.0
+./gradlew test lint
 ./gradlew assembleDebug        # debug APK
+./gradlew assemblePreview      # side-by-side Mystx Preview APK
 ./gradlew assembleRelease      # needs signing secrets (CI does this)
 ```
+
+Mystx Preview installs separately from the regular app. It uses Unity test ads and skips updates for the stable package. Google sign-in and Firebase messaging require a separate `app/src/preview/google-services.json` registered for `com.mystx.app.preview`. The guest demo works without those services.
 
 Or open the project in **Android Studio**. Every push to `master` runs the CI pipeline,
 which builds a signed APK and publishes it to [Releases](https://github.com/mystxnavadeep/Mystx/releases).

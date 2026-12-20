@@ -1,6 +1,7 @@
 package com.mystx.app.service
 
 import android.content.Context
+import com.mystx.app.api.AiPrompts
 import com.mystx.app.api.GeminiClient
 import com.mystx.app.api.OpenAICompatibleClient
 import com.mystx.app.manager.AccessGateManager
@@ -63,11 +64,12 @@ object MystxFlowEngine {
             onStepProgress(idx + 1, steps.size, label)
 
             val linkedCmd = step.commandTrigger?.lowercase()?.let { commandsByTrigger[it] }
-            val prompt = when {
+            val template = when {
                 step.customPrompt.isNotBlank() -> step.customPrompt
                 linkedCmd != null -> linkedCmd.promptTemplate
                 else -> "Process and refine the following text clearly."
             }
+            val prompt = AiPrompts.command(template, linkedCmd?.trigger.orEmpty())
             val modelOverride = step.modelOverride ?: linkedCmd?.modelOverride
             val tempOverride = linkedCmd?.temperature
 

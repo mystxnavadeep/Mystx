@@ -13,16 +13,23 @@ import android.service.quicksettings.TileService
 import android.widget.Toast
 import androidx.annotation.RequiresApi
 import com.mystx.app.R
+import com.mystx.app.MainActivity
+import com.mystx.app.MystxApp
+import com.mystx.app.model.AccessibilityPrivacy
 import com.mystx.app.manager.AccessGateManager
 
 /**
  * Invisible zero-UI trampoline activity used strictly to collapse the Android Quick Settings
- * panel cleanly on API 34+ without launching MainActivity or opening a keyboard.
+ * panel cleanly on API 34+. Missing requirements lead to setup instead of opening Lens.
  */
 class MystxTileTrampolineActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!AccessGateManager.hasAiAccess(applicationContext)) {
+        if ((application as MystxApp).requiredAccess.refresh().missing != null) {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else if (!AccessibilityPrivacy.active(getSharedPreferences("settings", MODE_PRIVATE))) {
+            Toast.makeText(this, "Review or resume access on Mystx Home.", Toast.LENGTH_SHORT).show()
+        } else if (!AccessGateManager.hasAiAccess(applicationContext)) {
             Toast.makeText(applicationContext, "Watch 1 ad to unlock Mystx for 6 hours", Toast.LENGTH_SHORT).show()
             AccessGateManager.launchUnlockPrompt(applicationContext)
         } else if (!AssistantService.isConnectedLive) {
@@ -43,7 +50,7 @@ class MystxTileTrampolineActivity : Activity() {
 }
 
 /**
- * Mystx OCR Quick Settings Tile — Keyboard-Free, No Main App Launch.
+ * Mystx OCR Quick Settings Tile. Opens setup only if a required setting is missing.
  *
  * Strictly opens Super Lens OCR directly after collapsing the notification panel.
  * Never opens general AI commands or Vault.
@@ -53,16 +60,19 @@ class MystxOcrTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        val active = (application as MystxApp).requiredAccess.refresh().missing == null &&
+            AssistantService.isConnectedLive &&
+            AccessibilityPrivacy.active(getSharedPreferences("settings", MODE_PRIVATE))
         qsTile?.apply {
             label = getString(R.string.tile_ocr_label)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                subtitle = if (AssistantService.isConnectedLive) {
+                subtitle = if (active) {
                     getString(R.string.tile_ocr_subtitle)
                 } else {
-                    "Service off"
+                    "Off or paused"
                 }
             }
-            state = if (AssistantService.isConnectedLive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             updateTile()
         }
     }

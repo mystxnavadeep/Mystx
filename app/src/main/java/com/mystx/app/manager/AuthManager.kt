@@ -90,13 +90,19 @@ object AuthManager {
         }
     }
 
+    private fun googleWebClientId(context: Context): String {
+        val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        return if (resId != 0) context.getString(resId) else ""
+    }
+
+    fun supportsGoogleSignIn(context: Context) = googleWebClientId(context).isNotBlank()
+
     /**
      * Native Android Credential Manager Google Sign-In -> exchanges Google ID token
      * directly with Supabase Auth (`/auth/v1/token?grant_type=id_token`).
      */
     suspend fun signInWithGoogle(context: Context): Result<UserAccount> {
-        val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
-        val webClientId = if (resId != 0) context.getString(resId) else ""
+        val webClientId = googleWebClientId(context)
         if (webClientId.isBlank()) {
             return Result.failure(
                 IllegalStateException("Google Web Client ID is missing. Check default_web_client_id in strings/google-services.json.")

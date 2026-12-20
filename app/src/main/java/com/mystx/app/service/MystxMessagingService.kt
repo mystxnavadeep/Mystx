@@ -8,7 +8,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.edit
+import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
+import com.mystx.app.model.PrefKeys
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.mystx.app.MainActivity
@@ -28,9 +31,17 @@ class MystxMessagingService : FirebaseMessagingService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    override fun onNewToken(token: String) {
+        super.onNewToken(token)
+        // A refresh can race an opt-out. Reconcile with the user's choice without logging the token.
+        getSharedPreferences("settings", MODE_PRIVATE).edit { putBoolean(REGISTRATION_PENDING, true) }
+        syncPreference(applicationContext)
+    }
+
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
         val appCtx = applicationContext
+        if (!getSharedPreferences("settings", MODE_PRIVATE).getBoolean(PrefKeys.PUSH_UPDATES, false)) return
         val pushType = message.data["type"]?.lowercase().orEmpty()
         val title = message.notification?.title ?: message.data["title"] ?: "Mystx"
         val body = message.notification?.body ?: message.data["body"] ?: ""
@@ -100,12 +111,40 @@ class MystxMessagingService : FirebaseMessagingService() {
         const val TOPIC_UPDATES = "mystx_updates"
         const val TOPIC_ALL_USERS = "all_users"
 
-        fun subscribeToUpdatesTopic() {
-            try {
+        private const val REGISTRATION_PENDING = "firebase_registration_may_exist"
+
+        fun available(context: Context): Boolean = FirebaseApp.getApps(context).isNotEmpty()
+
+        /** A previous build subscribed at startup. Clear old registrations once on upgrade.
+         * Deleting the token invalidates its topic subscriptions. Keep a retry flag when offline. */
+        fun syncPreference(context: Context) {
+            if (!available(context)) return
+            val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            val enabled = prefs.getBoolean(PrefKeys.PUSH_UPDATES, false)
+            val previouslyRegistered = prefs.getBoolean(REGISTRATION_PENDING, false) ||
+                (!prefs.contains(REGISTRATION_PENDING) && !prefs.contains(PrefKeys.PUSH_UPDATES) &&
+                    runCatching {
+                        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+                        info.lastUpdateTime > info.firstInstallTime
+                    }.getOrDefault(false))
+            if (!prefs.contains(PrefKeys.PUSH_UPDATES)) prefs.edit { putBoolean(PrefKeys.PUSH_UPDATES, false) }
+            if (!enabled && !previouslyRegistered) return
+            runCatching {
                 val fcm = FirebaseMessaging.getInstance()
-                fcm.subscribeToTopic(TOPIC_UPDATES)
-                fcm.subscribeToTopic(TOPIC_ALL_USERS)
-            } catch (_: Exception) {
+                fcm.isAutoInitEnabled = enabled
+                prefs.edit { putBoolean(REGISTRATION_PENDING, true) }
+                if (enabled) {
+                    fcm.subscribeToTopic(TOPIC_UPDATES)
+                    fcm.subscribeToTopic(TOPIC_ALL_USERS)
+                } else {
+                    fcm.deleteToken().addOnSuccessListener {
+                        if (prefs.getBoolean(PrefKeys.PUSH_UPDATES, false)) {
+                            syncPreference(context.applicationContext)
+                        } else {
+                            prefs.edit { putBoolean(REGISTRATION_PENDING, false) }
+                        }
+                    }
+                }
             }
         }
     }
