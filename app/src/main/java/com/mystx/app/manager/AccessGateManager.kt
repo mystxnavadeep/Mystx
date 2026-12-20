@@ -10,6 +10,9 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import com.mystx.app.ui.billing.AdUnlockActivity
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 
 /**
  * Local feature access: active Pro, or a completed rewarded-ad pass.
@@ -30,6 +33,10 @@ object AccessGateManager {
     const val PASS_DURATION_HOURS = 6
     const val PASS_DURATION_MS = PASS_DURATION_HOURS * 60L * 60L * 1000L
 
+    private val revision = MutableStateFlow(0L)
+    /** Changes, not clock ticks. Screens can calculate a foreground countdown from one snapshot. */
+    val changes = revision.asStateFlow()
+
     data class AccessStatus(
         val isPro: Boolean = false,
         val remainingPassMs: Long = 0L,
@@ -45,6 +52,10 @@ object AccessGateManager {
         private val bootCount: Int?,
         private val proVerificationRequired: Boolean
     ) {
+        val hasCountdown: Boolean get() =
+            (proLease?.remainingAtAnchorMs ?: 0L) > 0L || (passLease?.remainingAtAnchorMs ?: 0L) > 0L
+
+        /** Pure countdown arithmetic: no preferences, network, or system-settings reads per tick. */
         fun statusNow(): AccessStatus {
             val now = AccessTimeReading(System.currentTimeMillis(), SystemClock.elapsedRealtime(), bootCount)
             val proDecision = proLease?.let { AccessTimePolicy.evaluate(it, now) }
@@ -55,6 +66,10 @@ object AccessGateManager {
                     (proDecision?.clockDiscontinuity == true && proDecision.remainingMs == 0L)
             )
         }
+
+        fun needsExpiryCheckpoint(status: AccessStatus): Boolean =
+            (proLease != null && proLease.remainingAtAnchorMs > 0L && !status.isPro) ||
+                (passLease != null && passLease.remainingAtAnchorMs > 0L && status.remainingPassMs == 0L)
     }
 
     private fun prefs(context: Context) =
@@ -156,6 +171,7 @@ object AccessGateManager {
         // A paid record with a genuinely blank paid_until keeps its historical no-expiry
         // meaning. A malformed nonblank value is rejected by the profile predicate.
         editor.apply()
+        revision.value += 1L
     }
 
     @Synchronized
@@ -168,6 +184,7 @@ object AccessGateManager {
             .putLong(KEY_PASS_ELAPSED_EXPIRY, now.elapsedMs + PASS_DURATION_MS)
             .putLease(PASS_PREFIX, lease)
             .apply()
+        revision.value += 1L
     }
 
     @Synchronized
@@ -176,6 +193,7 @@ object AccessGateManager {
         val now = readTime(context)
         val editor = p.edit()
         var dirty = false
+        var expired = false
         var proVerificationRequired = false
 
         val paid = p.getBoolean(KEY_IS_PRO, false)
@@ -196,6 +214,7 @@ object AccessGateManager {
                     .putBoolean(KEY_PRO_VERIFY, proVerificationRequired)
                 dirty = true
             }
+            if (original.remainingAtAnchorMs > 0L && decision.remainingMs == 0L) expired = true
             decision.checkpoint
         } else null
 
@@ -213,10 +232,12 @@ object AccessGateManager {
                 editor.putLong(KEY_PASS_ELAPSED_EXPIRY, now.elapsedMs + decision.remainingMs)
                 dirty = true
             }
+            if (original.remainingAtAnchorMs > 0L && decision.remainingMs == 0L) expired = true
             decision.checkpoint
         } else null
 
         if (dirty) editor.apply()
+        if (expired) revision.value += 1L
         return AccessSnapshot(paid && proExpiry == 0L, pro, pass, now.bootCount, proVerificationRequired)
     }
 
@@ -224,20 +245,19 @@ object AccessGateManager {
 
     fun remainingPassMs(context: Context): Long = snapshot(context).statusNow().remainingPassMs
 
-    fun remainingPassFormatted(context: Context): String? {
-        val ms = remainingPassMs(context)
-        if (ms <= 0L) return null
-        val totalMinutes = (ms / 60_000L).coerceAtLeast(1L)
-        val hours = totalMinutes / 60L
-        val mins = totalMinutes % 60L
-        return if (hours > 0L) "${hours}h ${mins}m left" else "${mins}m left"
+    fun formatRemainingPass(remainingMs: Long): String? {
+        if (remainingMs <= 0L) return null
+        val seconds = (remainingMs.coerceAtMost(PASS_DURATION_MS) + 999L) / 1_000L
+        return String.format(Locale.getDefault(), "%dh %02dm %02ds left", seconds / 3600L, seconds / 60L % 60L, seconds % 60L)
     }
+
+    fun remainingPassFormatted(context: Context): String? = formatRemainingPass(remainingPassMs(context))
 
     fun hasAiAccess(context: Context): Boolean = snapshot(context).statusNow().hasAccess
 
     fun accessRequiredMessage(context: Context): String =
         if (snapshot(context).statusNow().requiresProVerification) {
-            "Device time changed. Check automatic date and time, then reopen Mystx online to verify Pro."
+            "Device time changed. Check automatic date and time, then verify your Pro subscription online in Mystx."
         } else {
             "Watch a short video to unlock 6 hours of AI (or Go Pro)."
         }
@@ -249,7 +269,7 @@ object AccessGateManager {
             Handler(Looper.getMainLooper()).post {
                 Toast.makeText(
                     context.applicationContext,
-                    "Device time changed. Check automatic date and time, then reopen Mystx online to verify Pro.",
+                    "Device time changed. Check automatic date and time, then verify your Pro subscription online in Mystx.",
                     Toast.LENGTH_LONG
                 ).show()
             }
