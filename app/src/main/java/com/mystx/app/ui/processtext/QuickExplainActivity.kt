@@ -43,17 +43,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mystx.app.MystxApp
 import com.mystx.app.R
+import com.mystx.app.api.AiPrompts
 import com.mystx.app.api.ApiClientUtils
 import com.mystx.app.api.GeminiClient
-import com.mystx.app.api.OpenAICompatibleClient
-import com.mystx.app.manager.AccessGateManager
-import com.mystx.app.model.HistoryManager
 import com.mystx.app.model.PrefKeys
 import com.mystx.app.service.CommandOutcome
 import com.mystx.app.service.ErrorMessages
 import com.mystx.app.service.runImageCommand
-import com.mystx.app.service.runTextCommandStream
+import com.mystx.app.ui.ExplainPermission
+import com.mystx.app.ui.explainText
+import com.mystx.app.ui.explanationText
 import com.mystx.app.ui.theme.MystxTheme
+import com.mystx.app.ui.RequireMystxAccess
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -87,7 +88,7 @@ class QuickExplainActivity : ComponentActivity() {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
             }
-            if (imageUri == null) {
+            if (imageUri == null || imageUri.scheme != "content") {
                 finish()
                 return
             }
@@ -116,11 +117,15 @@ class QuickExplainActivity : ComponentActivity() {
 
         setContent {
             MystxTheme(forceLight = true) {
-                QuickExplainScreen(
-                    selectedText = selectedText,
-                    imageUri = imageUri,
-                    onClose = { finish() }
-                )
+                RequireMystxAccess {
+                    ExplainPermission(image = imageUri != null, onClose = { finish() }) {
+                        QuickExplainScreen(
+                            selectedText = selectedText,
+                            imageUri = imageUri,
+                            onClose = { finish() }
+                        )
+                    }
+                }
             }
         }
     }
@@ -130,8 +135,6 @@ private const val QUICK_EXPLAIN_TIMEOUT_MS = 90_000L
 private const val MAX_IMAGE_DIMENSION_PX = 1280
 private const val MAX_IMAGE_BYTES = 4 * 1024 * 1024
 private const val INITIAL_JPEG_QUALITY = 82
-private const val MAX_FOLLOWUP_TURNS = 6
-private const val MAX_FOLLOWUP_CHARS = 8_000
 
 private data class DecodedImagePayload(
     val preview: ImageBitmap,
@@ -186,19 +189,6 @@ private fun decodeAndCompressImage(context: Context, uri: Uri): Result<DecodedIm
     }
 }
 
-private fun buildFollowUpTranscript(history: List<Pair<String, String>>): String {
-    val recent = history.takeLast(MAX_FOLLOWUP_TURNS)
-    val joined = recent.joinToString("\n\n") { (role, content) ->
-        val speaker = if (role == "user") "User" else "Assistant"
-        "$speaker: $content"
-    }
-    return if (joined.length > MAX_FOLLOWUP_CHARS) {
-        joined.takeLast(MAX_FOLLOWUP_CHARS)
-    } else {
-        joined
-    }
-}
-
 @Composable
 fun QuickExplainScreen(
     selectedText: String?,
@@ -244,21 +234,10 @@ fun QuickExplainScreen(
         chatHistory.clear()
         val bypassCache = skipCache
         try {
-            val resolvedResult = withContext(Dispatchers.IO) {
-                // Check the requested AI action before decoding an image or serving its cache.
-                if (!AccessGateManager.hasAiAccess(context)) {
-                    AccessGateManager.launchUnlockPrompt(context)
-                    return@withContext AccessGateManager.accessRequiredMessage(context)
-                }
-                val keyManager = (context.applicationContext as MystxApp).keyManager
-                val geminiClient = GeminiClient()
-                val openAIClient = OpenAICompatibleClient()
-                val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-                val lang = prefs.getString(PrefKeys.EXPLAIN_LANGUAGE, "Tenglish") ?: "Tenglish"
-
-                if (imageUri != null) {
+            val initial = if (imageUri != null) {
+                withContext(Dispatchers.IO) {
                     val decoded = decodeAndCompressImage(context, imageUri).getOrElse { err ->
-                        return@withContext ApiClientUtils.redactSecrets(
+                        return@withContext CommandOutcome.Failure(
                             err.message ?: "Could not process the shared image."
                         )
                     }
@@ -266,17 +245,15 @@ fun QuickExplainScreen(
                         previewBitmap = decoded.preview
                     }
 
-                    val imagePrompt = """
-                        Analyze the provided image or screenshot carefully.
-                        If it contains a question, problem, or exercise, solve and explain it clearly step by step.
-                        If it shows text, a diagram, UI, or object, explain what it is and highlight the key details.
-                        Please respond natively in $lang.
-                    """.trimIndent()
+                    val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                    val lang = prefs.getString(PrefKeys.EXPLAIN_LANGUAGE, "Tenglish") ?: "Tenglish"
+                    val keyManager = (context.applicationContext as MystxApp).keyManager
+                    val imagePrompt = AiPrompts.explain(lang, image = true)
 
-                    val outcome = try {
+                    try {
                         withTimeout(QUICK_EXPLAIN_TIMEOUT_MS) {
                             runImageCommand(
-                                context, prefs, keyManager, geminiClient,
+                                context, prefs, keyManager, GeminiClient(),
                                 imagePrompt, decoded.jpegBytes, "image/jpeg"
                             )
                         }
@@ -288,79 +265,20 @@ fun QuickExplainScreen(
                         val safeRaw = ApiClientUtils.redactSecrets(e.message ?: "")
                         CommandOutcome.Failure(context.getString(ErrorMessages.map(safeRaw)))
                     }
-
-                    when (outcome) {
-                        is CommandOutcome.Success -> outcome.text
-                        is CommandOutcome.Failure -> ApiClientUtils.redactSecrets(outcome.message)
-                        is CommandOutcome.Refusal -> context.getString(R.string.error_safety_blocked)
-                        is CommandOutcome.Unavailable -> ApiClientUtils.redactSecrets(outcome.message)
-                    }
-                } else {
-                    val textToExplain = selectedText ?: return@withContext ""
-                    val prompt = """
-                        Analyze the provided text.
-                        If it is a single word or short phrase (like a name, URL, or domain), provide its meaning or identify what it is.
-                        If it is a question, provide a concise answer.
-                        Please respond natively in $lang.
-                    """.trimIndent()
-
-                    val cached = if (bypassCache) {
-                        null
-                    } else {
-                        HistoryManager.findCachedResponse(context, textToExplain, "QuickExplain", isSelection = true)
-                    }
-                    if (!cached.isNullOrBlank()) {
-                        return@withContext cached
-                    }
-
-                    val streamedBuffer = StringBuilder()
-                    val outcome = try {
-                        withTimeout(QUICK_EXPLAIN_TIMEOUT_MS) {
-                            runTextCommandStream(
-                                context, prefs, keyManager, geminiClient, openAIClient,
-                                prompt, textToExplain
-                            ) { chunk ->
-                                val snapshot = synchronized(streamedBuffer) {
-                                    streamedBuffer.append(chunk)
-                                    streamedBuffer.toString()
-                                }
-                                coroutineScope.launch(Dispatchers.Main) {
-                                    streamingText = snapshot
-                                }
-                            }
-                        }
-                    } catch (_: TimeoutCancellationException) {
-                        CommandOutcome.Failure(context.getString(R.string.toast_request_timed_out))
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        val safeRaw = ApiClientUtils.redactSecrets(e.message ?: "")
-                        CommandOutcome.Failure(context.getString(ErrorMessages.map(safeRaw)))
-                    }
-
-                    when (outcome) {
-                        is CommandOutcome.Success -> {
-                            if (outcome.text.isNotBlank()) {
-                                HistoryManager.addEntry(context, textToExplain, "QuickExplain", outcome.text, true)
-                            }
-                            outcome.text
-                        }
-                        is CommandOutcome.Failure -> ApiClientUtils.redactSecrets(outcome.message)
-                        is CommandOutcome.Refusal -> context.getString(R.string.error_safety_blocked)
-                        is CommandOutcome.Unavailable -> ApiClientUtils.redactSecrets(outcome.message)
-                    }
                 }
+            } else {
+                explainText(context, selectedText ?: return@LaunchedEffect, bypassCache = bypassCache) { streamingText = it }
             }
-            result = resolvedResult
+            result = initial.explanationText(context)
             streamingText = ""
-            if (resolvedResult.isNotBlank()) {
+            if (initial is CommandOutcome.Success && initial.text.isNotBlank()) {
                 val initialUserPrompt = if (imageUri != null) {
                     "[Shared image/screenshot]"
                 } else {
                     selectedText.orEmpty()
                 }
                 chatHistory.add("user" to initialUserPrompt)
-                chatHistory.add("assistant" to resolvedResult)
+                chatHistory.add("assistant" to initial.text)
             }
         } finally {
             skipCache = false
@@ -370,64 +288,19 @@ fun QuickExplainScreen(
 
     fun sendFollowUp() {
         val question = followUpInput.trim()
-        if (question.isEmpty() || isFollowUpLoading || isLoading) return
+        if (question.isEmpty() || isFollowUpLoading || isLoading || chatHistory.isEmpty()) return
 
         followUpInput = ""
         chatHistory.add("user" to question)
-        val transcript = buildFollowUpTranscript(chatHistory.toList())
+        val transcript = AiPrompts.transcript(chatHistory)
         isFollowUpLoading = true
         followUpStreamingText = ""
 
         followUpJob = coroutineScope.launch {
             try {
-                val reply = withContext(Dispatchers.IO) {
-                    val keyManager = (context.applicationContext as MystxApp).keyManager
-                    val geminiClient = GeminiClient()
-                    val openAIClient = OpenAICompatibleClient()
-                    val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-                    val lang = prefs.getString(PrefKeys.EXPLAIN_LANGUAGE, "Tenglish") ?: "Tenglish"
-
-                    val followUpPrompt = """
-                        Continue the conversation below by answering the user's latest follow-up question concisely and accurately.
-                        Please respond natively in $lang.
-                    """.trimIndent()
-
-                    val streamedBuffer = StringBuilder()
-                    val outcome = try {
-                        withTimeout(QUICK_EXPLAIN_TIMEOUT_MS) {
-                            runTextCommandStream(
-                                context, prefs, keyManager, geminiClient, openAIClient,
-                                followUpPrompt, transcript
-                            ) { chunk ->
-                                val snapshot = synchronized(streamedBuffer) {
-                                    streamedBuffer.append(chunk)
-                                    streamedBuffer.toString()
-                                }
-                                coroutineScope.launch(Dispatchers.Main) {
-                                    followUpStreamingText = snapshot
-                                }
-                            }
-                        }
-                    } catch (_: TimeoutCancellationException) {
-                        CommandOutcome.Failure(context.getString(R.string.toast_request_timed_out))
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        val safeRaw = ApiClientUtils.redactSecrets(e.message ?: "")
-                        CommandOutcome.Failure(context.getString(ErrorMessages.map(safeRaw)))
-                    }
-
-                    when (outcome) {
-                        is CommandOutcome.Success -> outcome.text
-                        is CommandOutcome.Failure -> ApiClientUtils.redactSecrets(outcome.message)
-                        is CommandOutcome.Refusal -> context.getString(R.string.error_safety_blocked)
-                        is CommandOutcome.Unavailable -> ApiClientUtils.redactSecrets(outcome.message)
-                    }
-                }
-                followUpStreamingText = ""
-                if (reply.isNotBlank()) {
-                    chatHistory.add("assistant" to reply)
-                }
+                val reply = explainText(context, transcript, followUp = true) { followUpStreamingText = it }
+                val role = if (reply is CommandOutcome.Success) "assistant" else "error"
+                chatHistory.add(role to reply.explanationText(context))
             } finally {
                 followUpStreamingText = ""
                 isFollowUpLoading = false
@@ -628,7 +501,7 @@ fun QuickExplainScreen(
                         }
                     }
 
-                    if (!isLoading && !result.isNullOrBlank()) {
+                    if (!isLoading && chatHistory.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         HorizontalDivider()
                         Spacer(modifier = Modifier.height(8.dp))

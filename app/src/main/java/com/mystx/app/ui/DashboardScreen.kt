@@ -1,13 +1,14 @@
 package com.mystx.app.ui
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
+import com.mystx.app.model.PrefKeys
+import com.mystx.app.model.isBatteryUnrestricted
+import com.mystx.app.model.checkServiceEnabled
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -56,7 +57,6 @@ import com.mystx.app.manager.StatsManager
 import com.mystx.app.ui.components.MystCard
 import com.mystx.app.ui.components.MystCardShape
 import com.mystx.app.ui.components.MystDialog
-import com.mystx.app.ui.components.MystDivider
 import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.components.MystPill
 import com.mystx.app.ui.components.MystStatTile
@@ -72,74 +72,11 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-private fun isBatteryUnrestricted(context: Context): Boolean {
-    return try {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
-        pm.isIgnoringBatteryOptimizations(context.packageName)
-    } catch (_: Exception) {
-        true
-    }
-}
-
-private fun openBatteryUnrestrictedSettings(context: Context) {
-    try {
-        val intent = Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${context.packageName}")
-        )
-        context.startActivity(intent)
-        return
-    } catch (_: Exception) {
-    }
-    try {
-        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        return
-    } catch (_: Exception) {
-    }
-    try {
-        context.startActivity(
-            Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.packageName, null)
-            )
-        )
-    } catch (_: Exception) {
-    }
-}
-
 private fun isXiaomiOrPoco(): Boolean {
     val m = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase(Locale.ROOT)
     return m.contains("xiaomi") || m.contains("poco") || m.contains("redmi")
 }
 
-private fun checkServiceEnabled(context: Context): Boolean {
-    return try {
-        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
-        val enabledServices = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_GENERIC)
-        enabledServices.any {
-            it.resolveInfo.serviceInfo.packageName == context.packageName
-        }
-    } catch (_: Exception) {
-        false
-    }
-}
-
-@SuppressLint("SoonBlockedPrivateApi")
-private fun isServiceCrashed(context: Context): Boolean {
-    return try {
-        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
-        val field = AccessibilityServiceInfo::class.java.getDeclaredField("crashed")
-        am.getInstalledAccessibilityServiceList().any {
-            try {
-                it.resolveInfo.serviceInfo.packageName == context.packageName && field.getBoolean(it)
-            } catch (_: Exception) {
-                false
-            }
-        }
-    } catch (_: Exception) {
-        false
-    }
-}
 
 private fun readCrashMarker(context: Context): Long =
     try {
@@ -186,6 +123,8 @@ fun DashboardScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val settingsPrefs = remember { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    val (_, typingPaused) = rememberAccessFlags(settingsPrefs)
     var isServiceEnabled by remember { mutableStateOf(checkServiceEnabled(context)) }
     var keyCount by remember { mutableIntStateOf(0) }
     var showKilledBanner by remember { mutableStateOf(false) }
@@ -272,7 +211,7 @@ fun DashboardScreen(
                 Triple(
                     checkServiceEnabled(context),
                     keyManager.getKeys().size,
-                    readCrashMarker(context) > 0L || isServiceCrashed(context)
+                    readCrashMarker(context) > 0L
                 )
             }
             isServiceEnabled = newEnabled
@@ -410,7 +349,7 @@ fun DashboardScreen(
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (isServiceEnabled) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
+                                    if (isServiceEnabled && !typingPaused) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
                                     else MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
                                 ),
                             contentAlignment = Alignment.Center
@@ -420,14 +359,14 @@ fun DashboardScreen(
                                     .size(9.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (isServiceEnabled) MaterialTheme.colorScheme.tertiary
+                                        if (isServiceEnabled && !typingPaused) MaterialTheme.colorScheme.tertiary
                                         else MaterialTheme.colorScheme.error
                                     )
                             )
                         }
                         Column {
                             Text(
-                                text = if (isServiceEnabled) "Service Active" else "Service Off",
+                                text = if (typingPaused) "Shortcuts paused" else if (isServiceEnabled) "Service Active" else "Service Off",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -450,49 +389,19 @@ fun DashboardScreen(
                             onClick = { showAccessibilityDisclosure = true }
                         )
                     } else {
-                        MystPill(text = "READY")
+                        MystTonalButton(text = if (typingPaused) "Resume" else "Pause",
+                            onClick = { settingsPrefs.edit().putBoolean(PrefKeys.PAUSE_TYPING, !typingPaused).apply() })
                     }
                 }
 
-                if (!isServiceEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    MystDivider()
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Restricted Settings blocked? Open App Info → Allow restricted settings.",
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 10.dp)
-                        )
-                        MystTonalButton(
-                            text = "App Info",
-                            onClick = {
-                                try {
-                                    val intent = Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.fromParts("package", context.packageName, null)
-                                    )
-                                    context.startActivity(intent)
-                                } catch (_: ActivityNotFoundException) {
-                                } catch (_: Exception) {
-                                }
-                            }
-                        )
-                    }
+                if (!isServiceEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    RestrictedSettingsHelp { showAccessibilityDisclosure = true }
                 }
             }
         }
 
         // HyperOS / MIUI / POCO Anti-Malfunction Protection + Battery Keep-Alive
-        val isZombieMalfunction = isServiceEnabled && !AssistantService.isConnectedLive
+        val isZombieMalfunction = isServiceEnabled && !typingPaused && !AssistantService.isConnectedLive
         if (isZombieMalfunction) {
             MystCard {
                 Text(
@@ -998,11 +907,7 @@ fun DashboardScreen(
             dismissLabel = stringResource(R.string.commands_cancel),
             onConfirm = {
                 showAccessibilityDisclosure = false
-                try {
-                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                } catch (_: ActivityNotFoundException) {
-                } catch (_: Exception) {
-                }
+                openAccessibilitySettings(context)
             },
             onDismissRequest = { showAccessibilityDisclosure = false }
         )

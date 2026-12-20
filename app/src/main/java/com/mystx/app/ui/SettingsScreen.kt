@@ -373,6 +373,7 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        WritingSettings(prefs)
         OcrShortcutSettings(prefs = prefs)
 
         Spacer(modifier = Modifier.height(10.dp))

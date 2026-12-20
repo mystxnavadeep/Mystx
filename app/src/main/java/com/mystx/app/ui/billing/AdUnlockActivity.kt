@@ -1,5 +1,6 @@
 package com.mystx.app.ui.billing
 
+import com.mystx.app.ui.RequireMystxAccess
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -96,30 +97,32 @@ class AdUnlockActivity : ComponentActivity() {
                 if (state.rewardGranted) finish()
             }
             MystxTheme {
-                AdUnlockContent(
-                    state = state,
-                    onWatchAd = { initLoadAndShowUnityRewarded() },
-                    onGoPro = {
-                        rewarded.cancel()
-                        try {
-                            val intent = Intent(this, MainActivity::class.java).apply {
-                                putExtra(EXTRA_OPEN_PRO, true)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                RequireMystxAccess {
+                    AdUnlockContent(
+                        state = state,
+                        onWatchAd = { initLoadAndShowUnityRewarded() },
+                        onGoPro = {
+                            rewarded.cancel()
+                            try {
+                                val intent = Intent(this, MainActivity::class.java).apply {
+                                    putExtra(EXTRA_OPEN_PRO, true)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                                }
+                                startActivity(intent)
+                                finish()
+                            } catch (_: Exception) {
+                                rewarded.update(AdUnlockState(
+                                    message = "Could not open Mystx Pro. Please open Mystx from your launcher.",
+                                    error = true
+                                ))
                             }
-                            startActivity(intent)
+                        },
+                        onDismiss = {
+                            rewarded.cancel()
                             finish()
-                        } catch (_: Exception) {
-                            rewarded.update(AdUnlockState(
-                                message = "Could not open Mystx Pro. Please open Mystx from your launcher.",
-                                error = true
-                            ))
                         }
-                    },
-                    onDismiss = {
-                        rewarded.cancel()
-                        finish()
-                    }
-                )
+                    )
+                }
             }
         }
     }

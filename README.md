@@ -39,15 +39,15 @@ Type a trigger like **`?fix`** at the end of any text, in any app, and watch it 
 - **Multi-key rotation** — add several API keys; Mystx rotates them automatically on rate limits.
 - **Encrypted key storage** — keys live in the Android Keystore, never in plain text.
 - **Backup & restore** — export/import your commands as JSON.
-- **Private by design** — your text goes only to the AI provider you choose. No analytics, no tracking.
+- **Data controls** — pause on Home or manage app access, screen context, history, usage reporting and Firebase announcements in Settings. AI requests can reach Mystx AI or configured providers and backups. Rewarded videos use Unity Ads. See [data flows](docs/privacy-and-play-review.md).
 - Glassmorphism interface with Poppins typography — frosted panels over a violet/blue aurora.
 - **43 languages** UI translation.
 
 ## 🚀 Getting Started
 
 1. **Download** the APK from [Releases](https://github.com/mystxnavadeep/Mystx/releases/latest) and install it.
-2. **Enable the accessibility service**: Settings → Accessibility → Mystx → On.
-3. **Add an API key** in the **Keys** tab:
+2. Review the disclosure, then enable Mystx Accessibility, notifications and the battery optimization exemption.
+3. Choose built-in text AI with Pro or add a provider key in **Keys**. Free access uses a six-hour rewarded video pass. Provider options include
    - Gemini: [aistudio.google.com/api-keys](https://aistudio.google.com/api-keys)
    - Groq: [console.groq.com/keys](https://console.groq.com/keys)
    - B.ai: [b.ai](https://b.ai)

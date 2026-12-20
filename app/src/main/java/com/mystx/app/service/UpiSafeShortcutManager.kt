@@ -9,7 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
-import android.provider.Settings
+import com.mystx.app.MainActivity
+import com.mystx.app.model.AccessibilityPrivacy
 import androidx.core.app.NotificationCompat
 import com.mystx.app.R
 
@@ -39,7 +40,7 @@ class UpiSafeShortcutManager(
         if (pkg == "com.android.systemui" || pkg == "android") return
         lastForegroundPkg = pkg
 
-        if (isUpiOrBankingApp(pkg)) {
+        if (AccessibilityPrivacy.isPaymentApp(pkg)) {
             pauseForUpiAndNotify("Paused for payment app")
         }
     }
@@ -87,6 +88,7 @@ class UpiSafeShortcutManager(
     }
 
     fun detachOverlay() {
+        notificationManager?.cancel(NOTIF_ID_ACTIVE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 buttonCallback?.let { service.accessibilityButtonController.unregisterAccessibilityButtonCallback(it) }
@@ -112,7 +114,7 @@ class UpiSafeShortcutManager(
 
     private fun postActiveNotification() {
         try {
-            val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            val settingsIntent = Intent(service, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
             val pi = PendingIntent.getActivity(
@@ -124,7 +126,7 @@ class UpiSafeShortcutManager(
             val notif = NotificationCompat.Builder(service, CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("Mystx Accessibility ON ✓")
-                .setContentText("Auto-pauses on PhonePe, BHIM, Paytm & GPay. Tap your Accessibility Floating Button anytime.")
+                .setContentText("Open Mystx Home to pause shortcuts and Lens or manage app access.")
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setAutoCancel(true)
                 .setContentIntent(pi)
@@ -136,7 +138,7 @@ class UpiSafeShortcutManager(
 
     private fun postPausedReenableNotification(reason: String) {
         try {
-            val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            val settingsIntent = Intent(service, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
             val pi = PendingIntent.getActivity(
@@ -147,11 +149,11 @@ class UpiSafeShortcutManager(
             )
             val notif = NotificationCompat.Builder(service, CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Mystx Paused for UPI · Tap to Turn ON")
-                .setContentText("$reason. Tap your Accessibility Floating Button (1 click) or tap here to turn Mystx ON.")
+                .setContentTitle("Mystx payment protection")
+                .setContentText("$reason. Reopen Mystx to restore Accessibility.")
                 .setStyle(
                     NotificationCompat.BigTextStyle().bigText(
-                        "$reason. Finished paying? Tap your Accessibility Floating Button once (1 click) or tap this notification to turn Mystx back ON."
+                        "$reason. Finished paying? Reopen Mystx to restore Accessibility."
                     )
                 )
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -163,41 +165,9 @@ class UpiSafeShortcutManager(
         }
     }
 
-    private fun isUpiOrBankingApp(pkg: String): Boolean {
-        val lower = pkg.lowercase()
-        if (lower in UPI_BANKING_PACKAGES) return true
-        return UPI_BANKING_KEYWORDS.any { lower.contains(it) }
-    }
-
     companion object {
         private const val CHANNEL_ID = "mystx_upi_safe_channel"
         private const val NOTIF_ID_ACTIVE = 9101
         private const val NOTIF_ID_PAUSED = 9102
-
-        private val UPI_BANKING_PACKAGES = setOf(
-            "com.phonepe.app",
-            "in.org.npci.upiapp",
-            "net.one97.paytm",
-            "com.google.android.apps.nbu.paisa.user",
-            "com.dreamplug.androidapp",
-            "com.fampay.in",
-            "com.naviapp",
-            "money.super.payments",
-            "com.sbi.lotusintouch",
-            "com.sbi.sbifreedomplus",
-            "com.snapwork.hdfc",
-            "com.csam.icici.bank.imobile",
-            "com.axis.mobile",
-            "com.msf.kbank.mobile",
-            "com.bankofbaroda.mconnect",
-            "com.canarabank.mobility",
-            "com.freecharge.android",
-            "com.mobikwik_new",
-            "in.amazon.mShop.android.shopping"
-        )
-
-        private val UPI_BANKING_KEYWORDS = listOf(
-            "phonepe", "paytm", "bhim", "upiapp", "yono", "imobile", "hdfc", "netbanking"
-        )
     }
 }

@@ -1,36 +1,29 @@
-Mystx is a system-wide AI text assistant for Android. Type a trigger like "?fix" at the end of any text, in any app, and watch it get replaced instantly.
+Mystx helps you improve a message, translate it, or ask a question in supported Android apps.
 
-It works in most apps — WhatsApp, Gmail, Twitter/X, Messages, Notes, and more. No copy-pasting. No app switching. Just type and go.
+Select text and choose Mystx Commands to preview an edit before copying or inserting it. Choose Mystx Explain to understand a passage or ask a follow-up. You can also share an image for analysis. Review the destination before you send it.
 
-Features:
+Try typing shortcuts
+• “can we met at 3? ?fix” corrects the grammar.
+• “What is 15% of ₹800? ?ask” asks for an answer.
+• Add ?formal, ?shorten or ?reply to the end of a draft. Use ?undo in the same field to restore the previous text where supported.
+• Write in English, Telugu, Hindi, Tenglish or Hinglish. Create your own prompts, reusable snippets and multi-step commands.
 
-• Works system-wide via Android's Accessibility Service
-• Also works from the text-selection menu in any app — no accessibility permission required
-• Instant inline text replacement — AI response replaces your text directly
-• Multi-provider AI: Google Gemini, Groq, or any OpenAI-compatible endpoint (including local LLMs like Ollama and LM Studio)
-• Text replacer commands run entirely offline with zero latency
-• Multi-key rotation with automatic rate-limit handling
-• API keys encrypted with AES-256-GCM via Android Keystore
-• AMOLED dark theme and light theme with Material 3
-• Localized in 40 languages — the app follows your device language automatically
-• Zero analytics, zero tracking, zero telemetry
-• Tiny APK (~1.7 MB) with zero third-party networking dependencies
+Required setup
+Before you can use Mystx, including text selection and sharing, review and accept the disclosure, turn on Mystx Accessibility and notifications, and exempt Mystx from battery optimization. Notifications show service status and payment protection alerts. The battery setting helps shortcuts run in the background and may increase battery use. If a setting is off, Mystx shows the missing step when you return. You can close setup at any time.
 
-Built-in commands:
+What Accessibility reads
+Typing shortcuts and Lens use Android’s AccessibilityService API. While you use other apps, Mystx checks the active app and reads changing text fields to recognize shortcuts. It can replace text and run actions you trigger, such as opening an app. When you open Lens it can read visible text and capture the screen for on-device OCR and QR scanning. AI actions send selected text. Mystx skips fields marked as passwords and known sensitive apps. Detection depends on what Android and each app report.
 
-• ?fix — Fix grammar, spelling, and punctuation
-• ?improve — Improve clarity and readability
-• ?shorten — Shorten while keeping meaning
-• ?expand — Expand with more detail
-• ?formal — Rewrite in professional tone
-• ?casual — Rewrite in friendly tone
-• ?emoji — Add relevant emojis
-• ?human — Rewrite so it doesn't read as AI-generated
-• ?reply — Generate a contextual reply
-• ?undo — Restore text from before the last replacement
-• ?translate:XX — Translate to any language
-• ?copy / ?cut / ?paste / ?replace — Clipboard actions without leaving the keyboard
+On Home, use Pause to stop shortcuts and Lens while keeping manual selection and sharing available. Revoking access returns Mystx to setup. Open Settings to block an app, allow only shortcuts, review AI destinations, turn off saved history or clear it.
 
-You can also create your own custom AI commands with any prompt, or text replacer commands for instant offline snippets like signatures, canned responses, and shortcuts.
+Choose how to use AI
+• Guest examples and reusable text snippets work without an AI key.
+• Free AI access uses a six-hour rewarded video pass with your configured provider. Most providers require your own key. Provider limits and costs may apply.
+• Signed-in Pro users can choose a daily allowance of built-in text AI without a personal API key. Pro is a paid feature. Image analysis requires your own Google Gemini key.
 
-An API key from Google Gemini (free tier available), Groq, or any OpenAI-compatible provider is needed for AI commands. Text replacer commands work without any API key.
+What can leave your device
+AI commands send instructions and input to Mystx AI or your configured provider. Enabled backup providers can receive the same request. Optional screen context adds visible text from the same app to certain commands. Shared images go to Google Gemini. Follow-ups include recent conversation text.
+
+Mystx uses online services for accounts, plan verification, updates and community features. Published prompts and chat can be public. Rewarded videos use Unity Ads, which may process device and advertising identifiers and ad interactions. Firebase announcements and provider usage reports are optional. Usage reports include the provider and key mode and may be linked to your account.
+
+Always review generated text before sending it.

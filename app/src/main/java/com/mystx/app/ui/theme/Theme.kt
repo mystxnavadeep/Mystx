@@ -28,9 +28,13 @@ import androidx.core.view.WindowCompat
 import com.mystx.app.R
 import com.mystx.app.model.PrefKeys
 
-// Signature Emerald-Teal brand tokens (replaces generic royal blue)
-val MystAqua = Color(0xFF14B8A6)
-val MystTeal = Color(0xFF0F766E)
+// Signature Mystx V4.0 Obsidian-Cyan Brand Tokens (sampled from 3D Mystx Identity)
+val MystAbyss = Color(0xFF000B0F)
+val MystDeepSlate = Color(0xFF031C23)
+val MystGlassSurface = Color(0xFF07242D)
+val MystTeal = Color(0xFF297E92)
+val MystAqua = Color(0xFF80C6D0)
+val MystChromeMist = Color(0xFFB8E9EE)
 val MystAmber = Color(0xFFF59E0B)
 
 fun mystBrandGradient() = listOf(MystTeal, MystAqua)
@@ -46,11 +50,11 @@ enum class MystUiStyle(
 ) {
     LIQUID_GLASS(
         key = "liquid_glass",
-        label = "Obsidian",
-        subtitle = "Deep slate & emerald teal",
-        previewBg = Color(0xFF090B0E),
-        previewAccent = Color(0xFF14B8A6),
-        cardCornerDp = 14
+        label = "Obsidian Cyan",
+        subtitle = "Signature Mystx deep abyss & ice cyan",
+        previewBg = Color(0xFF000B0F),
+        previewAccent = Color(0xFF80C6D0),
+        cardCornerDp = 16
     ),
     WARM_EDITORIAL(
         key = "warm_editorial",
@@ -67,7 +71,7 @@ enum class MystUiStyle(
         subtitle = "Matte carbon & warm gold",
         previewBg = Color(0xFF0C0D10),
         previewAccent = Color(0xFFF59E0B),
-        cardCornerDp = 12
+        cardCornerDp = 14
     ),
     NOTHING_OS(
         key = "nothing_os",
@@ -87,11 +91,12 @@ enum class MystUiStyle(
     );
 
     companion object {
-        fun fromKey(key: String?): MystUiStyle = WARM_EDITORIAL
+        fun fromKey(key: String?): MystUiStyle =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: LIQUID_GLASS
     }
 }
 
-val LocalMystUiStyle = staticCompositionLocalOf { MystUiStyle.WARM_EDITORIAL }
+val LocalMystUiStyle = staticCompositionLocalOf { MystUiStyle.LIQUID_GLASS }
 
 val Poppins = FontFamily(
     Font(R.font.poppins_regular, FontWeight.Normal),
@@ -101,7 +106,7 @@ val Poppins = FontFamily(
 )
 
 private fun mystTypography(style: MystUiStyle): Typography {
-    val family = if (style == MystUiStyle.NOTHING_OS) FontFamily.Monospace else FontFamily.SansSerif
+    val family = if (style == MystUiStyle.NOTHING_OS) FontFamily.Monospace else Poppins
     return Typography(
         displayLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.6).sp),
         displayMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.5).sp),
@@ -122,21 +127,21 @@ private fun mystTypography(style: MystUiStyle): Typography {
 }
 
 private val ObsidianColorScheme = darkColorScheme(
-    background = Color(0xFF090B0E),
-    surface = Color(0xFF12161C),
-    surfaceVariant = Color(0xFF191F28),
-    surfaceContainerHigh = Color(0xFF202733),
-    onBackground = Color(0xFFF8FAFC),
-    onSurface = Color(0xFFF1F5F9),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF252D3A),
-    primary = Color(0xFF14B8A6),
-    onPrimary = Color(0xFF042F2E),
-    primaryContainer = Color(0xFF113330),
-    onPrimaryContainer = Color(0xFFCCFBF1),
-    secondary = Color(0xFF22C55E),
-    tertiary = Color(0xFF22C55E),
-    tertiaryContainer = Color(0xFF123524),
+    background = Color(0xFF000B0F),
+    surface = Color(0xFF041A21),
+    surfaceVariant = Color(0xFF08252E),
+    surfaceContainerHigh = Color(0xFF0C313D),
+    onBackground = Color(0xFFF0FDFF),
+    onSurface = Color(0xFFE8FAFD),
+    onSurfaceVariant = Color(0xFF9ACBD4),
+    outline = Color(0xFF1A4A58),
+    primary = Color(0xFF80C6D0),
+    onPrimary = Color(0xFF001C22),
+    primaryContainer = Color(0xFF103B47),
+    onPrimaryContainer = Color(0xFFD2F8FC),
+    secondary = Color(0xFF38E5A2),
+    tertiary = Color(0xFF38E5A2),
+    tertiaryContainer = Color(0xFF0C3529),
     error = Color(0xFFF87171),
     errorContainer = Color(0xFF451A1A)
 )

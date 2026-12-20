@@ -1,13 +1,19 @@
 package com.mystx.app.service
 
+import android.content.IntentFilter
+import android.content.BroadcastReceiver
+import android.content.res.Configuration
+import androidx.core.content.ContextCompat
+import com.mystx.app.model.PromptPlaceholders
+import com.mystx.app.service.ocr.OcrEdgeHandleController
+import com.mystx.app.service.ocr.OcrShortcutBroker
+import java.util.Locale
+import kotlinx.coroutines.cancelAndJoin
 import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.BroadcastReceiver
-import android.content.res.Configuration
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
@@ -22,27 +28,30 @@ import android.view.HapticFeedbackConstants
 import android.view.accessibility.AccessibilityEvent
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.core.content.ContextCompat
+import com.mystx.app.api.AiPrompts
+import com.mystx.app.api.ApiClientUtils
 import com.mystx.app.api.GeminiClient
 import com.mystx.app.api.OpenAICompatibleClient
 import com.mystx.app.manager.AccessGateManager
+import com.mystx.app.manager.MystxFlowStore
+import com.mystx.app.model.MystxFlow
+import com.mystx.app.model.MystxVaultStore
+import com.mystx.app.model.PrefKeys
+import com.mystx.app.model.WritingPreferences
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.CommandStudioStore
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
 import com.mystx.app.model.Command
 import com.mystx.app.model.CommandType
-import com.mystx.app.model.MystxVaultStore
-import com.mystx.app.model.PromptPlaceholders
+import com.mystx.app.model.HistoryManager
 import com.mystx.app.model.RichCommand
 import com.mystx.app.ui.processtext.ProcessTextEdit
 import com.mystx.app.ui.processtext.ProcessTextReplacementBridge
 import com.mystx.app.ui.processtext.resolveProcessTextEdit
 import com.mystx.app.R
 import com.mystx.app.MystxApp
-import com.mystx.app.service.ocr.OcrEdgeHandleController
-import com.mystx.app.service.ocr.OcrShortcutBroker
-import java.util.Locale
+import com.mystx.app.model.AccessibilityPrivacy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -52,9 +61,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,6 +120,7 @@ class AssistantService : AccessibilityService() {
     private var vaultStore: MystxVaultStore? = null
     private var vaultPickerOverlay: VaultPickerOverlay? = null
     private var screenTranslateOverlay: ScreenTranslateOverlay? = null
+    private var flowStore: MystxFlowStore? = null
     private var lensSessions: LensSessionController? = null
     private var lensScreenGuard: LensScreenGuard? = null
     private var ocrEdgeHandle: OcrEdgeHandleController? = null
@@ -126,12 +137,25 @@ class AssistantService : AccessibilityService() {
             }
         }
     }
+    private fun isSensitivePackage(pkg: String?) = !allowed(pkg, screen = true)
+    private var omniOverlay: MystxOmniOverlay? = null
+    @Volatile
+    private var activeFlowJob: Job? = null
     private var watchdogRunnable: Runnable? = null
     private var commandsPrefs: SharedPreferences? = null
     private var studioPrefs: SharedPreferences? = null
     private var settingsPrefs: SharedPreferences? = null
-    private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+    private val requiredAccess by lazy { (application as MystxApp).requiredAccess }
+    private var accessObserver: Job? = null
+    private fun hasRequiredAccess() = isConnectedLive && requiredAccess.state.value.missing == null
+    private fun accessActive() = hasRequiredAccess() && AccessibilityPrivacy.active(settingsPrefs)
+
+    private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
         try {
+            if (prefs === settingsPrefs && (key == null || key in AccessibilityPrivacy.policyKeys)) {
+                applyAccessPolicy(cancelPending = true)
+                return@OnSharedPreferenceChangeListener
+            }
             if (::commandManager.isInitialized) {
                 lastTriggerRefresh = 0L
                 updateTriggers()
@@ -179,69 +203,50 @@ class AssistantService : AccessibilityService() {
         const val MAX_DEPTH = 20
         const val NODE_BUDGET = 250
         const val MAX_SCREEN_TEXT_CHARS = 4000
-        val SPINNER_FRAMES = arrayOf("◐", "◓", "◑", "◒")
 
-        val SENSITIVE_PACKAGES = setOf(
-            "com.android.systemui",
-            // Password managers
-            "com.agilebits.onepassword",
-            "com.onepassword.android",
-            "com.x8bit.bitwarden",
-            "com.dashlane",
-            "com.lastpass.lpandroid",
-            "keepass2android.keepass2android",
-            "keepass2android.keepass2android_nonet",
-            "com.kunzisoft.keepass.free",
-            "com.kunzisoft.keepass.libre",
-            "com.kunzisoft.keepass.pro",
-            "com.callpod.android_apps.keeper",
-            "com.nordpass.android.app.password.manager",
-            "proton.android.pass",
-            "com.enpass.android",
-            // Authenticators / 2FA
-            "com.google.android.apps.authenticator2",
-            "com.authy.authy",
-            "com.azure.authenticator",
-            "com.duosecurity.duomobile",
-            "org.fedorahosted.freeotp",
-            "org.fedorahosted.freeotpplus",
-            "com.yubico.yubioath",
-            "com.beemdevelopment.aegis",
-            // Payments / wallets
-            "com.google.android.apps.walletnfcrel",
-            "com.google.android.apps.nbu.paisa.user",
-            "com.phonepe.app",
-            "net.one97.paytm",
-            "com.paypal.android.p2pmobile",
-            "com.venmo",
-            "com.squareup.cash"
-        )
-
-        val SENSITIVE_PACKAGE_KEYWORDS = listOf(
-            "1password",
-            "bitwarden",
-            "keepass",
-            "dashlane",
-            "lastpass",
-            "authenticator",
-            "password",
-            "keychain",
-            "bank",
-            "banking",
-            "wallet",
-            "payment",
-            ".pay.",
-            ".pay"
-        )
     }
 
-    private fun isSensitivePackage(pkg: String?): Boolean {
-        if (pkg.isNullOrBlank()) return false
-        val lower = pkg.lowercase(Locale.ROOT)
-        if (lower in SENSITIVE_PACKAGES) return true
-        return SENSITIVE_PACKAGE_KEYWORDS.any { keyword ->
-            if (keyword == ".pay") lower.endsWith(".pay") else lower.contains(keyword)
+    private fun allowed(pkg: String?, password: Boolean = false, screen: Boolean = false) =
+        hasRequiredAccess() && AccessibilityPrivacy.allows(settingsPrefs, pkg, packageName, password, screen)
+
+    private fun allowed(node: AccessibilityNodeInfo) = allowed(node.packageName?.toString(), node.isPassword)
+
+    // Disable the event stream as well as rejecting callbacks. Android settings alone never
+    // count as consent. A policy change also invalidates overlays, requests and delayed writes.
+    private fun applyAccessPolicy(cancelPending: Boolean) {
+        val active = accessActive()
+        if (cancelPending) {
+            lensSessions?.cancel()
+            cancelAccessWork()
+            lastOriginalText = null
+            lastUndoSourceId = null
+            ProcessTextReplacementBridge.clear()
+            clearPendingVaultNode()
+            screenTranslateOverlay?.dismiss()
+            omniOverlay?.dismiss()
+            vaultPickerOverlay?.dismissAll()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                runCatching { softKeyboardController.setShowMode(SHOW_MODE_AUTO) }
+            }
         }
+        runCatching {
+            val info = serviceInfo ?: return@runCatching
+            info.eventTypes = if (active) AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED or
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED or
+                AccessibilityEvent.TYPE_VIEW_FOCUSED else 0
+            serviceInfo = info
+        }
+        if (active) {
+            serviceScope.launch {
+                if (accessActive()) vaultStore?.refreshInstalledAppsCache()
+            }
+            if (upiSafeManager == null) upiSafeManager = UpiSafeShortcutManager(this, handler).also { it.onServiceStarted() }
+        } else {
+            upiSafeManager?.detachOverlay()
+            upiSafeManager = null
+        }
+        // Keep the handle hidden until the next permitted foreground window.
+        refreshOcrShortcutState()
     }
 
     override fun onServiceConnected() {
@@ -262,20 +267,32 @@ class AssistantService : AccessibilityService() {
                 it.registerOnSharedPreferenceChangeListener(prefChangeListener)
             }
             updateTriggers()
-            upiSafeManager?.detachOverlay()
-            upiSafeManager = UpiSafeShortcutManager(this, handler).also { it.onServiceStarted() }
             vaultStore = MystxVaultStore(applicationContext).also { store ->
                 vaultPickerOverlay?.dismissAll()
                 screenTranslateOverlay?.dismiss()
+                omniOverlay?.dismiss()
+                activeFlowJob?.cancel()
                 vaultPickerOverlay = VaultPickerOverlay(this, handler, store)
                 screenTranslateOverlay = ScreenTranslateOverlay(this, handler)
+                flowStore = MystxFlowStore(applicationContext)
+                omniOverlay = MystxOmniOverlay(this, handler)
                 initializeOcrShortcuts()
-                serviceScope.launch(Dispatchers.IO) {
-                    try { store.refreshInstalledAppsCache(force = true) } catch (_: Throwable) {}
+            }
+            requiredAccess.refresh()
+            accessObserver?.cancel()
+            // This listener must outlive cancellation of the service's pending commands.
+            accessObserver = CoroutineScope(Dispatchers.Main.immediate).launch {
+                var initial = true
+                requiredAccess.state.map { it.missing == null }.distinctUntilChanged().collect {
+                    try {
+                        applyAccessPolicy(cancelPending = !initial)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Could not apply access settings", e)
+                    }
+                    initial = false
                 }
             }
         } catch (e: Throwable) {
-            isConnectedLive = false
             // This callback runs on the binder thread with no framework guard: an exception
             // here propagates to AccessibilityManagerService, which drops the service into the
             // "crashed services" limbo with the toggle still on. Log and degrade instead — the
@@ -344,11 +361,11 @@ class AssistantService : AccessibilityService() {
             // user sees the Dashboard go inactive with no error and no way to tell why. See
             // #125 — swallow and drop the event instead of taking the service down with it.
             Log.w(TAG, "dropping accessibility event", e)
-            try { event?.source?.safeRecycle() } catch (_: Exception) {}
         }
     }
 
     private fun handleAccessibilityEvent(event: AccessibilityEvent?) {
+        if (!accessActive()) return
         if (event != null && (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED)) {
@@ -370,14 +387,15 @@ class AssistantService : AccessibilityService() {
                 refreshOcrShortcutState()
             }
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                if (requiredAccess.refresh().missing != null) return
+                if (!allowed(changedPackage)) dismissAutocompleteOverlay()
                 upiSafeManager?.onForegroundPackageChanged(event.packageName?.toString())
             }
             return
         }
         if (event?.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
         val eventPkg = event.packageName?.toString()
-        if (eventPkg == packageName) return
-        if (isSensitivePackage(eventPkg)) {
+        if (!allowed(eventPkg, event.isPassword)) {
             dismissAutocompleteOverlay()
             return
         }
@@ -397,13 +415,9 @@ class AssistantService : AccessibilityService() {
 
         var handedOff = false
         try {
-            if (isSensitivePackage(source.packageName?.toString())) {
-                dismissAutocompleteOverlay()
-                source.safeRecycle()
-                handedOff = true
-                return
-            }
-            if (source.isPassword) {
+            val sameApp = source.packageName?.toString() == eventPkg
+            if (!sameApp || !allowed(source) ||
+                (!source.isEditable && source.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT })) {
                 dismissAutocompleteOverlay()
                 source.safeRecycle()
                 handedOff = true
@@ -562,7 +576,7 @@ class AssistantService : AccessibilityService() {
                     }
                 }
                 CommandType.AI -> {
-                    val requiresInputText = cleanText.isEmpty() && !richCommand.trigger.endsWith("reply") && !richCommand.promptTemplate.contains("{screen_text}")
+                    val requiresInputText = cleanText.isEmpty() && !AiPrompts.needsScreen(richCommand.promptTemplate, richCommand.trigger)
                     if (requiresInputText) {
                         source.safeRecycle()
                         handedOff = true
@@ -674,7 +688,7 @@ class AssistantService : AccessibilityService() {
         val focused = findFocusedEditableSource() ?: return
         var handedOff = false
         try {
-            if (isSensitivePackage(focused.packageName?.toString()) || focused.isPassword) {
+            if (!allowed(focused)) {
                 focused.safeRecycle()
                 handedOff = true
                 return
@@ -694,12 +708,9 @@ class AssistantService : AccessibilityService() {
             }
             val richCommand = commandStudioStore.getRichForCommand(selected)
             val cleanText = precedingText.trim()
-            val localBuiltIn = richCommand.isBuiltIn &&
-                listOf("undo", "copy", "cut", "paste", "replace").any { richCommand.trigger.endsWith(it) }
             val canRunAiImmediately = richCommand.enabled &&
                 richCommand.type == CommandType.AI &&
-                !localBuiltIn &&
-                (cleanText.isNotEmpty() || richCommand.trigger.endsWith("reply") || richCommand.promptTemplate.contains("{screen_text}"))
+                (cleanText.isNotEmpty() || AiPrompts.needsScreen(richCommand.promptTemplate, richCommand.trigger))
 
             if (canRunAiImmediately) {
                 if (!isProcessing.compareAndSet(false, true)) {
@@ -742,6 +753,10 @@ class AssistantService : AccessibilityService() {
             null
         } ?: return null
         try {
+            if (!allowed(root)) {
+                root.safeRecycle()
+                return null
+            }
             val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             if (focused === root) {
                 if (root.isPassword) {
@@ -752,7 +767,7 @@ class AssistantService : AccessibilityService() {
             }
             if (focused != null) {
                 root.safeRecycle()
-                if (focused.isPassword) {
+                if (!allowed(focused)) {
                     focused.safeRecycle()
                     return null
                 }
@@ -866,62 +881,36 @@ class AssistantService : AccessibilityService() {
             }
             return
         }
-        if (!keyManager.keystoreAvailable) {
-            // keys_keystore_error rather than toast_keystore_unavailable: the latter tells the
-            // user to reinstall, which destroys every key, command and setting, and does not
-            // address the usual cause (the KeyStore key being invalidated by a lock-screen
-            // change, where re-adding the keys is enough). Both strings are already localized.
-            handler.post { overlayToast.show(getString(R.string.keys_keystore_error)) }
-            cancelWatchdog()
-            isProcessing.set(false)
-            recycleIfUnowned(source)
-            return
-        }
-
         currentJob = serviceScope.launch {
             val thisJob = coroutineContext[Job]
             val originalText = text
-            var spinnerJob: Job? = null
             try {
-                val lang = PromptPlaceholders.languageFromTrigger(command.trigger)
+                // Keep the field untouched during inference. A late response must not replace a
+                // newer draft, even if the editor or IME changes it while the request is running.
+                if (!allowed(source)) return@launch
+                val initialField = source.text?.toString() ?: return@launch
                 val appPackage = source.packageName?.toString()
-
-                val needsScreenText = command.promptTemplate.contains("{screen_text}") || command.trigger.endsWith("reply")
-                val screenTextStr = if (needsScreenText) {
-                    val root = try { rootInActiveWindow } catch (e: Exception) { null }
-                    extractScreenText(root, source)
+                val explicitScreen = command.promptTemplate.contains("{screen_text}")
+                val needsScreen = AiPrompts.needsScreen(command.promptTemplate, command.trigger)
+                val allowScreen = AccessibilityPrivacy.canIncludeContext(settingsPrefs, appPackage, packageName)
+                val screen = if (needsScreen && allowScreen) {
+                    val root = try { rootInActiveWindow } catch (_: Exception) { null }
+                    extractScreenText(root, source).takeIf { it.isNotBlank() }
                 } else null
-
-                // Prompt injection defense: never interpolate untrusted screen text into the
-                // system prompt. Replace {screen_text} with a pointer and pass the screen context
-                // strictly inside the user payload fenced in <screen_context>...</screen_context>.
-                val sanitizedTemplate = command.promptTemplate
-                    .replace("{screen_text}", "the <screen_context> block in the user input")
-                val placeholderContext = PromptPlaceholders.Context(
-                    text = text,
-                    language = lang,
-                    tone = null,
-                    instruction = null,
-                    app = appPackage,
-                    screenText = null
-                )
-                val finalPrompt = PromptPlaceholders.render(sanitizedTemplate, placeholderContext)
-                val userPayload = if (needsScreenText && !screenTextStr.isNullOrBlank()) {
-                    if (text.isBlank()) {
-                        "<screen_context>\n$screenTextStr\n</screen_context>"
-                    } else {
-                        "$text\n\n<screen_context>\n$screenTextStr\n</screen_context>"
-                    }
-                } else {
-                    text
+                if (screen == null && (explicitScreen || text.isBlank())) {
+                    showToast(getString(R.string.screen_context_missing))
+                    return@launch
                 }
-
-                // Bypass cache whenever screen context is involved to prevent cross-conversation
-                // cache collisions on ?reply or {screen_text} commands.
-                val cachedResponse = if (needsScreenText) {
-                    null
-                } else {
-                    com.mystx.app.model.HistoryManager.findCachedResponse(applicationContext, originalText, command.trigger)
+                val finalPrompt = AiPrompts.command(
+                    command.promptTemplate, command.trigger, appPackage, screen != null,
+                    settingsPrefs?.let { WritingPreferences.style(it, appPackage) }
+                )
+                val userPayload = AiPrompts.commandInput(text, screen)
+                val cacheKey = if (needsScreen) null else HistoryManager.cacheKey(
+                    applicationContext, finalPrompt, command.modelOverride, command.temperature
+                )
+                val cachedResponse = cacheKey?.let {
+                    HistoryManager.findCachedResponse(applicationContext, originalText, command.trigger, cacheKey = it)
                 }
                 val outcome = if (cachedResponse != null) {
                     CommandOutcome.Success(cachedResponse)
@@ -932,23 +921,12 @@ class AssistantService : AccessibilityService() {
                             finalPrompt, userPayload,
                             modelOverride = command.modelOverride,
                             temperatureOverride = command.temperature
-                        ) { spinnerJob = startInlineSpinner(source, originalText) }
+                        ) { handler.post { overlayToast.show(getString(R.string.ai_working)) } }
                     }
                 }
-                // From the first attempt onward the field holds the spinner glyph instead of the
-                // user's text, so every outcome below starts by taking it back out. No spinner
-                // means no usable key was ever found and the field was never touched — a failed
-                // no-op write must not produce a "could not restore your text" prefix.
-                val fieldWasAltered = spinnerJob != null
-                spinnerJob?.cancelAndJoin()
-                spinnerJob = null
-
                 when (outcome) {
                     is CommandOutcome.Success -> {
-                        if (!replaceText(source, outcome.text)) {
-                            // The field rejected the write. Restore the user's text, and don't
-                            // record an undo point or a CONFIRM haptic for text that never landed.
-                            replaceText(source, originalText)
+                        if (!replaceText(source, outcome.text, expectedText = initialField)) {
                             performHapticFeedback(HapticFeedbackConstants.REJECT)
                             showToast(getString(R.string.toast_replace_failed))
                         } else {
@@ -956,64 +934,33 @@ class AssistantService : AccessibilityService() {
                             lastUndoSourceId = sourceId(source)
                             performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                             statsManager.recordUsage(command.trigger)
-                            com.mystx.app.model.HistoryManager.addEntry(applicationContext, originalText, command.trigger, outcome.text, false)
+                            if (cachedResponse == null) {
+                                HistoryManager.addEntry(applicationContext, originalText, command.trigger, outcome.text, false, cacheKey)
+                            }
                         }
                     }
                     is CommandOutcome.Refusal -> {
-                        replaceText(source, originalText)
                         performHapticFeedback(HapticFeedbackConstants.REJECT)
                         showToast(getString(R.string.error_safety_blocked))
                     }
-                    // Nothing was sent, so there is nothing to restore.
                     is CommandOutcome.Unavailable -> showToast(outcome.message)
                     is CommandOutcome.Failure -> {
-                        val restoredOk = !fieldWasAltered || replaceText(source, originalText)
                         performHapticFeedback(HapticFeedbackConstants.REJECT)
-                        showToast(
-                            if (restoredOk) outcome.message
-                            else getString(R.string.toast_restore_failed) + "\n" + outcome.message
-                        )
+                        showToast(outcome.message)
                     }
                 }
-            } catch (e: TimeoutCancellationException) {
-                spinnerJob?.cancelAndJoin()
-                // If the restore fails the field is left holding the spinner glyph, which
-                // matters more to the user than the timeout itself — say so rather than
-                // swallowing it (both strings already exist in every locale).
-                var restoreFailed = false
-                try { restoreFailed = !replaceText(source, originalText) } catch (_: Exception) { restoreFailed = true }
-                showToast(
-                    if (restoreFailed) getString(R.string.toast_restore_failed) + "\n" + getString(R.string.toast_request_timed_out)
-                    else getString(R.string.toast_request_timed_out)
-                )
+            } catch (_: TimeoutCancellationException) {
+                showToast(getString(R.string.toast_request_timed_out))
             } catch (e: CancellationException) {
-                withContext(NonCancellable + Dispatchers.Main) {
-                    spinnerJob?.cancel()
-                    // Only restore if this job still owns the field. The watchdog clears
-                    // isProcessing as soon as it cancels, so a new command can start while this
-                    // handler is still running under NonCancellable — and restoring the old text
-                    // then would overwrite what the newer job has already written.
-                    if (currentJob === thisJob) {
-                        try { replaceText(source, originalText) } catch (_: Exception) {}
-                    }
-                }
                 throw e
             } catch (e: Exception) {
-                spinnerJob?.cancelAndJoin()
-                // showToast() dismisses any visible toast first, so the previous code's
-                // restore-failure toast was destroyed microseconds later by the error toast
-                // below — making it unreadable. Combine them instead.
-                var restoreFailed = false
-                try { restoreFailed = !replaceText(source, originalText) } catch (_: Exception) { restoreFailed = true }
-                val mapped = mapErrorMessage(e.message ?: "Unknown error")
-                showToast(if (restoreFailed) getString(R.string.toast_restore_failed) + "\n" + mapped else mapped)
+                showToast(mapErrorMessage(e.message ?: "Unknown error"))
             } finally {
                 withContext(NonCancellable + Dispatchers.Main) {
                     if (currentJob === thisJob) {
                         cancelWatchdog()
                         scheduleProcessingReset()
                     }
-                    spinnerJob?.cancel()
                     recycleIfUnowned(source)
                 }
             }
@@ -1197,7 +1144,7 @@ class AssistantService : AccessibilityService() {
         source: AccessibilityNodeInfo,
         keepPrefix: String
     ): String? = withContext(Dispatchers.Main) {
-        if (!source.refresh()) return@withContext null
+        if (!source.refresh() || !allowed(source)) return@withContext null
         // Check before touching anything: TextView only advertises ACTION_PASTE when the field is
         // editable, has a selection, AND hasPrimaryClip() is true. Without this guard an empty
         // clipboard still got the trigger stripped by the setFieldText below, so the command
@@ -1208,7 +1155,7 @@ class AssistantService : AccessibilityService() {
         if (!pasteSupported) return@withContext null
         if (!setFieldText(source, keepPrefix)) return@withContext null
         delay(50)
-        if (!source.refresh()) return@withContext null
+        if (!source.refresh() || !allowed(source)) return@withContext null
         // Bail out if the field silently rejected the write, otherwise the paste would land
         // on top of the still-present trigger text.
         if (source.text?.toString() != keepPrefix) return@withContext null
@@ -1221,7 +1168,7 @@ class AssistantService : AccessibilityService() {
         if (!source.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return@withContext null
 
         delay(100)
-        if (!source.refresh()) return@withContext null
+        if (!source.refresh() || !allowed(source)) return@withContext null
         val after = source.text?.toString() ?: return@withContext null
         // Nothing added => empty clipboard or an ignored paste. Not starting with keepPrefix
         // => the app ignored ACTION_SET_SELECTION and pasted somewhere else; treat both as a
@@ -1242,7 +1189,8 @@ class AssistantService : AccessibilityService() {
         newText: String,
         // When the caller owns the clipboard after this call (?copy / ?cut), the paste fallback
         // must not restore or clear it — that destroyed the very clip the command just placed.
-        callerOwnsClipboard: Boolean = false
+        callerOwnsClipboard: Boolean = false,
+        expectedText: String? = null
     ): Boolean = withContext(Dispatchers.Main) {
         var currentSource = source
         var sourceIsOwned = false
@@ -1268,8 +1216,16 @@ class AssistantService : AccessibilityService() {
             return true
         }
 
+        fun canWrite(): Boolean {
+            if (!allowed(currentSource)) return false
+            if (expectedText == null) return true
+            return currentSource.isFocused &&
+                currentSource.packageName?.toString() == expectedPackage &&
+                currentSource.text?.toString() == expectedText
+        }
+
         try {
-            if (!refreshOrFallback()) return@withContext false
+            if (!refreshOrFallback() || !canWrite()) return@withContext false
             val bundle = Bundle()
             bundle.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText)
 
@@ -1279,7 +1235,7 @@ class AssistantService : AccessibilityService() {
                 // Verify the text actually persisted — some apps (Firefox, Google Keep)
                 // return true but don't update their internal text state
                 delay(100)
-                if (!refreshOrFallback()) {
+                if (!refreshOrFallback() || !allowed(currentSource)) {
                     // The node was recycled during the verification delay. Reading .text now
                     // would throw IllegalStateException; report the write as unverified and let
                     // the caller's failure path handle it instead of failing the replacement.
@@ -1294,7 +1250,7 @@ class AssistantService : AccessibilityService() {
                 // commit asynchronously — give them one longer window before declaring the write
                 // ignored, so note-apps don't get a spurious clipboard fallback (#125).
                 delay(400)
-                if (!refreshOrFallback()) return@withContext false
+                if (!refreshOrFallback() || !allowed(currentSource)) return@withContext false
                 val settledText = currentSource.text?.toString()
                 if (settledText == newText) {
                     scheduleTextVerification(currentSource, newText)
@@ -1303,6 +1259,7 @@ class AssistantService : AccessibilityService() {
                 // Text didn't persist, fall through to clipboard fallback
             }
 
+            if (!canWrite()) return@withContext false
             // Clipboard fallback: select all + paste (goes through app's input pipeline)
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val oldClip = clipboard.primaryClip
@@ -1315,7 +1272,7 @@ class AssistantService : AccessibilityService() {
             }
             clipboard.setPrimaryClip(newClip)
 
-            if (!refreshOrFallback() || currentSource.text == null) {
+            if (!refreshOrFallback() || !canWrite() || currentSource.text == null) {
                 // We already replaced the clipboard above; bail out without leaving our temp clip
                 // (which holds the transformed text) as the user's clipboard.
                 if (!callerOwnsClipboard) restoreClipboard(clipboard, oldClip, clipLabel)
@@ -1406,7 +1363,7 @@ class AssistantService : AccessibilityService() {
         val capturedSource = source
         val runnable = Runnable {
             try {
-                if (!capturedSource.refresh()) return@Runnable
+                if (!capturedSource.refresh() || !allowed(capturedSource)) return@Runnable
                 val currentText = capturedSource.text?.toString()
                 val isImeClobber = currentText != null && currentText.isNotEmpty() && expectedText.startsWith(currentText)
                 if (isImeClobber && currentText != expectedText && currentText.length < expectedText.length) {
@@ -1434,31 +1391,11 @@ class AssistantService : AccessibilityService() {
     }
 
     private fun setFieldText(source: AccessibilityNodeInfo, text: String): Boolean {
-        if (!source.refresh()) return false
+        if (!source.refresh() || !allowed(source)) return false
         val bundle = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         return source.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, bundle)
-    }
-
-    private fun startInlineSpinner(source: AccessibilityNodeInfo, baseText: String): Job {
-        return serviceScope.launch(Dispatchers.Main) {
-            var frameIndex = 0
-            try {
-                while (isActive) {
-                    if (!setFieldText(source, "$baseText ${SPINNER_FRAMES[frameIndex]}")) break
-                    frameIndex = (frameIndex + 1) % SPINNER_FRAMES.size
-                    delay(200)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The node was recycled or the view went away mid-request; stop the spinner
-                // instead of letting an unhandled exception kill the service. The AI result
-                // path still restores the original text. See #125.
-                Log.w(TAG, "spinner node went stale; stopping spinner", e)
-            }
-        }
     }
 
     /**
@@ -1519,9 +1456,11 @@ class AssistantService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        screenTranslateOverlay?.dismiss()
         lensSessions?.cancel()
-        ocrEdgeHandle?.hide()
+        cancelAccessWork()
+    }
+
+    private fun cancelAccessWork() {
         flushPendingClipRestore()
         isProcessing.set(false)
         currentJob?.cancel()
@@ -1581,6 +1520,26 @@ class AssistantService : AccessibilityService() {
         eventPkg: String?
     ): Boolean {
         val store = vaultStore ?: return false
+
+        // V4.0 Mystx Omni inline palette trigger (`//` or `/omni`)
+        val omniEnabled = settingsPrefs?.getBoolean(PrefKeys.OMNI_DOUBLE_SLASH_ENABLED, true) ?: true
+        val trimmedText = text.trimEnd()
+        if (omniEnabled && (trimmedText == "//" || trimmedText.endsWith(" //") || trimmedText.equals("/omni", true) || trimmedText.endsWith(" /omni", true))) {
+            val cutLen = if (trimmedText.endsWith("/omni", true)) 5 else 2
+            val beforeOmni = trimmedText.dropLast(cutLen).trimEnd()
+            vaultPickerOverlay?.dismissPicker()
+            dismissAutocompleteOverlay()
+            openOmniPalette(targetNode = safeObtainNode(source), prefixBeforeTrigger = beforeOmni)
+            return true
+        }
+
+        // V4.0 Mystx Flow inline workflow trigger (e.g. `my rough notes /fmail`)
+        flowStore?.findMatchingInlineFlow(text)?.let { (flow, inputText) ->
+            vaultPickerOverlay?.dismissPicker()
+            dismissAutocompleteOverlay()
+            executeInlineFlow(source, flow, inputText.ifBlank { text })
+            return true
+        }
 
         // Enforce 6-Hour Ad Unlock / Pro Gate for ALL @, !, and = triggers!
         val isPowerTriggerCandidate = text.endsWith("=") || text.endsWith("= ") ||
@@ -1858,6 +1817,247 @@ class AssistantService : AccessibilityService() {
         return false
     }
 
+    private fun openOmniPalette(targetNode: AccessibilityNodeInfo?, prefixBeforeTrigger: String) {
+        val origin = targetNode?.packageName?.toString() ?: activeAppForShortcut()
+        if (!allowed(origin, targetNode?.isPassword == true)) {
+            targetNode?.safeRecycle()
+            overlayToast.show("Shortcuts are unavailable here. Check app access in Mystx Settings.")
+            return
+        }
+        val store = vaultStore
+        val cmds = if (::commandStudioStore.isInitialized) commandStudioStore.getRichCommands() else emptyList()
+        val flows = flowStore?.getFlows() ?: emptyList()
+        val vaultItems = store?.getAllItems() ?: emptyList()
+
+        omniOverlay?.show(
+            commands = cmds,
+            flows = flows,
+            vaultItems = vaultItems,
+            onSelect = select@{ action ->
+                if (!allowed(origin, targetNode?.isPassword == true)) return@select
+                when (action) {
+                    is OmniAction.RunAiCommand -> {
+                        if (targetNode != null) {
+                            val inputText = prefixBeforeTrigger.ifBlank {
+                                (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                                    ?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                            }
+                            if (inputText.isBlank()) {
+                                overlayToast.show("Type or copy text first, then run ${action.command.trigger}")
+                                targetNode.safeRecycle()
+                            } else if (isProcessing.compareAndSet(false, true)) {
+                                startWatchdog()
+                                cancelPendingProcessingReset()
+                                processCommand(targetNode, inputText, action.command)
+                            } else {
+                                targetNode.safeRecycle()
+                            }
+                        } else {
+                            val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                                ?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                            if (clip.isBlank()) {
+                                overlayToast.show("Copy text first to run ${action.command.trigger} from Omni")
+                            } else {
+                                serviceScope.launch {
+                                    overlayToast.show("Running ${action.command.name}…")
+                                    val outcome = runTextCommand(
+                                        applicationContext, keyManager, client, openAIClient,
+                                        AiPrompts.command(action.command.promptTemplate, action.command.trigger,
+                                            style = settingsPrefs?.let { WritingPreferences.style(it) }),
+                                        clip, action.command.modelOverride, action.command.temperature
+                                    )
+                                    when (outcome) {
+                                        is CommandOutcome.Success -> {
+                                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("Mystx Omni", outcome.text))
+                                            overlayToast.show("${action.command.name} copied to clipboard ✓")
+                                        }
+                                        is CommandOutcome.Failure -> overlayToast.show(outcome.message)
+                                        is CommandOutcome.Unavailable -> overlayToast.show(outcome.message)
+                                        is CommandOutcome.Refusal -> overlayToast.show("Model declined request")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    is OmniAction.RunFlow -> {
+                        if (targetNode != null) {
+                            val inputText = prefixBeforeTrigger.ifBlank {
+                                (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                                    ?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                            }
+                            if (inputText.isBlank()) {
+                                overlayToast.show("Type or copy text first to run ${action.flow.name}")
+                                targetNode.safeRecycle()
+                            } else {
+                                executeInlineFlow(targetNode, action.flow, inputText)
+                            }
+                        } else {
+                            val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                                ?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                            if (clip.isBlank()) {
+                                overlayToast.show("Copy text first to run flow ${action.flow.name}")
+                            } else {
+                                executeClipboardFlow(action.flow, clip)
+                            }
+                        }
+                    }
+                    is OmniAction.InsertVaultItem -> {
+                        if (targetNode != null) {
+                            val prefix = if (prefixBeforeTrigger.isBlank()) "" else "$prefixBeforeTrigger "
+                            launchPowerReplace(targetNode, prefix + action.item.value)
+                            targetNode.safeRecycle()
+                        } else {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText(action.item.label, action.item.value))
+                            overlayToast.show("${action.item.label} copied ✓")
+                        }
+                    }
+                    is OmniAction.RunPowerAction -> {
+                        when (action.key) {
+                            "lens_ocr" -> {
+                                targetNode?.safeRecycle()
+                                if (!AccessGateManager.hasAiAccess(applicationContext)) {
+                                    overlayToast.show(AccessGateManager.accessRequiredMessage(applicationContext))
+                                    AccessGateManager.launchUnlockPrompt(applicationContext)
+                                } else {
+                                    launchSuperLensSession(null, LensMode.EXTRACT)
+                                }
+                            }
+                            "lens_qr" -> {
+                                targetNode?.safeRecycle()
+                                if (!AccessGateManager.hasAiAccess(applicationContext)) {
+                                    overlayToast.show(AccessGateManager.accessRequiredMessage(applicationContext))
+                                    AccessGateManager.launchUnlockPrompt(applicationContext)
+                                } else {
+                                    launchSuperLensSession(null, LensMode.QR_SCAN)
+                                }
+                            }
+                            "insert_date", "insert_time" -> {
+                                val tag = if (action.key == "insert_date") "@date " else "@time "
+                                val expanded = store?.let { MystxPowerEngine.tryExpandInstantAtVariable(tag, it)?.replacement }.orEmpty()
+                                if (expanded.isNotBlank()) {
+                                    if (targetNode != null) {
+                                        val prefix = if (prefixBeforeTrigger.isBlank()) "" else "$prefixBeforeTrigger "
+                                        launchPowerReplace(targetNode, prefix + expanded)
+                                        targetNode.safeRecycle()
+                                    } else {
+                                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("Mystx", expanded))
+                                        overlayToast.show("$expanded copied ✓")
+                                    }
+                                } else {
+                                    targetNode?.safeRecycle()
+                                }
+                            }
+                            "toggle_flash" -> {
+                                targetNode?.safeRecycle()
+                                MystxPowerEngine.toggleFlashlight(applicationContext)
+                            }
+                            else -> targetNode?.safeRecycle()
+                        }
+                    }
+                }
+            },
+            onDismissed = {
+                targetNode?.safeRecycle()
+            }
+        )
+    }
+
+    private fun executeInlineFlow(source: AccessibilityNodeInfo, flow: MystxFlow, inputText: String) {
+        if (!::commandStudioStore.isInitialized || !allowed(source)) return
+        val ownedNode = safeObtainNode(source) ?: return
+        activeFlowJob?.cancel()
+        activeFlowJob = serviceScope.launch {
+            try {
+                val outcome = MystxFlowEngine.executeFlow(
+                    context = applicationContext,
+                    flow = flow,
+                    initialInput = inputText,
+                    studioStore = commandStudioStore,
+                    keyManager = keyManager,
+                    geminiClient = client,
+                    openAIClient = openAIClient,
+                    onStepProgress = { stepIdx, total, label ->
+                        handler.post {
+                            overlayToast.show("${flow.name} · Step $stepIdx/$total: $label")
+                        }
+                    }
+                )
+                when (outcome) {
+                    is FlowOutcome.Success -> {
+                        replaceText(ownedNode, outcome.finalText)
+                        showToast("${flow.name} done (${outcome.stepsCompleted} steps) ✓")
+                    }
+                    is FlowOutcome.Cancelled -> {
+                        showToast("${flow.name} cancelled")
+                    }
+                    is FlowOutcome.Failed -> {
+                        if (!outcome.partialOutput.isNullOrBlank()) {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText(flow.name, outcome.partialOutput))
+                            showToast("Step ${outcome.stepIndex} failed (${outcome.message}) · Partial output copied")
+                        } else {
+                            showToast("Flow failed at step ${outcome.stepIndex}: ${outcome.message}")
+                        }
+                    }
+                }
+            } finally {
+                ownedNode.safeRecycle()
+            }
+        }
+    }
+
+    private fun executeClipboardFlow(flow: MystxFlow, inputText: String) {
+        if (!::commandStudioStore.isInitialized) return
+        activeFlowJob?.cancel()
+        activeFlowJob = serviceScope.launch {
+            val outcome = MystxFlowEngine.executeFlow(
+                context = applicationContext,
+                flow = flow,
+                initialInput = inputText,
+                studioStore = commandStudioStore,
+                keyManager = keyManager,
+                geminiClient = client,
+                openAIClient = openAIClient,
+                onStepProgress = { stepIdx, total, label ->
+                    handler.post {
+                        overlayToast.show("${flow.name} · Step $stepIdx/$total: $label")
+                    }
+                }
+            )
+            when (outcome) {
+                is FlowOutcome.Success -> {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText(flow.name, outcome.finalText))
+                    showToast("${flow.name} copied to clipboard ✓")
+                }
+                is FlowOutcome.Cancelled -> showToast("${flow.name} cancelled")
+                is FlowOutcome.Failed -> showToast("Flow failed at step ${outcome.stepIndex}: ${outcome.message}")
+            }
+        }
+    }
+
+    private fun activeAppForShortcut(): String? {
+        if (!accessActive()) return null
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return null
+        return try {
+            val pkg = root.packageName?.toString()
+            if (!allowed(root)) return null
+            val focus = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            try {
+                if (focus != null && (!allowed(focus) || focus.packageName?.toString() != pkg)) null else pkg
+            } finally {
+                if (focus !== root) focus?.safeRecycle()
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            root.safeRecycle()
+        }
+    }
+
     private fun initializeOcrShortcuts() {
         val overlay = screenTranslateOverlay ?: return
         lensSessions?.destroy()
@@ -1891,7 +2091,7 @@ class AssistantService : AccessibilityService() {
             owner = this,
             availability = {
                 when {
-                    !isConnectedLive || lensSessions == null -> OcrShortcutBroker.Availability.SERVICE_OFF
+                    !accessActive() || lensSessions == null -> OcrShortcutBroker.Availability.SERVICE_OFF
                     Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> OcrShortcutBroker.Availability.CAPTURE_UNSUPPORTED
                     lensSessions?.isActive == true -> OcrShortcutBroker.Availability.BUSY
                     else -> OcrShortcutBroker.Availability.READY
@@ -1932,7 +2132,7 @@ class AssistantService : AccessibilityService() {
     }
 
     private fun refreshOcrShortcutState() {
-        val eligible = isConnectedLive && lensSessions != null &&
+        val eligible = accessActive() && lensSessions != null &&
             lensSessions?.isActive != true &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             lensScreenGuard?.inspect(requireKeyboardHidden = false) != null
@@ -2024,16 +2224,22 @@ class AssistantService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         isConnectedLive = false
         shutdownOcrShortcuts()
+        accessObserver?.cancel()
+        cancelAccessWork()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         isConnectedLive = false
         shutdownOcrShortcuts()
+        accessObserver?.cancel()
         try {
         upiSafeManager?.detachOverlay()
         vaultPickerOverlay?.dismissAll()
         screenTranslateOverlay?.dismiss()
+        omniOverlay?.dismiss()
+        activeFlowJob?.cancel()
+        omniOverlay = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) { try { softKeyboardController.setShowMode(SHOW_MODE_AUTO) } catch (_: Throwable) {} }
         screenTranslateOverlay = null
         clearPendingVaultNode()
@@ -2067,7 +2273,7 @@ class AssistantService : AccessibilityService() {
     private fun extractScreenText(root: AccessibilityNodeInfo?, skipNode: AccessibilityNodeInfo?): String {
         if (root == null) return ""
         val rootPkg = try { root.packageName?.toString() } catch (_: Exception) { null }
-        if (isSensitivePackage(rootPkg)) {
+        if (rootPkg == null || rootPkg != skipNode?.packageName?.toString() || !AccessibilityPrivacy.canIncludeContext(settingsPrefs, rootPkg, packageName)) {
             if (root !== skipNode) root.safeRecycle()
             return ""
         }
@@ -2088,7 +2294,7 @@ class AssistantService : AccessibilityService() {
                 if (isSkip) return
 
                 val isPassword = try { node.isPassword } catch (_: Exception) { true }
-                if (isPassword) return
+                if (isPassword || node.isEditable || node.packageName?.toString() != rootPkg || !allowed(rootPkg, screen = true)) return
 
                 val visible = try { node.isVisibleToUser } catch (_: Exception) { false }
                 if (visible) {

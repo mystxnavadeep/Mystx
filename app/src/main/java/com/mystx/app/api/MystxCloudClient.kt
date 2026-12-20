@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
+import androidx.core.content.edit
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.AndroidKeystoreCipher
 import com.mystx.app.manager.ProExpiryPolicy
@@ -91,7 +92,12 @@ object MystxCloudClient {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    // If secure storage is unavailable the signed-in session lasts only for this process.
+    private var temporarySession: CloudSession? = null
+
+    @Synchronized
     fun getSession(context: Context): CloudSession? {
+        temporarySession?.let { return it }
         val raw = prefs(context).getString(KEY_SESSION, null) ?: return null
         val jsonStr = if (raw.trimStart().startsWith("{")) raw else (cipher.decrypt(raw) ?: return null)
         return try {
@@ -110,12 +116,15 @@ object MystxCloudClient {
                 paidUntil = readPaidUntil(o, "paidUntil"),
                 dailyAiLimit = o.optInt("dailyAiLimit", 500),
                 referralCode = o.optString("referralCode")
-            )
+            ).also { session ->
+                if (raw.trimStart().startsWith("{")) saveSession(context, session)
+            }
         } catch (_: Exception) {
             null
         }
     }
 
+    @Synchronized
     fun saveSession(context: Context, session: CloudSession) {
         val o = JSONObject().apply {
             put("accessToken", session.accessToken)
@@ -129,14 +138,17 @@ object MystxCloudClient {
             put("dailyAiLimit", session.dailyAiLimit)
             put("referralCode", session.referralCode)
         }.toString()
-        val payload = if (cipher.available) {
-            try { cipher.encrypt(o) } catch (_: Exception) { o }
-        } else o
-        prefs(context).edit().putString(KEY_SESSION, payload).apply()
+        val encrypted = runCatching { cipher.encrypt(o) }.getOrNull()
+        temporarySession = if (encrypted == null) session else null
+        prefs(context).edit {
+            if (encrypted == null) remove(KEY_SESSION) else putString(KEY_SESSION, encrypted)
+        }
     }
 
+    @Synchronized
     fun clearSession(context: Context) {
-        prefs(context).edit().remove(KEY_SESSION).apply()
+        temporarySession = null
+        prefs(context).edit { remove(KEY_SESSION) }
     }
 
     private const val PREF_USE_MYSTX_AI = "use_mystx_cloud_ai"
@@ -616,9 +628,10 @@ object MystxCloudClient {
     ): Result<String> = withContext(Dispatchers.IO) {
         var session = getSession(context)
             ?: return@withContext Result.failure(Exception("Sign in to use Mystx Built-in AI"))
+        val request = AiPrompts.request(prompt, text)
         val payload = JSONObject().apply {
-            put("prompt", prompt)
-            put("text", text)
+            put("prompt", request.system)
+            put("text", request.input)
             put("model", model)
         }.toString()
         val sig = getApkCertSha256(context)
@@ -650,7 +663,7 @@ object MystxCloudClient {
         }
         if (code in 200..299) {
             val json = try { JSONObject(resp) } catch (_: Exception) { null }
-            val out = json?.optString("text").orEmpty()
+            val out = (json?.opt("text") as? String).orEmpty().trim()
             val usedFromServer = when {
                 json?.has("used_today") == true -> json.optInt("used_today", -1)
                 json?.has("used") == true -> json.optInt("used", -1)
@@ -721,6 +734,8 @@ object MystxCloudClient {
 
     /** Lightweight fire-and-forget BYOK usage ping for Admin Monitor (never blocks commands). */
     fun pingByokUsageAsync(context: Context, provider: String) {
+        if (!context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                .getBoolean(com.mystx.app.model.PrefKeys.USAGE_REPORTS, false)) return
         val appCtx = context.applicationContext
         Thread {
             try {

@@ -1,5 +1,6 @@
 package com.mystx.app.service
 
+import com.mystx.app.api.AiPrompts
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -310,14 +311,7 @@ class LensSessionController(
                 input = blocks.mapIndexed { index, block ->
                     (index + 1).toString() + "|||" + block.text.replace("\n", " ")
                 }.joinToString("\n")
-                val style = when (language) {
-                    "Tenglish" -> "natural conversational Tenglish (Telugu in English letters)"
-                    "Hinglish" -> "natural conversational Hinglish (Hindi in English letters)"
-                    "Tanglish" -> "natural conversational Tanglish (Tamil in English letters)"
-                    else -> "natural " + language
-                }
-                prompt = "Translate every numbered item into " + style +
-                    ". Return exactly one N|||translation line per item, retaining the item numbers. No commentary."
+                prompt = AiPrompts.lensTranslation(language, numbered = true)
             }
             LensMode.SOLVE -> {
                 input = text
@@ -329,8 +323,7 @@ class LensSessionController(
             }
             LensMode.REPLY -> {
                 input = text
-                prompt = "Based on this conversation, write exactly 3 short reply options in " + language +
-                    " (short, friendly, witty). Return only the 3 replies, one per line, without numbering."
+                prompt = AiPrompts.lensReplies(language)
             }
             LensMode.EXTRACT, LensMode.QR_SCAN -> error("Local modes return before AI dispatch")
         }

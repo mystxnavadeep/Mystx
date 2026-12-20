@@ -12,9 +12,12 @@ import androidx.work.WorkManager
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
 import com.mystx.app.worker.UpdateCheckWorker
+import com.mystx.app.model.RequiredAccess
 import java.util.concurrent.TimeUnit
 
 class MystxApp : Application() {
+    internal val requiredAccess by lazy { RequiredAccess(this) }
+
     /**
      * The one KeyManager for the process. Rate-limit benching, invalid-key marks and the
      * round-robin cursor are in-memory only, so a second instance starts blind: it re-tries keys

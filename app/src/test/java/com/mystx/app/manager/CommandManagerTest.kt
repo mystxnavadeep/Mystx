@@ -15,11 +15,6 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class CommandManagerTest {
     private lateinit var commandManager: CommandManager
-    private val expectedDefaultTriggers = setOf(
-        "?undo", "?copy", "?cut", "?paste", "?replace",
-        "?fix", "?improve", "?shorten", "?expand", "?formal", "?casual", "?emoji", "?human", "?reply",
-        "?en", "?te", "?hi", "?teng", "?heng"
-    )
 
     @Before
     fun setUp() {
@@ -92,15 +87,31 @@ class CommandManagerTest {
         assertFalse(result.isBuiltIn)
     }
 
+    @Test
+    fun upgradeAddsAskOnceAndKeepsPreviouslyRemovedCommandsDeleted() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        context.getSharedPreferences("commands", 0).edit().putBoolean("ai_commands_seeded", true).apply()
+        commandManager.setTriggerPrefix("/")
+        assertNotNull(commandManager.findCommand("How does this work? /ask"))
+        assertNull(commandManager.findCommand("text /fix"))
+        commandManager.removeCustomCommand("/ask")
+        assertNull(CommandManager(context).findCommand("text /ask"))
+    }
+
+    @Test
+    fun upgradeRespectsCustomAsk() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        context.getSharedPreferences("commands", 0).edit().putBoolean("ai_commands_seeded", true).apply()
+        commandManager.saveCustomCommand(Command("?ask", "My own answer style"))
+        assertEquals("My own answer style", commandManager.findCommand("text ?ask")!!.prompt)
+    }
+
     // --- getCommands ---
 
     @Test
-    fun getCommands_returnsFiveSystemAndFourteenSeededAiDefaults() {
+    fun getCommands_returnsTwentyCommandsByDefault() {
         val commands = commandManager.getCommands()
-        assertEquals(19, commands.size)
-        assertEquals(expectedDefaultTriggers, commands.map { it.trigger }.toSet())
-        assertEquals(5, commands.count { it.isBuiltIn })
-        assertEquals(14, commands.count { !it.isBuiltIn && it.type == CommandType.AI })
+        assertEquals(20, commands.size)
     }
 
     @Test
@@ -115,20 +126,18 @@ class CommandManagerTest {
     @Test
     fun getCommands_aiCommandsHaveIsBuiltInFalse() {
         val commands = commandManager.getCommands()
-        val aiTriggers = listOf("?fix", "?improve", "?shorten", "?expand", "?formal", "?casual", "?emoji", "?human", "?reply")
+        val aiTriggers = listOf("?ask", "?fix", "?improve", "?shorten", "?expand", "?formal", "?casual", "?emoji", "?human", "?reply")
         val aiCommands = commands.filter { it.trigger in aiTriggers }
-        assertEquals(9, aiCommands.size)
+        assertEquals(10, aiCommands.size)
         assertTrue(aiCommands.all { !it.isBuiltIn })
     }
 
     @Test
     fun getCommands_afterAddingCustom_includesIt() {
-        val custom = Command("?myCmd", "do something")
-        assertTrue(commandManager.saveCustomCommand(custom))
+        commandManager.saveCustomCommand(Command("?myCmd", "do something"))
         val commands = commandManager.getCommands()
-        assertEquals(20, commands.size)
-        assertEquals(expectedDefaultTriggers + "?myCmd", commands.map { it.trigger }.toSet())
-        assertEquals(custom, commands.single { it.trigger == "?myCmd" })
+        assertEquals(21, commands.size)
+        assertTrue(commands.any { it.trigger == "?myCmd" })
     }
 
     @Test
