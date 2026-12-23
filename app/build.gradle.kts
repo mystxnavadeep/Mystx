@@ -210,3 +210,26 @@ dependencies {
 }
 
 
+// Resolve the test SDKs through Gradle so CI can cache them and the JVM tests
+// don't need to fetch hundreds of MB from Maven during test execution.
+// Each API level needs its own configuration to avoid version conflict resolution.
+val testSdkDirectory = layout.buildDirectory.dir("robolectric-sdks")
+val testSdks = listOf(
+    "6.0.1_r3-robolectric-r1-i7", // API 23
+    "9-robolectric-4913185-2-i7", // API 28
+    "11-robolectric-6757853-i7", // API 30
+    "13-robolectric-9030017-i7", // API 33
+).map { sdk ->
+    configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:$sdk@jar")
+    )
+}
+val prepareTestSdks = tasks.register<Sync>("prepareTestSdks") {
+    from(testSdks)
+    into(testSdkDirectory)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(prepareTestSdks)
+    inputs.dir(testSdkDirectory)
+    systemProperty("robolectric.dependency.dir", testSdkDirectory.get().asFile.absolutePath)
+}
