@@ -1,0 +1,1 @@
+- Keep OCR edge taps and Lens sessions alive across overlay window events
