@@ -10,9 +10,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -380,11 +378,7 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences, onPro: () -> Un
                     }
                     if (showKeyGuide) {
                         Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier =
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
+                        ChipRows {
                             listOf(
                                     "Tenglish",
                                     "Hinglish",

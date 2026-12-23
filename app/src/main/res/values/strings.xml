@@ -278,6 +278,12 @@
     <string name="zoom_range">Percentage (%1$d–%2$d%%)</string>
 
     <string name="unknown_file_size">Unknown</string>
+    <string name="setup_title">Set up Mystx</string>
+    <string name="setup_access_label">Accessibility</string>
+    <string name="setup_notifications_label">Notifications</string>
+    <string name="setup_battery_label">Battery</string>
+    <string name="setup_ready">Ready</string>
+    <string name="setup_needed">Required</string>
     <string name="setup_close">Close</string>
     <string name="setup_progress">Required setup · %1$d of 3 ready</string>
     <string name="setup_restore_accessibility">Turn on Accessibility</string>

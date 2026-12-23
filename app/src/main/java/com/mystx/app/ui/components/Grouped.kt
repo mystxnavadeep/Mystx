@@ -236,6 +236,17 @@ internal fun DetailSheet(
     }
 }
 
+/** Keep whole labels visible on narrow screens and at larger font scales. */
+@Composable
+internal fun ChipRows(content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        content = content,
+    )
+}
+
 @Composable
 internal fun SearchBox(value: String, hint: String, update: (String) -> Unit) {
     val fill = MaterialTheme.colorScheme.surface

@@ -8,7 +8,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -354,10 +353,7 @@ fun CommandEditorScreen(
                 color = MaterialTheme.colorScheme.primary,
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            ChipRows {
                 PromptPlaceholders.ALL.forEach { placeholder ->
                     Box(
                         modifier =
@@ -446,6 +442,7 @@ fun CommandEditorScreen(
             }
         }
 
+        Spacer(Modifier.height(12.dp))
         // Card 2: AI Model & Temperature
         MystCard {
             Text(

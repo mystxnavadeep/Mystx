@@ -6,11 +6,9 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -47,7 +45,6 @@ import com.mystx.app.ui.components.*
 @Composable
 fun CommandStudioScreen(
     store: CommandStudioStore,
-    globalTemperature: Float,
     onEditCommand: (RichCommand) -> Unit,
     onCreateCommand: () -> Unit,
     onBack: (() -> Unit)? = null,
@@ -99,195 +96,203 @@ fun CommandStudioScreen(
             store.filter(commands, searchQuery, categoryFilter)
         }
 
-    Column(
-        modifier =
-            Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 12.dp)
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val tabTap = LocalTabTap.current
+    var priorTap by remember { mutableIntStateOf(tabTap) }
+    LaunchedEffect(tabTap) {
+        if (priorTap != tabTap) {
+            priorTap = tabTap
+            listState.animateScrollToItem(0)
+        }
+    }
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
     ) {
-        // Clean aligned header with inline "+ New" button (no eyebrow, no bloated banner)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                if (onBack != null) {
-                    MystIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                        modifier = Modifier.padding(end = 10.dp),
-                    )
-                }
-                Text(
-                    text = "Studio",
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-
-            MystGradientButton(
-                text = if (studioTab == 0) "New" else "New Flow",
-                onClick = { if (studioTab == 0) onCreateCommand() else creatingNewFlow = true },
-                leadingIcon = Icons.Default.Add,
-            )
-        }
-
-        Segments(listOf("Commands", "Flows"), studioTab) { studioTab = it }
-        Spacer(Modifier.height(12.dp))
-        if (studioTab == 1) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
-            ) {
-                if (flows.isEmpty()) {
-                    item {
-                        MystCard(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text =
-                                    "No Mystx Flows yet. Chain up to 8 AI commands into a single inline trigger (like /fmail).",
-                                fontSize = 13.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else {
-                    items(flows, key = { it.id }) { flow ->
-                        MystCard(
-                            modifier = Modifier.fillMaxWidth().clickable { editingFlowId = flow.id }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = flow.trigger,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier =
-                                                Modifier.clip(RoundedCornerShape(8.dp))
-                                                    .background(
-                                                        MaterialTheme.colorScheme.primaryContainer
-                                                    )
-                                                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = "${flow.steps.size} steps",
-                                            fontSize = 11.5.sp,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = flow.name,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    if (flow.description.isNotBlank()) {
-                                        Text(
-                                            text = flow.description,
-                                            fontSize = 12.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                                Switch(
-                                    colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = androidx.compose.ui.graphics.Color(0xFF30D158), checkedThumbColor = androidx.compose.ui.graphics.Color.White),
-                                    checked = flow.enabled,
-                                    onCheckedChange = { checked ->
-                                        flowStore.setFlowEnabled(flow.id, checked)
-                                        refresh()
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            return
-        }
-
-        SearchBox(searchQuery, stringResource(R.string.command_studio_search_hint)) {
-            searchQuery = it
-        }
-        // Tailored Category Filter Chips (8dp radius, solid active accent)
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            CommandCategory.FILTER_CATEGORIES.forEach { category ->
-                val isSelected = selectedCategory == category
-                val chipShape = RoundedCornerShape(24.dp)
-                Box(
-                    modifier =
-                        Modifier.clip(chipShape)
-                            .background(
-                                if (isSelected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surface
-                            )
-                            .border(
-                                width = 1.dp,
-                                color =
-                                    if (isSelected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outline,
-                                shape = chipShape,
-                            )
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                selectedCategory = category
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+        item(key = "studio-header") {
+            Column {
+                // Clean aligned header with inline "+ New" button (no eyebrow, no bloated banner)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = category.displayName,
-                        fontSize = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color =
-                            if (isSelected) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (onBack != null) {
+                            MystIconButton(
+                                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                onClick = onBack,
+                                modifier = Modifier.padding(end = 10.dp),
+                            )
+                        }
+                        Text(
+                            text = "Studio",
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+
+                    MystGradientButton(
+                        text = if (studioTab == 0) "New" else "New Flow",
+                        onClick = {
+                            if (studioTab == 0) onCreateCommand() else creatingNewFlow = true
+                        },
+                        leadingIcon = Icons.Default.Add,
                     )
                 }
+
+                Segments(listOf("Commands", "Flows"), studioTab) { studioTab = it }
             }
         }
-
-        // Command Cards List
-        if (filteredCommands.isEmpty()) {
-            MystCard(modifier = Modifier.weight(1f)) {
-                MystEmptyState(
-                    icon = Icons.Default.Search,
-                    message = stringResource(R.string.command_studio_empty_search),
-                )
-            }
-        } else {
-
-            Group(Modifier.weight(1f, fill = false)) {
-                LazyColumn {
-                    items(filteredCommands, key = { "${it.id}:${it.trigger}" }) { cmd ->
-                        CommandStudioCard(
-                            command = cmd,
-                            globalTemperature = globalTemperature,
-                            onToggleEnabled = { isEnabled ->
-                                store.setEnabled(cmd.id, isEnabled)
-                                refresh()
-                            },
-                            onClick = { onEditCommand(cmd) },
+        if (studioTab == 1) {
+            if (flows.isEmpty()) {
+                item {
+                    MystCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text =
+                                "No Mystx Flows yet. Chain up to 8 AI commands into a single inline trigger (like /fmail).",
+                            fontSize = 13.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
+            } else {
+                items(flows, key = { it.id }) { flow ->
+                    MystCard(
+                        modifier = Modifier.fillMaxWidth().clickable { editingFlowId = flow.id }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = flow.trigger,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier =
+                                            Modifier.clip(RoundedCornerShape(8.dp))
+                                                .background(
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                )
+                                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "${flow.steps.size} steps",
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = flow.name,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (flow.description.isNotBlank()) {
+                                    Text(
+                                        text = flow.description,
+                                        fontSize = 12.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Switch(
+                                colors =
+                                    androidx.compose.material3.SwitchDefaults.colors(
+                                        checkedTrackColor =
+                                            androidx.compose.ui.graphics.Color(0xFF30D158),
+                                        checkedThumbColor = androidx.compose.ui.graphics.Color.White,
+                                    ),
+                                checked = flow.enabled,
+                                onCheckedChange = { checked ->
+                                    flowStore.setFlowEnabled(flow.id, checked)
+                                    refresh()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            item(key = "studio-search") {
+                SearchBox(searchQuery, stringResource(R.string.command_studio_search_hint)) {
+                    searchQuery = it
+                }
+            }
+            item(key = "studio-categories") {
+                ChipRows {
+                    CommandCategory.FILTER_CATEGORIES.forEach { category ->
+                        val isSelected = selectedCategory == category
+                        val chipShape = RoundedCornerShape(24.dp)
+                        Box(
+                            modifier =
+                                Modifier.clip(chipShape)
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surface
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color =
+                                            if (isSelected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.outline,
+                                        shape = chipShape,
+                                    )
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        selectedCategory = category
+                                    }
+                                    .padding(horizontal = 11.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = category.displayName,
+                                fontSize = 12.sp,
+                                fontWeight =
+                                    if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color =
+                                    if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            if (filteredCommands.isEmpty()) {
+                item {
+                    MystCard {
+                        MystEmptyState(
+                            icon = Icons.Default.Search,
+                            message = stringResource(R.string.command_studio_empty_search),
+                        )
+                    }
+                }
+            }
+            items(filteredCommands, key = { "${it.id}:${it.trigger}" }) { cmd ->
+                CommandStudioCard(
+                    command = cmd,
+                    onToggleEnabled = { isEnabled ->
+                        store.setEnabled(cmd.id, isEnabled)
+                        refresh()
+                    },
+                    onClick = { onEditCommand(cmd) },
+                )
             }
         }
     }
@@ -296,27 +301,34 @@ fun CommandStudioScreen(
 @Composable
 private fun CommandStudioCard(
     command: RichCommand,
-    globalTemperature: Float,
     onToggleEnabled: (Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
-    val tint = listOf(Blue, Mint, Violet, Rose, Orange)[command.category.ordinal % 5]
+    val (icon, tint) =
+        when (command.trigger.drop(1).lowercase()) {
+            "replace" -> Icons.Default.FindReplace to Blue
+            "improve" -> Icons.Default.AutoAwesome to Rose
+            "shorten" -> Icons.Default.ContentCut to Mint
+            "expand" -> Icons.Default.OpenInFull to Orange
+            "formal" -> Icons.Default.Work to Violet
+            "casual" -> Icons.Default.ChatBubble to Blue
+            "paste" -> Icons.Default.ContentPaste to Orange
+            "emoji" -> Icons.Default.EmojiEmotions to Violet
+            "translate" -> Icons.Default.Translate to Mint
+            else ->
+                Icons.Default.AutoAwesome to
+                    listOf(Blue, Mint, Violet, Rose, Orange)[command.category.ordinal % 5]
+        }
     Row(
         Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Tile(
-            when {
-                command.trigger.endsWith("fix") -> Icons.Default.Done
-                command.trigger.endsWith("translate") -> Icons.Default.Translate
-                command.trigger.endsWith("reply") -> Icons.Default.Reply
-                else -> Icons.Default.AutoAwesome
-            },
-            tint,
-        )
+        Tile(icon, tint, 40.dp)
         Column(Modifier.weight(1f)) {
             Text(
                 command.trigger,
@@ -337,9 +349,4 @@ private fun CommandStudioCard(
                 ),
         )
     }
-    HorizontalDivider(
-        Modifier.padding(start = 60.dp),
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant,
-    )
 }

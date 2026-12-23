@@ -17,14 +17,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -40,7 +43,11 @@ import com.mystx.app.model.AccessState
 import com.mystx.app.model.AccessStep
 import com.mystx.app.model.AccessibilityPrivacy
 import com.mystx.app.model.PrefKeys
+import com.mystx.app.ui.components.Blue
+import com.mystx.app.ui.components.Mint
 import com.mystx.app.ui.components.MystCard
+import com.mystx.app.ui.components.Orange
+import com.mystx.app.ui.components.Tile
 
 /** The gate is outside onboarding and navigation, including for share and PDF intents. */
 @Composable
@@ -77,27 +84,26 @@ private fun RequiredAccessScreen(
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
-    val (icon, title) =
+    val title =
         when (step) {
             AccessStep.ACCESSIBILITY ->
-                Icons.Outlined.AccessibilityNew to
-                    if (state.agreed) R.string.setup_restore_accessibility
-                    else R.string.accessibility_disclosure_title
-            AccessStep.NOTIFICATIONS -> Icons.Outlined.Notifications to R.string.setup_notifications
-            AccessStep.BATTERY -> Icons.Outlined.BatterySaver to R.string.setup_battery
+                if (state.agreed) R.string.setup_restore_accessibility
+                else R.string.accessibility_disclosure_title
+            AccessStep.NOTIFICATIONS -> R.string.setup_notifications
+            AccessStep.BATTERY -> R.string.setup_battery
         }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
+        Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.widthIn(max = 520.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
+                    .padding(horizontal = 16.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        stringResource(R.string.app_name),
+                        stringResource(R.string.setup_title),
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
@@ -117,16 +123,76 @@ private fun RequiredAccessScreen(
                         )
                     LinearProgressIndicator(
                         progress = { progress.value },
+                        color = Blue,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        drawStopIndicator = {},
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 MystCard {
+                    AccessStep.entries.forEachIndexed { index, item ->
+                        val ready =
+                            when (item) {
+                                AccessStep.ACCESSIBILITY -> state.agreed && state.serviceEnabled
+                                AccessStep.NOTIFICATIONS -> state.notifications
+                                AccessStep.BATTERY -> state.batteryExempt
+                            }
+                        val (symbol, tint, name) =
+                            when (item) {
+                                AccessStep.ACCESSIBILITY ->
+                                    Triple(
+                                        Icons.Outlined.AccessibilityNew,
+                                        Blue,
+                                        R.string.setup_access_label,
+                                    )
+                                AccessStep.NOTIFICATIONS ->
+                                    Triple(
+                                        Icons.Outlined.Notifications,
+                                        Orange,
+                                        R.string.setup_notifications_label,
+                                    )
+                                AccessStep.BATTERY ->
+                                    Triple(
+                                        Icons.Outlined.BatterySaver,
+                                        Mint,
+                                        R.string.setup_battery_label,
+                                    )
+                            }
+                        if (index > 0)
+                            HorizontalDivider(
+                                Modifier.padding(start = 48.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Tile(symbol, tint)
+                            Text(
+                                stringResource(name),
+                                Modifier.weight(1f),
+                                fontWeight =
+                                    if (item == step) FontWeight.Bold else FontWeight.Medium,
+                            )
+                            Icon(
+                                if (ready) Icons.Default.CheckCircle
+                                else Icons.Outlined.RadioButtonUnchecked,
+                                stringResource(
+                                    if (ready) R.string.setup_ready else R.string.setup_needed
+                                ),
+                                tint =
+                                    when {
+                                        ready -> Mint
+                                        item == step -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.outline
+                                    },
+                            )
+                        }
+                    }
+                }
+                MystCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        com.mystx.app.ui.components.Tile(
-                            icon,
-                            com.mystx.app.ui.components.Blue,
-                            48.dp,
-                        )
                         Text(
                             stringResource(title),
                             style = MaterialTheme.typography.headlineSmall,
@@ -150,7 +216,7 @@ private fun RequiredAccessScreen(
                                 ) {
                                     RestrictedSettingsHelp { openAccessSettings(context) }
                                 }
-                                Button(
+                                SetupButton(
                                     enabled = route != null,
                                     onClick = {
                                         if (!state.agreed)
@@ -181,7 +247,7 @@ private fun RequiredAccessScreen(
                                         stringResource(R.string.app_name),
                                     )
                                 )
-                                Button(
+                                SetupButton(
                                     onClick = { openBatteryUnrestrictedSettings(context) },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
@@ -209,6 +275,23 @@ private fun RequiredAccessScreen(
 }
 
 @Composable
+private fun SetupButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = Blue, contentColor = Color.White),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+        content = content,
+    )
+}
+
+@Composable
 private fun NotificationStep(prefs: SharedPreferences, onCheck: () -> Unit) {
     val context = LocalContext.current
     var requested by remember {
@@ -224,7 +307,7 @@ private fun NotificationStep(prefs: SharedPreferences, onCheck: () -> Unit) {
     Text(stringResource(R.string.setup_notifications_why))
     if (!ask)
         Text(stringResource(R.string.setup_notifications_steps, stringResource(R.string.app_name)))
-    Button(
+    SetupButton(
         onClick = {
             if (ask) {
                 requested = true

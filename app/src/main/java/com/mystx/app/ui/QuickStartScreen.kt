@@ -11,7 +11,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -782,10 +781,7 @@ private fun ShortcutDemo(prefs: SharedPreferences, prefix: String) {
             "im running late can we meet at 3? $selected".trimEnd(),
             style = MaterialTheme.typography.bodyLarge,
         )
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        ChipRows {
             examples.keys.forEach { code ->
                 val trigger = prefix + code
                 FilterChip(selected == trigger, { selected = trigger }, label = { Text(trigger) })
@@ -804,10 +800,7 @@ private fun ShortcutDemo(prefs: SharedPreferences, prefix: String) {
     }
     MystCard {
         Text("Quick Explain language", style = MaterialTheme.typography.titleMedium)
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        ChipRows {
             listOf("English", "Tenglish", "Telugu", "Hindi", "Hinglish", "Tamil", "Tanglish")
                 .forEach { name ->
                     FilterChip(

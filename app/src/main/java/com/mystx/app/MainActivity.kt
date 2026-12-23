@@ -535,8 +535,6 @@ fun MystxMainScreen(
                                             section == "studio_from_settings" -> {
                                             CommandStudioScreen(
                                                 store = vm.commandStudioStore,
-                                                globalTemperature =
-                                                    vm.prefs.getFloat(PrefKeys.TEMPERATURE, 0.5f),
                                                 onEditCommand = { cmd ->
                                                     studioSubScreen = "editor_${cmd.id}"
                                                 },
@@ -549,8 +547,6 @@ fun MystxMainScreen(
                                         homeTab == Tab.Commands -> {
                                             CommandStudioScreen(
                                                 store = vm.commandStudioStore,
-                                                globalTemperature =
-                                                    vm.prefs.getFloat(PrefKeys.TEMPERATURE, 0.5f),
                                                 onEditCommand = { cmd ->
                                                     studioSubScreen = "editor_${cmd.id}"
                                                 },

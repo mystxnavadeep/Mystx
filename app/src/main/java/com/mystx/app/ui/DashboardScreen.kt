@@ -170,7 +170,17 @@ fun DashboardScreen(
         try {
             liveAppCfg = MystxCloudClient.fetchLiveAppConfig(context)
             val allAnns = MystxCloudClient.fetchAnnouncements()
-            latestAnnouncement = allAnns.firstOrNull { it.kind != "popup" } ?: allAnns.firstOrNull()
+            // The update gate handles required upgrades separately. Don't advertise an
+            // older build or repeat a dismissed popup in the Home feed.
+            latestAnnouncement =
+                allAnns.firstOrNull {
+                    when (it.kind.lowercase(Locale.ROOT)) {
+                        "popup" -> false
+                        "update",
+                        "force_update" -> it.minVersionCode > com.mystx.app.BuildConfig.VERSION_CODE
+                        else -> true
+                    }
+                }
             val popup =
                 allAnns.firstOrNull {
                     (it.kind == "popup" || it.kind == "banner_popup") &&
@@ -357,6 +367,7 @@ fun DashboardScreen(
                 Text("  Guide")
             }
         }
+        Spacer(Modifier.height(8.dp))
         val drift =
             if (active) {
                 val motion = rememberInfiniteTransition(label = "Active")
@@ -378,7 +389,36 @@ fun DashboardScreen(
                             else listOf(Color(0xFF745327), Color(0xFF323235))
                         )
                     )
-                    if (drift != null)
+                    if (drift != null) {
+                        val glow =
+                            androidx.compose.ui.geometry.Offset(
+                                size.width * (.78f + drift.value * .08f),
+                                size.height * .22f,
+                            )
+                        drawCircle(
+                            Brush.radialGradient(
+                                listOf(Color(0x508DE8FF), Color.Transparent),
+                                glow,
+                                size.width * .38f,
+                            ),
+                            radius = size.width * .38f,
+                            center = glow,
+                        )
+                        drawCircle(
+                            Brush.radialGradient(
+                                listOf(Color.Transparent, Color(0x557DDFFF), Color.Transparent),
+                                glow,
+                                size.width * .24f,
+                            ),
+                            radius = size.width * .48f,
+                            center =
+                                androidx.compose.ui.geometry.Offset(
+                                    size.width * .55f,
+                                    size.height * 1.12f,
+                                ),
+                            style =
+                                androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
+                        )
                         drawRect(
                             Brush.radialGradient(
                                 listOf(Color(0x554EC9FF), Color.Transparent),
@@ -389,6 +429,7 @@ fun DashboardScreen(
                                 size.width * .55f,
                             )
                         )
+                    }
                 }
                 .padding(19.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -528,6 +569,7 @@ fun DashboardScreen(
         val isZombieMalfunction =
             isServiceEnabled && !typingPaused && !AssistantService.isConnectedLive
         if (isZombieMalfunction) {
+            Spacer(Modifier.height(12.dp))
             MystCard {
                 Text(
                     text = "Accessibility Malfunctioning (HyperOS / MIUI)",
@@ -565,11 +607,12 @@ fun DashboardScreen(
         }
 
         if (!batteryUnrestricted || isXiaomiOrPoco()) {
+            Spacer(Modifier.height(12.dp))
             MystCard {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text =
-                            if (isXiaomiOrPoco()) "Xiaomi / POCO HyperOS Keep-Alive"
+                            if (isXiaomiOrPoco()) "Keep shortcuts on · Xiaomi / POCO"
                             else "Prevent Background Stop",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -579,7 +622,10 @@ fun DashboardScreen(
                     Text(
                         text =
                             if (isXiaomiOrPoco()) {
-                                "Enable Autostart, set Battery to No restrictions, and Lock Mystx in Recents so HyperOS/MIUI never shows 'This service is malfunctioning'."
+                                if (batteryUnrestricted)
+                                    "Battery access is ready. Enable Autostart and lock Mystx in Recents to keep shortcuts available."
+                                else
+                                    "Enable Autostart, set Battery to No restrictions, and lock Mystx in Recents."
                             } else {
                                 "Disable battery restriction so Mystx stays active in the background."
                             },
@@ -613,6 +659,7 @@ fun DashboardScreen(
 
         // Killed service warning banner (only when needed)
         if (showKilledBanner) {
+            Spacer(Modifier.height(12.dp))
             MystCard {
                 Text(
                     text = stringResource(R.string.dashboard_service_killed_title),
@@ -723,6 +770,7 @@ fun DashboardScreen(
             }
         }
         latestAnnouncement?.let { ann ->
+            Spacer(Modifier.height(12.dp))
             MystCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -731,11 +779,12 @@ fun DashboardScreen(
                 ) {
                     Text(
                         ann.title,
+                        modifier = Modifier.weight(1f).padding(end = 10.dp),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                    MystPill(text = ann.kind.uppercase())
+                    MystPill(text = if (ann.kind.endsWith("update")) "Update" else "News")
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -791,6 +840,7 @@ fun DashboardScreen(
             )
         }
 
+        Spacer(Modifier.height(12.dp))
         // Sleek compact 7-day activity chart with subtle day tracks
         MystCard {
             Row(
