@@ -13,7 +13,7 @@ android {
     defaultConfig {
         applicationId = "com.mystx.app"
         minSdk = 23
-        targetSdk = 36
+        targetSdk = 37
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("versionName") as String?) ?: "$baseVersion-dev"
         buildConfigField("boolean", "ENABLE_UPDATER", (project.findProperty("playStore") == null).toString())
@@ -92,6 +92,9 @@ android {
         create("preview") {
             initWith(getByName("release"))
             applicationIdSuffix = ".preview"
+            if (!file("src/preview/google-services.json").isFile) {
+                resValue("string", "default_web_client_id", "")
+            }
             buildConfigField("boolean", "ENABLE_UPDATER", "false")
             buildConfigField("boolean", "UNITY_TEST_MODE", "true")
             versionNameSuffix = "-preview"
@@ -103,9 +106,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions { unitTests.isIncludeAndroidResources = true }
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
     dependenciesInfo {
         includeInApk = false
@@ -145,38 +150,62 @@ kotlin {
 }
 
 dependencies {
-    implementation("androidx.webkit:webkit:1.11.0")
-    implementation("androidx.core:core-ktx:1.19.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation(platform("androidx.compose:compose-bom:2026.06.01"))
+    implementation("androidx.webkit:webkit") {
+        version { strictly("1.15.0") }
+        because("The 1.18.0 release requires API 24. Mystx supports API 23.")
+    }
+    implementation("androidx.core:core-ktx") {
+        version { strictly("1.19.0") }
+        because("The 1.20.0 release requires API 24. Mystx supports API 23.")
+    }
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation(platform(create("androidx.compose:compose-bom") {
+        version { strictly("2026.06.01") }
+        because("The 2026.12.00 release requires API 24. Mystx supports API 23.")
+    }))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.navigation:navigation-compose:2.9.8")
+    implementation("androidx.navigation:navigation-compose") {
+        version { strictly("2.9.8") }
+        because("The 2.10.2 release requires API 24. Mystx supports API 23.")
+    }
     implementation("com.google.android.material:material:1.14.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.work:work-runtime:2.11.2")
-    implementation("androidx.startup:startup-runtime:1.1.1")
+    implementation("androidx.work:work-runtime") {
+        version { strictly("2.11.2") }
+        because("WorkManager 2.12 requires API 24. Mystx also supports Android 6 (API 23).")
+    }
+    implementation("androidx.startup:startup-runtime:1.2.0")
 
-    implementation(platform("com.google.firebase:firebase-bom:33.12.0"))
+    implementation(platform(create("com.google.firebase:firebase-bom") {
+        version { strictly("34.7.0") }
+        because("The 35.3.0 release requires API 24. Mystx supports API 23.")
+    }))
     implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
-    implementation("androidx.credentials:credentials:1.5.0")
-    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
-    implementation("com.unity3d.ads:unity-ads:4.16.2")
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid") {
+        version { strictly("1.1.1") }
+        because("The 1.2.1 release requires API 24. Mystx supports API 23.")
+    }
+    implementation("com.unity3d.ads:unity-ads:4.22.0")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("org.robolectric:robolectric") {
+        version { strictly("4.16.1") }
+        because("The minimum SDK tests need the API 23 runtime removed in newer Robolectric versions.")
+    }
     testImplementation("androidx.test:core-ktx:1.7.0")
 }
 

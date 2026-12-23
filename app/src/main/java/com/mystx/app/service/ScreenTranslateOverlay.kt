@@ -1,5 +1,8 @@
 package com.mystx.app.service
 
+import androidx.core.graphics.toColorInt
+import androidx.core.net.toUri
+import androidx.core.content.edit
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -94,7 +97,7 @@ class ScreenTranslateOverlay(
         prefs.getString(KEY_TARGET_LANG, "Tenglish") ?: "Tenglish"
 
     private fun saveLanguage(lang: String) {
-        prefs.edit().putString(KEY_TARGET_LANG, lang).apply()
+        prefs.edit { putString(KEY_TARGET_LANG, lang) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -240,7 +243,7 @@ class ScreenTranslateOverlay(
 
                     val bubble = TextView(context).apply {
                         text = translated
-                        setTextColor(Color.parseColor("#FFFFFF"))
+                        setTextColor("#FFFFFF".toColorInt())
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         typeface = Typeface.DEFAULT_BOLD
                         background = pillBg("#F51C1C1E", 12, "#CC0A84FF")
@@ -277,7 +280,7 @@ class ScreenTranslateOverlay(
                 header.addView(
                     TextView(context).apply {
                         text = title
-                        setTextColor(Color.parseColor("#64D2FF"))
+                        setTextColor("#64D2FF".toColorInt())
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         typeface = Typeface.DEFAULT_BOLD
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -286,8 +289,8 @@ class ScreenTranslateOverlay(
                 if (lastCopyText.isNotBlank()) {
                     header.addView(
                         TextView(context).apply {
-                            text = "Copy All"
-                            setTextColor(Color.parseColor("#64D2FF"))
+                            text = context.getString(com.mystx.app.R.string.overlay_copy_all)
+                            setTextColor("#64D2FF".toColorInt())
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                             typeface = Typeface.DEFAULT_BOLD
                             background = pillBg("#263849", 10, "#4D0A84FF")
@@ -302,8 +305,8 @@ class ScreenTranslateOverlay(
                 }
                 header.addView(
                     TextView(context).apply {
-                        text = "Hide"
-                        setTextColor(Color.parseColor("#AEAEB2"))
+                        text = context.getString(com.mystx.app.R.string.overlay_hide)
+                        setTextColor("#AEAEB2".toColorInt())
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         typeface = Typeface.DEFAULT_BOLD
                         setPadding(dp(12), dp(3), dp(4), dp(3))
@@ -356,8 +359,8 @@ class ScreenTranslateOverlay(
                 gravity = Gravity.CENTER_VERTICAL
             }
             val titlePill = TextView(context).apply {
-                text = "Mystx Super Lens"
-                setTextColor(Color.parseColor("#FFFFFF"))
+                text = context.getString(com.mystx.app.R.string.overlay_lens_name)
+                setTextColor("#FFFFFF".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 background = pillBg("#F21C1C1E", 20, "#990A84FF")
@@ -368,7 +371,7 @@ class ScreenTranslateOverlay(
             val scriptButton = TextView(context).apply {
                 text = if (activeScript == OcrScript.DEVANAGARI) "Read: Hindi" else "Read: Latin"
                 contentDescription = "OCR reading script. Tap to switch Latin and Hindi."
-                setTextColor(Color.parseColor("#64D2FF"))
+                setTextColor("#64D2FF".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 background = pillBg("#F21C1C1E", 16, "#990A84FF")
@@ -436,18 +439,18 @@ class ScreenTranslateOverlay(
                 copyButton?.isEnabled = !value && (!directExtract() || lastCopyText.isNotBlank())
                 primaryBtn.isEnabled = true
                 primaryBtn.text = if (value) "Cancel" else if (directExtract()) {
-                    if (cropView.hasRecognizedText()) "Select all" else "Scan screen"
+                    if (cropView.hasRecognizedText()) context.getString(com.mystx.app.R.string.overlay_select_all) else "Scan screen"
                 } else activeMode.actionLabel
             }
 
             scriptButton.setOnClickListener {
                 activeScript = if (activeScript == OcrScript.LATIN) OcrScript.DEVANAGARI else OcrScript.LATIN
-                prefs.edit().putString(KEY_OCR_SCRIPT, activeScript.preferenceValue).apply()
+                prefs.edit { putString(KEY_OCR_SCRIPT, activeScript.preferenceValue) }
                 scriptButton.text = if (activeScript == OcrScript.DEVANAGARI) "Read: Hindi" else "Read: Latin"
                 clearResults()
                 cropView.clearRecognizedBlocks()
                 primaryBtn.text = activeMode.actionLabel
-                titlePill.text = "Mystx Super Lens"
+                titlePill.text = context.getString(com.mystx.app.R.string.overlay_lens_name)
                 if (directExtract()) requestAction(LensMode.EXTRACT, false)
             }
 
@@ -456,11 +459,11 @@ class ScreenTranslateOverlay(
                     lastCopyText = cropView.selectedText()
                     copyButton?.isEnabled = lastCopyText.isNotBlank() && !processing
                     titlePill.text = if (lastCopyText.isBlank()) "Tap or drag text" else "Text selected"
-                    primaryBtn.text = "Select all"
+                    primaryBtn.text = context.getString(com.mystx.app.R.string.overlay_select_all)
                 } else {
                     clearResults()
                     primaryBtn.text = activeMode.actionLabel
-                    titlePill.text = "Mystx Super Lens"
+                    titlePill.text = context.getString(com.mystx.app.R.string.overlay_lens_name)
                 }
             }
 
@@ -472,14 +475,14 @@ class ScreenTranslateOverlay(
                         16,
                         if (sel) "#0A84FF" else "#590A84FF"
                     )
-                    tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#FFFFFF"))
+                    tv.setTextColor(if (sel) Color.WHITE else "#FFFFFF".toColorInt())
                 }
                 langScroll.visibility = if (activeMode == LensMode.TRANSLATE || activeMode == LensMode.REPLY) {
                     View.VISIBLE
                 } else View.GONE
                 if (!hasActiveResult) {
                     primaryBtn.text = if (directExtract()) {
-                        if (cropView.hasRecognizedText()) "Select all" else "Scan screen"
+                        if (cropView.hasRecognizedText()) context.getString(com.mystx.app.R.string.overlay_select_all) else "Scan screen"
                     } else activeMode.actionLabel
                 }
                 copyButton?.isEnabled = !processing && (!directExtract() || lastCopyText.isNotBlank())
@@ -501,7 +504,7 @@ class ScreenTranslateOverlay(
                             clearResults()
                             cropView.setTextSelectionMode(directExtract())
                             cropView.clearRecognizedBlocks()
-                            titlePill.text = "Mystx Super Lens"
+                            titlePill.text = context.getString(com.mystx.app.R.string.overlay_lens_name)
                             refreshModeUi()
                             root.post { refreshViewport() }
                             if (directExtract()) requestAction(LensMode.EXTRACT, false)
@@ -522,7 +525,7 @@ class ScreenTranslateOverlay(
                         14,
                         if (selected) "#0A84FF" else "#4D0A84FF"
                     )
-                    tv.setTextColor(if (selected) Color.WHITE else Color.parseColor("#FFFFFF"))
+                    tv.setTextColor(if (selected) Color.WHITE else "#FFFFFF".toColorInt())
                 }
             }
 
@@ -541,7 +544,7 @@ class ScreenTranslateOverlay(
                         saveLanguage(lang)
                         clearResults()
                         primaryBtn.text = activeMode.actionLabel
-                        titlePill.text = "Mystx Super Lens"
+                        titlePill.text = context.getString(com.mystx.app.R.string.overlay_lens_name)
                         refreshLangButtons()
                     }
                 }
@@ -593,7 +596,7 @@ class ScreenTranslateOverlay(
                                     // Keep the screenshot visible instead of covering it with a result sheet.
                                     lastCopyText = ""
                                     copyButton?.isEnabled = false
-                                    primaryBtn.text = "Select all"
+                                    primaryBtn.text = context.getString(com.mystx.app.R.string.overlay_select_all)
                                     titlePill.text = if (result.fromScreenText) "Select app text" else "Tap or drag text"
                                 } else {
                                 lastCopyText = result.text
@@ -605,13 +608,13 @@ class ScreenTranslateOverlay(
                                     renderCompactSheet(title) { col ->
                                         col.addView(TextView(context).apply {
                                             text = result.text
-                                            setTextColor(Color.parseColor("#FFFFFF"))
+                                            setTextColor("#FFFFFF".toColorInt())
                                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                                             setLineSpacing(dp(3).toFloat(), 1f)
                                         })
                                     }
-                                    primaryBtn.text = "↺ Select Again"
-                                    titlePill.text = "Text ready · Copy"
+                                    primaryBtn.text = context.getString(com.mystx.app.R.string.overlay_select_again)
+                                    titlePill.text = context.getString(com.mystx.app.R.string.overlay_copy_text_ready)
                                 }
                                 }
                             }
@@ -624,13 +627,13 @@ class ScreenTranslateOverlay(
                                     renderCompactSheet("Full translation · " + requestedLanguage) { col ->
                                         col.addView(TextView(context).apply {
                                             text = lastCopyText
-                                            setTextColor(Color.parseColor("#FFFFFF"))
+                                            setTextColor("#FFFFFF".toColorInt())
                                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                                         })
                                     }
                                 }
-                                primaryBtn.text = "↺ Select Again"
-                                titlePill.text = "Translated ($activeLang) · Tap text to copy"
+                                primaryBtn.text = context.getString(com.mystx.app.R.string.overlay_select_again)
+                                titlePill.text = context.getString(com.mystx.app.R.string.overlay_translated, activeLang)
                             }
                             is LensResult.TextCard -> {
                                 lastCopyText = result.body
@@ -638,13 +641,13 @@ class ScreenTranslateOverlay(
                                     col.addView(
                                         TextView(context).apply {
                                             text = result.body
-                                            setTextColor(Color.parseColor("#FFFFFF"))
+                                            setTextColor("#FFFFFF".toColorInt())
                                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                                             setLineSpacing(dp(3).toFloat(), 1f)
                                         }
                                     )
                                 }
-                                primaryBtn.text = "↺ Select Again"
+                                primaryBtn.text = context.getString(com.mystx.app.R.string.overlay_select_again)
                                 titlePill.text = result.title
                             }
                             is LensResult.ReplyOptions -> {
@@ -653,8 +656,8 @@ class ScreenTranslateOverlay(
                                     result.replies.forEach { reply ->
                                         col.addView(
                                             TextView(context).apply {
-                                                text = "💬  $reply"
-                                                setTextColor(Color.parseColor("#FFFFFF"))
+                                                text = context.getString(com.mystx.app.R.string.overlay_suggested_reply, reply)
+                                                setTextColor("#FFFFFF".toColorInt())
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                                                 background = pillBg("#2C2C2E", 12, "#660A84FF")
                                                 setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -672,14 +675,14 @@ class ScreenTranslateOverlay(
                                         )
                                     }
                                 }
-                                primaryBtn.text = "↺ Select Again"
-                                titlePill.text = "Tap any reply to copy"
+                                primaryBtn.text = context.getString(com.mystx.app.R.string.overlay_select_again)
+                                titlePill.text = context.getString(com.mystx.app.R.string.overlay_copy_reply)
                             }
                             is LensResult.QrResults -> {
                                 lastCopyText = result.items.firstOrNull()?.rawValue.orEmpty()
                                 renderCompactSheet("Scanned QR / Links (${result.items.size})") { col ->
                                     result.items.forEach { qr ->
-                                        val parsedUri = runCatching { Uri.parse(qr.rawValue) }.getOrNull()
+                                        val parsedUri = runCatching { qr.rawValue.toUri() }.getOrNull()
                                         val isCleartextHttp = qr.rawValue.startsWith("http://", ignoreCase = true)
                                         val isUpi = qr.rawValue.startsWith("upi://", ignoreCase = true)
                                         val detailHint = when {
@@ -700,8 +703,8 @@ class ScreenTranslateOverlay(
                                         }
                                         row.addView(
                                             TextView(context).apply {
-                                                text = "${qr.displayLabel} · $detailHint"
-                                                setTextColor(if (isCleartextHttp) Color.parseColor("#FF9F0A") else Color.parseColor("#64D2FF"))
+                                                text = context.getString(com.mystx.app.R.string.overlay_qr_details, qr.displayLabel, detailHint)
+                                                setTextColor(if (isCleartextHttp) "#FF9F0A".toColorInt() else "#64D2FF".toColorInt())
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                                                 typeface = Typeface.DEFAULT_BOLD
                                             }
@@ -709,7 +712,7 @@ class ScreenTranslateOverlay(
                                         row.addView(
                                             TextView(context).apply {
                                                 text = qr.rawValue
-                                                setTextColor(Color.parseColor("#FFFFFF"))
+                                                setTextColor("#FFFFFF".toColorInt())
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                                             }
                                         )
@@ -719,8 +722,8 @@ class ScreenTranslateOverlay(
                                         }
                                         actions.addView(
                                             TextView(context).apply {
-                                                text = "Copy"
-                                                setTextColor(Color.parseColor("#FFFFFF"))
+                                                text = context.getString(com.mystx.app.R.string.overlay_copy)
+                                                setTextColor("#FFFFFF".toColorInt())
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                                                 typeface = Typeface.DEFAULT_BOLD
                                                 background = pillBg("#2C2C2E", 10, "#4D0A84FF")
@@ -748,7 +751,7 @@ class ScreenTranslateOverlay(
                                                     ).apply { marginStart = dp(8) }
                                                     setOnClickListener {
                                                         try {
-                                                            val i = Intent(Intent.ACTION_VIEW, Uri.parse(qr.rawValue)).apply {
+                                                            val i = Intent(Intent.ACTION_VIEW, qr.rawValue.toUri()).apply {
                                                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                             }
                                                             context.startActivity(i)
@@ -764,19 +767,19 @@ class ScreenTranslateOverlay(
                                         col.addView(row)
                                     }
                                 }
-                                primaryBtn.text = "↺ Scan Again"
-                                titlePill.text = "QR / Link Found"
+                                primaryBtn.text = context.getString(com.mystx.app.R.string.overlay_scan_again)
+                                titlePill.text = context.getString(com.mystx.app.R.string.overlay_scan_found)
                             }
                             is LensResult.Error -> {
                                 primaryBtn.text = if (fullScreen) "Scan screen" else activeMode.actionLabel
-                                titlePill.text = if (fullScreen) "Scan failed · Retry" else "Mystx Super Lens"
+                                titlePill.text = if (fullScreen) "Scan failed · Retry" else context.getString(com.mystx.app.R.string.overlay_lens_name)
                                 Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
                             }
                         }
                         } catch (_: Throwable) {
                             setProcessing(false)
                             primaryBtn.text = activeMode.actionLabel
-                            titlePill.text = "Mystx Super Lens"
+                            titlePill.text = context.getString(com.mystx.app.R.string.overlay_lens_name)
                             Toast.makeText(context, "Could not render selection — try a smaller area", Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -788,22 +791,22 @@ class ScreenTranslateOverlay(
                     ++requestSerial
                     onCancelAction()
                     setProcessing(false)
-                    titlePill.text = "Cancelled · selection kept"
+                    titlePill.text = context.getString(com.mystx.app.R.string.overlay_selection_kept)
                 } else if (directExtract() && cropView.hasRecognizedText()) {
                     cropView.selectAllText()
                 } else if (hasActiveResult) {
                     clearResults()
                     primaryBtn.text = activeMode.actionLabel
-                    titlePill.text = "Mystx Super Lens"
+                    titlePill.text = context.getString(com.mystx.app.R.string.overlay_lens_name)
                 } else {
                     requestAction(activeMode, false)
                 }
             }
 
             val copyBtn = TextView(context).apply {
-                text = "Copy"
+                text = context.getString(com.mystx.app.R.string.overlay_copy)
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#FFFFFF"))
+                setTextColor("#FFFFFF".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 background = pillBg("#F21C1C1E", 24, "#800A84FF")
@@ -828,9 +831,9 @@ class ScreenTranslateOverlay(
             copyBtn.isEnabled = !directExtract()
 
             val closeBtn = TextView(context).apply {
-                text = "Close"
+                text = context.getString(com.mystx.app.R.string.overlay_close)
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#AEAEB2"))
+                setTextColor("#AEAEB2".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 background = pillBg("#2C2C2E", 24, "#66AEAEB2")
@@ -871,7 +874,7 @@ class ScreenTranslateOverlay(
                 listOfNotNull(frozenPreview, cropView).forEach { child ->
                     val old = child.layoutParams as FrameLayout.LayoutParams
                     if (old.width != targetW || old.height != targetH || old.leftMargin != x || old.topMargin != y) {
-                        child.layoutParams = FrameLayout.LayoutParams(targetW, targetH, Gravity.TOP or Gravity.LEFT).apply {
+                        child.layoutParams = FrameLayout.LayoutParams(targetW, targetH, Gravity.TOP or Gravity.getAbsoluteGravity(Gravity.START, View.LAYOUT_DIRECTION_LTR)).apply {
                             leftMargin = x
                             topMargin = y
                         }
@@ -951,9 +954,9 @@ class ScreenTranslateOverlay(
 
     private fun pillBg(bgHex: String, radiusDp: Int, borderHex: String): GradientDrawable =
         GradientDrawable().apply {
-            setColor(Color.parseColor(bgHex))
+            setColor(bgHex.toColorInt())
             cornerRadius = dp(radiusDp).toFloat()
-            setStroke(dp(1), Color.parseColor(borderHex))
+            setStroke(dp(1), borderHex.toColorInt())
         }
 
     private fun dp(value: Int): Int =
@@ -977,12 +980,12 @@ class ScreenTranslateOverlay(
         private val textSelection = LensTextSelection()
         private var selectingText = false
         private val availableTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#7034D399")
+            color = "#7034D399".toColorInt()
             style = Paint.Style.STROKE
             strokeWidth = dp(1).coerceAtLeast(1).toFloat()
         }
         private val selectedTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#8059A5FF")
+            color = "#8059A5FF".toColorInt()
         }
 
         fun setTextSelectionMode(enabled: Boolean) {
@@ -1010,13 +1013,13 @@ class ScreenTranslateOverlay(
         private var lastX = 0f
         private var lastY = 0f
 
-        private val dimPaint = Paint().apply { color = Color.parseColor("#99000000") }
+        private val dimPaint = Paint().apply { color = "#99000000".toColorInt() }
         private val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         }
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color.parseColor("#66FFFFFF")
+            color = "#66FFFFFF".toColorInt()
             strokeWidth = dp(1).toFloat()
         }
         private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1027,33 +1030,35 @@ class ScreenTranslateOverlay(
         }
         private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#3834D399")
+            color = "#3834D399".toColorInt()
         }
 
         init {
             setLayerType(LAYER_TYPE_SOFTWARE, null)
         }
 
-        fun getCropRect(): Rect {
+        fun getCropRect(out: Rect = Rect()): Rect {
             val sx = sourceWidth.coerceAtLeast(1).toFloat() / width.coerceAtLeast(1)
             val sy = sourceHeight.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1)
-            return Rect(
+            out.set(
                 kotlin.math.floor(crop.left * sx).toInt().coerceIn(0, sourceWidth),
                 kotlin.math.floor(crop.top * sy).toInt().coerceIn(0, sourceHeight),
                 kotlin.math.ceil(crop.right * sx).toInt().coerceIn(0, sourceWidth),
                 kotlin.math.ceil(crop.bottom * sy).toInt().coerceIn(0, sourceHeight)
             )
+            return out
         }
 
-        fun mapBoundsToView(bounds: Rect): Rect {
+        fun mapBoundsToView(bounds: Rect, out: Rect = Rect()): Rect {
             val sx = width.toFloat() / sourceWidth.coerceAtLeast(1)
             val sy = height.toFloat() / sourceHeight.coerceAtLeast(1)
-            return Rect(
+            out.set(
                 kotlin.math.floor(bounds.left * sx).toInt(),
                 kotlin.math.floor(bounds.top * sy).toInt(),
                 kotlin.math.ceil(bounds.right * sx).toInt(),
                 kotlin.math.ceil(bounds.bottom * sy).toInt()
             )
+            return out
         }
 
         fun showRecognizedBlocks(result: List<ScreenTextBlock>) {
@@ -1088,11 +1093,16 @@ class ScreenTranslateOverlay(
                 .sortedWith(compareBy<ScreenTextBlock> { it.bounds.top / 24 }.thenBy { it.bounds.left })
         }
 
+        private val drawBounds = Rect()
+        private val drawCrop = Rect()
+        private val highlightBounds = RectF()
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             if (textSelectionMode) {
                 textSelection.units.forEachIndexed { index, unit ->
-                    val rect = RectF(mapBoundsToView(unit.bounds))
+                    val rect = highlightBounds
+                    rect.set(mapBoundsToView(unit.bounds, drawBounds))
                     canvas.drawRoundRect(rect, dp(3).toFloat(), dp(3).toFloat(),
                         if (textSelection.isSelected(index)) selectedTextPaint else availableTextPaint)
                 }
@@ -1101,11 +1111,12 @@ class ScreenTranslateOverlay(
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
             canvas.drawRoundRect(crop, cornerRadius, cornerRadius, clearPaint)
 
-            val cropInt = getCropRect()
+            val cropInt = getCropRect(drawCrop)
             displayedBlocks.forEach { b ->
                 if (isBlockInsideCrop(cropInt, b.bounds)) {
-                    val viewBounds = mapBoundsToView(b.bounds)
-                    val clipped = RectF(
+                    val viewBounds = mapBoundsToView(b.bounds, drawBounds)
+                    val clipped = highlightBounds
+                    clipped.set(
                         viewBounds.left.toFloat().coerceAtLeast(crop.left),
                         viewBounds.top.toFloat().coerceAtLeast(crop.top),
                         viewBounds.right.toFloat().coerceAtMost(crop.right),

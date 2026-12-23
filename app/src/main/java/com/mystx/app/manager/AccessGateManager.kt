@@ -1,5 +1,6 @@
 package com.mystx.app.manager
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -134,43 +135,44 @@ object AccessGateManager {
         // Checkpoint a timed plan before deactivation. Its last-expiry tombstone remains
         // after sign-out or a cached false status, preventing false→true clock resurrection.
         if (p.getBoolean(KEY_IS_PRO, false) && previousExpiry > 0L) snapshot(context)
-        val editor = p.edit().putBoolean(KEY_IS_PRO, accepted).putLong(KEY_PRO_EXPIRES_AT, expiry)
-        val timedExpiry = expiresAtMillis.takeIf { it > 0L } ?: retainedExpiry
-        if (timedExpiry > 0L) {
-            val now = readTime(context)
-            val stored = if (retainedExpiry > 0L) readLease(p, PRO_PREFIX, retainedExpiry) else null
-            val decision = stored?.let { AccessTimePolicy.evaluate(it, now) }
-            val verifiedRemaining = serverNow?.let {
-                ProExpiryPolicy.verifiedRemainingMs(timedExpiry, it, now.wallMs)
+        p.edit {
+            putBoolean(KEY_IS_PRO, accepted).putLong(KEY_PRO_EXPIRES_AT, expiry)
+            val timedExpiry = expiresAtMillis.takeIf { it > 0L } ?: retainedExpiry
+            if (timedExpiry > 0L) {
+                val now = readTime(context)
+                val stored = if (retainedExpiry > 0L) readLease(p, PRO_PREFIX, retainedExpiry) else null
+                val decision = stored?.let { AccessTimePolicy.evaluate(it, now) }
+                val verifiedRemaining = serverNow?.let {
+                    ProExpiryPolicy.verifiedRemainingMs(timedExpiry, it, now.wallMs)
+                }
+                val lease = if (verifiedRemaining != null && expiresAtMillis == timedExpiry) {
+                    TimedAccessLease(timedExpiry, verifiedRemaining, now)
+                } else if (decision != null) {
+                    // A different cached expiry also cannot replenish the old budget. A fresh
+                    // verified profile will apply a genuine renewal, including a later expiry.
+                    if (retainedExpiry == timedExpiry) decision.checkpoint else TimedAccessLease(
+                        timedExpiry,
+                        minOf(decision.remainingMs, (timedExpiry - now.wallMs).coerceAtLeast(0L)),
+                        now
+                    )
+                } else AccessTimePolicy.start(timedExpiry, now, Long.MAX_VALUE)
+                val verificationRequired = if (serverNow != null && expiresAtMillis == timedExpiry) {
+                    // If the local clock is already beyond a server-active plan, ask the user
+                    // to correct it and refresh again instead of treating the account as free.
+                    accepted && verifiedRemaining == 0L
+                } else {
+                    (stored != null && p.getBoolean(KEY_PRO_VERIFY, false)) ||
+                        (decision?.clockDiscontinuity == true && decision.remainingMs == 0L) ||
+                        (accepted && retainedExpiry != timedExpiry && lease.remainingAtAnchorMs == 0L &&
+                            timedExpiry > now.wallMs)
+                }
+                putLease(PRO_PREFIX, lease)
+                    .putLong(KEY_PRO_LEASE_EXPIRY, timedExpiry)
+                    .putBoolean(KEY_PRO_VERIFY, verificationRequired)
             }
-            val lease = if (verifiedRemaining != null && expiresAtMillis == timedExpiry) {
-                TimedAccessLease(timedExpiry, verifiedRemaining, now)
-            } else if (decision != null) {
-                // A different cached expiry also cannot replenish the old budget. A fresh
-                // verified profile will apply a genuine renewal, including a later expiry.
-                if (retainedExpiry == timedExpiry) decision.checkpoint else TimedAccessLease(
-                    timedExpiry,
-                    minOf(decision.remainingMs, (timedExpiry - now.wallMs).coerceAtLeast(0L)),
-                    now
-                )
-            } else AccessTimePolicy.start(timedExpiry, now, Long.MAX_VALUE)
-            val verificationRequired = if (serverNow != null && expiresAtMillis == timedExpiry) {
-                // If the local clock is already beyond a server-active plan, ask the user
-                // to correct it and refresh again instead of treating the account as free.
-                accepted && verifiedRemaining == 0L
-            } else {
-                (stored != null && p.getBoolean(KEY_PRO_VERIFY, false)) ||
-                    (decision?.clockDiscontinuity == true && decision.remainingMs == 0L) ||
-                    (accepted && retainedExpiry != timedExpiry && lease.remainingAtAnchorMs == 0L &&
-                        timedExpiry > now.wallMs)
-            }
-            editor.putLease(PRO_PREFIX, lease)
-                .putLong(KEY_PRO_LEASE_EXPIRY, timedExpiry)
-                .putBoolean(KEY_PRO_VERIFY, verificationRequired)
+            // A paid record with a genuinely blank paid_until keeps its historical no-expiry
+            // meaning. A malformed nonblank value is rejected by the profile predicate.
         }
-        // A paid record with a genuinely blank paid_until keeps its historical no-expiry
-        // meaning. A malformed nonblank value is rejected by the profile predicate.
-        editor.apply()
         revision.value += 1L
     }
 
@@ -179,11 +181,11 @@ object AccessGateManager {
         val now = readTime(context)
         val expiry = now.wallMs + PASS_DURATION_MS
         val lease = AccessTimePolicy.start(expiry, now, PASS_DURATION_MS)
-        prefs(context).edit()
-            .putLong(KEY_PASS_WALL_EXPIRY, expiry)
-            .putLong(KEY_PASS_ELAPSED_EXPIRY, now.elapsedMs + PASS_DURATION_MS)
-            .putLease(PASS_PREFIX, lease)
-            .apply()
+        prefs(context).edit {
+                putLong(KEY_PASS_WALL_EXPIRY, expiry)
+                .putLong(KEY_PASS_ELAPSED_EXPIRY, now.elapsedMs + PASS_DURATION_MS)
+                .putLease(PASS_PREFIX, lease)
+            }
         revision.value += 1L
     }
 

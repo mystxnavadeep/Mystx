@@ -1,5 +1,6 @@
 package com.mystx.app.manager
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.SharedPreferences
 import com.mystx.app.model.MystxFlow
@@ -65,7 +66,7 @@ class MystxFlowStore(context: Context) {
     private fun ensureSeeded() {
         if (!prefs.getBoolean(KEY_SEEDED, false)) {
             saveAll(defaultStarterFlows())
-            prefs.edit().putBoolean(KEY_SEEDED, true).apply()
+            prefs.edit { putBoolean(KEY_SEEDED, true) }
         }
     }
 
@@ -139,6 +140,6 @@ class MystxFlowStore(context: Context) {
     private fun saveAll(flows: List<MystxFlow>) {
         val arr = JSONArray()
         flows.forEach { arr.put(it.toJson()) }
-        prefs.edit().putString(KEY_FLOWS_JSON, arr.toString()).apply()
+        prefs.edit { putString(KEY_FLOWS_JSON, arr.toString()) }
     }
 }

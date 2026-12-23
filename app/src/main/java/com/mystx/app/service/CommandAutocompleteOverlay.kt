@@ -209,13 +209,13 @@ class CommandAutocompleteOverlay(
         var touchStartRawX = 0f
         var touchStartRawY = 0f
 
-        val dragHandle = TextView(context).apply {
+        val dragHandle = DragHandle(context).apply {
             text = "⋮"
             setTextColor(0xB3FFFFFF.toInt())
             textSize = 18f
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(6), dp(6), dp(6))
-            contentDescription = "Drag command bar"
+            contentDescription = context.getString(com.mystx.app.R.string.overlay_drag_bar)
         }
 
         // Right close button so the bar can always be dismissed cleanly
@@ -254,12 +254,12 @@ class CommandAutocompleteOverlay(
         }
 
         val capsule = object : FrameLayout(context) {
-            override fun onTouchEvent(event: MotionEvent?): Boolean {
-                if (event?.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
                     dismissAnimated()
                     return true
                 }
-                return super.onTouchEvent(event)
+                return super.dispatchTouchEvent(event)
             }
         }.apply {
             background = GradientDrawable().apply {
@@ -284,10 +284,22 @@ class CommandAutocompleteOverlay(
             )
         }
 
-        dragHandle.setOnTouchListener { _, event ->
+        val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        var dragging = false
+        dragHandle.setOnClickListener {
+            // A tap or accessibility click returns the capsule to its default position.
+            userDraggedPosition = null
+            val reset = computeLayoutParams(anchorTopPx)
+            if (capsule.isAttachedToWindow) {
+                wm.updateViewLayout(capsule, reset)
+                currentParams = reset
+            }
+        }
+        dragHandle.setOnTouchListener { handle, event ->
             val p = currentParams ?: return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    dragging = false
                     dragStartX = p.x
                     dragStartY = p.y
                     touchStartRawX = event.rawX
@@ -298,6 +310,10 @@ class CommandAutocompleteOverlay(
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dm = context.resources.displayMetrics
+                    if (!dragging) {
+                        dragging = kotlin.math.hypot(event.rawX - touchStartRawX, event.rawY - touchStartRawY) > slop
+                        if (!dragging) return@setOnTouchListener true
+                    }
                     val newX = (dragStartX + (event.rawX - touchStartRawX).toInt())
                         .coerceIn(dp(6), (dm.widthPixels - p.width - dp(6)).coerceAtLeast(dp(6)))
                     val newY = (dragStartY + (event.rawY - touchStartRawY).toInt())
@@ -313,6 +329,7 @@ class CommandAutocompleteOverlay(
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!dragging && event.actionMasked == MotionEvent.ACTION_UP) handle.performClick()
                     autoHideRunnable = hideTask
                     handler.postDelayed(hideTask, AUTO_DISMISS_MS)
                     true
@@ -422,4 +439,10 @@ class CommandAutocompleteOverlay(
         private const val PILL_BG_COLOR = 0x26FFFFFF
         private const val PILL_STROKE_COLOR = 0x45FFFFFF
     }
+}
+
+private class DragHandle(context: Context) : androidx.appcompat.widget.AppCompatTextView(
+    android.view.ContextThemeWrapper(context, androidx.appcompat.R.style.Theme_AppCompat)
+) {
+    override fun performClick(): Boolean = super.performClick()
 }

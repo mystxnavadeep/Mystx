@@ -1,5 +1,7 @@
 package com.mystx.app.ui
 
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.core.content.edit
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -160,7 +162,7 @@ fun SettingsScreen(
         mutableStateOf(prefs.getString(PrefKeys.EXPLAIN_LANGUAGE, "Tenglish") ?: "Tenglish")
     }
     var saveLangJob by remember { mutableStateOf<Job?>(null) }
-    var temperature by remember { mutableStateOf(prefs.getFloat(PrefKeys.TEMPERATURE, 0.5f)) }
+    var temperature by remember { mutableFloatStateOf(prefs.getFloat(PrefKeys.TEMPERATURE, 0.5f)) }
     var failoverEnabled by remember {
         mutableStateOf(prefs.getBoolean(PrefKeys.FAILOVER_ENABLED, false))
     }
@@ -399,7 +401,7 @@ fun SettingsScreen(
                                 "Provider & model" -> Icons.Default.Tune
                                 "Command Studio" -> Icons.Default.Code
                                 "Language & backup" -> Icons.Default.Translate
-                                "Guide" -> Icons.Default.HelpOutline
+                                "Guide" -> Icons.AutoMirrored.Filled.HelpOutline
                                 else -> Icons.Default.Info
                             }
                         val label =
@@ -450,13 +452,13 @@ fun SettingsScreen(
                 "Appearance" ->
                     Segments(listOf("Dark", "Light"), if (light) 1 else 0) {
                         prefs
-                            .edit()
-                            .putString(
-                                PrefKeys.APP_UI_STYLE,
-                                if (it == 0) MystUiStyle.LIQUID_GLASS.key
-                                else MystUiStyle.WARM_EDITORIAL.key,
-                            )
-                            .apply()
+                            .edit {
+                                putString(
+                                    PrefKeys.APP_UI_STYLE,
+                                    if (it == 0) MystUiStyle.LIQUID_GLASS.key
+                                    else MystUiStyle.WARM_EDITORIAL.key,
+                                )
+                            }
                     }
                 "Writing & tone" -> WritingSettings(prefs)
                 "Sharing & history" -> PrivacyControls(prefs, sharingOnly = true)
@@ -511,10 +513,10 @@ fun SettingsScreen(
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         providerType = ProviderType.GEMINI
                                         prefs
-                                            .edit()
-                                            .putString(PrefKeys.PROVIDER_TYPE, ProviderType.GEMINI)
-                                            .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
-                                            .apply()
+                                            .edit {
+                                                putString(PrefKeys.PROVIDER_TYPE, ProviderType.GEMINI)
+                                                .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                            }
                                         providerExpanded = false
                                     },
                                 )
@@ -527,10 +529,10 @@ fun SettingsScreen(
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         providerType = ProviderType.SARVAM
                                         prefs
-                                            .edit()
-                                            .putString(PrefKeys.PROVIDER_TYPE, ProviderType.SARVAM)
-                                            .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
-                                            .apply()
+                                            .edit {
+                                                putString(PrefKeys.PROVIDER_TYPE, ProviderType.SARVAM)
+                                                .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                            }
                                         providerExpanded = false
                                     },
                                 )
@@ -541,13 +543,13 @@ fun SettingsScreen(
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         providerType = ProviderType.OPENCODE
                                         prefs
-                                            .edit()
-                                            .putString(
-                                                PrefKeys.PROVIDER_TYPE,
-                                                ProviderType.OPENCODE,
-                                            )
-                                            .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
-                                            .apply()
+                                            .edit {
+                                                putString(
+                                                    PrefKeys.PROVIDER_TYPE,
+                                                    ProviderType.OPENCODE,
+                                                )
+                                                .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                            }
                                         providerExpanded = false
                                     },
                                 )
@@ -558,10 +560,10 @@ fun SettingsScreen(
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         providerType = ProviderType.BAI
                                         prefs
-                                            .edit()
-                                            .putString(PrefKeys.PROVIDER_TYPE, ProviderType.BAI)
-                                            .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
-                                            .apply()
+                                            .edit {
+                                                putString(PrefKeys.PROVIDER_TYPE, ProviderType.BAI)
+                                                .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                            }
                                         providerExpanded = false
                                     },
                                 )
@@ -572,10 +574,10 @@ fun SettingsScreen(
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         providerType = ProviderType.CUSTOM
                                         prefs
-                                            .edit()
-                                            .putString(PrefKeys.PROVIDER_TYPE, ProviderType.CUSTOM)
-                                            .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
-                                            .apply()
+                                            .edit {
+                                                putString(PrefKeys.PROVIDER_TYPE, ProviderType.CUSTOM)
+                                                .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                            }
                                         providerExpanded = false
                                     },
                                 )
@@ -608,10 +610,10 @@ fun SettingsScreen(
                                             scope.launch {
                                                 delay(500)
                                                 prefs
-                                                    .edit()
-                                                    .putString(PrefKeys.CUSTOM_ENDPOINT, it)
-                                                    .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
-                                                    .apply()
+                                                    .edit {
+                                                        putString(PrefKeys.CUSTOM_ENDPOINT, it)
+                                                        .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                                    }
                                             }
                                     }
                                 },
@@ -658,12 +660,12 @@ fun SettingsScreen(
                                                 scope.launch {
                                                     delay(500)
                                                     prefs
-                                                        .edit()
-                                                        .putString(PrefKeys.CUSTOM_MODEL, it)
-                                                        .remove(
-                                                            PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT
-                                                        )
-                                                        .apply()
+                                                        .edit {
+                                                            putString(PrefKeys.CUSTOM_MODEL, it)
+                                                            .remove(
+                                                                PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT
+                                                            )
+                                                        }
                                                 }
                                         },
                                         placeholder = {
@@ -691,12 +693,12 @@ fun SettingsScreen(
                                                     customModel = item.id
                                                     saveModelJob?.cancel()
                                                     prefs
-                                                        .edit()
-                                                        .putString(PrefKeys.CUSTOM_MODEL, item.id)
-                                                        .remove(
-                                                            PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT
-                                                        )
-                                                        .apply()
+                                                        .edit {
+                                                            putString(PrefKeys.CUSTOM_MODEL, item.id)
+                                                            .remove(
+                                                                PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT
+                                                            )
+                                                        }
                                                     modelExpanded = false
                                                 },
                                             )
@@ -713,10 +715,10 @@ fun SettingsScreen(
                                             scope.launch {
                                                 delay(500)
                                                 prefs
-                                                    .edit()
-                                                    .putString(PrefKeys.CUSTOM_MODEL, it)
-                                                    .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
-                                                    .apply()
+                                                    .edit {
+                                                        putString(PrefKeys.CUSTOM_MODEL, it)
+                                                        .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                                    }
                                             }
                                     },
                                     placeholder = {
@@ -801,67 +803,42 @@ fun SettingsScreen(
                                                 when (providerType) {
                                                     ProviderType.GEMINI -> {
                                                         selectedModel = item.id
-                                                        prefs
-                                                            .edit()
-                                                            .putString(
-                                                                PrefKeys.GEMINI_MODEL,
-                                                                item.id,
-                                                            )
-                                                            .remove(
-                                                                PrefKeys
-                                                                    .STRUCTURED_OUTPUT_DISABLED_AT
-                                                            )
-                                                            .apply()
+                                                        prefs.edit {
+                                                            putString(PrefKeys.GEMINI_MODEL, item.id)
+                                                            remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                                        }
                                                     }
                                                     ProviderType.SARVAM -> {
                                                         sarvamModel = item.id
-                                                        prefs
-                                                            .edit()
-                                                            .putString(
-                                                                PrefKeys.SARVAM_MODEL,
-                                                                item.id,
-                                                            )
-                                                            .remove(
-                                                                PrefKeys
-                                                                    .STRUCTURED_OUTPUT_DISABLED_AT
-                                                            )
-                                                            .apply()
+                                                        prefs.edit {
+                                                            putString(PrefKeys.SARVAM_MODEL, item.id)
+                                                            remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                                        }
                                                     }
                                                     ProviderType.OPENCODE -> {
                                                         opencodeModel = item.id
-                                                        prefs
-                                                            .edit()
-                                                            .putString(
-                                                                PrefKeys.OPENCODE_MODEL,
-                                                                item.id,
-                                                            )
-                                                            .remove(
-                                                                PrefKeys
-                                                                    .STRUCTURED_OUTPUT_DISABLED_AT
-                                                            )
-                                                            .apply()
+                                                        prefs.edit {
+                                                            putString(PrefKeys.OPENCODE_MODEL, item.id)
+                                                            remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                                        }
                                                     }
                                                     ProviderType.GROQ -> {
                                                         groqModel = item.id
-                                                        prefs
-                                                            .edit()
-                                                            .putString(PrefKeys.GROQ_MODEL, item.id)
-                                                            .remove(
-                                                                PrefKeys
-                                                                    .STRUCTURED_OUTPUT_DISABLED_AT
-                                                            )
-                                                            .apply()
+                                                        prefs.edit {
+                                                            putString(PrefKeys.GROQ_MODEL, item.id)
+                                                            remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                                        }
                                                     }
                                                     ProviderType.BAI -> {
                                                         baiModel = item.id
                                                         prefs
-                                                            .edit()
-                                                            .putString(PrefKeys.BAI_MODEL, item.id)
-                                                            .remove(
-                                                                PrefKeys
-                                                                    .STRUCTURED_OUTPUT_DISABLED_AT
-                                                            )
-                                                            .apply()
+                                                            .edit {
+                                                                putString(PrefKeys.BAI_MODEL, item.id)
+                                                                .remove(
+                                                                    PrefKeys
+                                                                        .STRUCTURED_OUTPUT_DISABLED_AT
+                                                                )
+                                                            }
                                                     }
                                                 }
                                                 modelExpanded = false
@@ -939,16 +916,16 @@ fun SettingsScreen(
                                                                         ?.id ?: models.first().id
                                                                 selectedModel = newModel
                                                                 prefs
-                                                                    .edit()
-                                                                    .putString(
-                                                                        PrefKeys.GEMINI_MODEL,
-                                                                        newModel,
-                                                                    )
-                                                                    .remove(
-                                                                        PrefKeys
-                                                                            .STRUCTURED_OUTPUT_DISABLED_AT
-                                                                    )
-                                                                    .apply()
+                                                                    .edit {
+                                                                        putString(
+                                                                            PrefKeys.GEMINI_MODEL,
+                                                                            newModel,
+                                                                        )
+                                                                        .remove(
+                                                                            PrefKeys
+                                                                                .STRUCTURED_OUTPUT_DISABLED_AT
+                                                                        )
+                                                                    }
                                                             }
                                                         }
                                                         ProviderType.SARVAM -> {
@@ -967,16 +944,16 @@ fun SettingsScreen(
                                                                         ?.id ?: models.first().id
                                                                 sarvamModel = newModel
                                                                 prefs
-                                                                    .edit()
-                                                                    .putString(
-                                                                        PrefKeys.SARVAM_MODEL,
-                                                                        newModel,
-                                                                    )
-                                                                    .remove(
-                                                                        PrefKeys
-                                                                            .STRUCTURED_OUTPUT_DISABLED_AT
-                                                                    )
-                                                                    .apply()
+                                                                    .edit {
+                                                                        putString(
+                                                                            PrefKeys.SARVAM_MODEL,
+                                                                            newModel,
+                                                                        )
+                                                                        .remove(
+                                                                            PrefKeys
+                                                                                .STRUCTURED_OUTPUT_DISABLED_AT
+                                                                        )
+                                                                    }
                                                             }
                                                         }
                                                         ProviderType.OPENCODE -> {
@@ -996,16 +973,16 @@ fun SettingsScreen(
                                                                         ?.id ?: models.first().id
                                                                 opencodeModel = newModel
                                                                 prefs
-                                                                    .edit()
-                                                                    .putString(
-                                                                        PrefKeys.OPENCODE_MODEL,
-                                                                        newModel,
-                                                                    )
-                                                                    .remove(
-                                                                        PrefKeys
-                                                                            .STRUCTURED_OUTPUT_DISABLED_AT
-                                                                    )
-                                                                    .apply()
+                                                                    .edit {
+                                                                        putString(
+                                                                            PrefKeys.OPENCODE_MODEL,
+                                                                            newModel,
+                                                                        )
+                                                                        .remove(
+                                                                            PrefKeys
+                                                                                .STRUCTURED_OUTPUT_DISABLED_AT
+                                                                        )
+                                                                    }
                                                             }
                                                         }
                                                         ProviderType.GROQ -> {
@@ -1024,16 +1001,16 @@ fun SettingsScreen(
                                                                         ?.id ?: models.first().id
                                                                 groqModel = newModel
                                                                 prefs
-                                                                    .edit()
-                                                                    .putString(
-                                                                        PrefKeys.GROQ_MODEL,
-                                                                        newModel,
-                                                                    )
-                                                                    .remove(
-                                                                        PrefKeys
-                                                                            .STRUCTURED_OUTPUT_DISABLED_AT
-                                                                    )
-                                                                    .apply()
+                                                                    .edit {
+                                                                        putString(
+                                                                            PrefKeys.GROQ_MODEL,
+                                                                            newModel,
+                                                                        )
+                                                                        .remove(
+                                                                            PrefKeys
+                                                                                .STRUCTURED_OUTPUT_DISABLED_AT
+                                                                        )
+                                                                    }
                                                             }
                                                         }
                                                         ProviderType.BAI -> {
@@ -1052,16 +1029,16 @@ fun SettingsScreen(
                                                                         ?.id ?: models.first().id
                                                                 baiModel = newModel
                                                                 prefs
-                                                                    .edit()
-                                                                    .putString(
-                                                                        PrefKeys.BAI_MODEL,
-                                                                        newModel,
-                                                                    )
-                                                                    .remove(
-                                                                        PrefKeys
-                                                                            .STRUCTURED_OUTPUT_DISABLED_AT
-                                                                    )
-                                                                    .apply()
+                                                                    .edit {
+                                                                        putString(
+                                                                            PrefKeys.BAI_MODEL,
+                                                                            newModel,
+                                                                        )
+                                                                        .remove(
+                                                                            PrefKeys
+                                                                                .STRUCTURED_OUTPUT_DISABLED_AT
+                                                                        )
+                                                                    }
                                                             }
                                                         }
                                                         ProviderType.CUSTOM -> {
@@ -1071,16 +1048,16 @@ fun SettingsScreen(
                                                             ) {
                                                                 customModel = models.first().id
                                                                 prefs
-                                                                    .edit()
-                                                                    .putString(
-                                                                        PrefKeys.CUSTOM_MODEL,
-                                                                        customModel,
-                                                                    )
-                                                                    .remove(
-                                                                        PrefKeys
-                                                                            .STRUCTURED_OUTPUT_DISABLED_AT
-                                                                    )
-                                                                    .apply()
+                                                                    .edit {
+                                                                        putString(
+                                                                            PrefKeys.CUSTOM_MODEL,
+                                                                            customModel,
+                                                                        )
+                                                                        .remove(
+                                                                            PrefKeys
+                                                                                .STRUCTURED_OUTPUT_DISABLED_AT
+                                                                        )
+                                                                    }
                                                             }
                                                         }
                                                     }
@@ -1133,7 +1110,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.weight(1f))
                             Text(
-                                text = String.format("%.1f", temperature),
+                                text = String.format(androidx.compose.ui.text.intl.Locale.current.platformLocale, "%.1f", temperature),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -1150,7 +1127,7 @@ fun SettingsScreen(
                                 }
                             },
                             onValueChangeFinished = {
-                                prefs.edit().putFloat(PrefKeys.TEMPERATURE, temperature).apply()
+                                prefs.edit { putFloat(PrefKeys.TEMPERATURE, temperature) }
                             },
                             valueRange = 0f..2f,
                             steps = 19,
@@ -1191,9 +1168,9 @@ fun SettingsScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     failoverEnabled = enabled
                                     prefs
-                                        .edit()
-                                        .putBoolean(PrefKeys.FAILOVER_ENABLED, enabled)
-                                        .apply()
+                                        .edit {
+                                            putBoolean(PrefKeys.FAILOVER_ENABLED, enabled)
+                                        }
                                 },
                             )
                         }
@@ -1229,9 +1206,9 @@ fun SettingsScreen(
                                             )
                                             failoverOrder = orderValue
                                             prefs
-                                                .edit()
-                                                .putString(PrefKeys.FAILOVER_ORDER, orderValue)
-                                                .apply()
+                                                .edit {
+                                                    putString(PrefKeys.FAILOVER_ORDER, orderValue)
+                                                }
                                         },
                                         label = { Text(text = orderLabel, fontSize = 13.sp) },
                                         modifier = Modifier.fillMaxWidth(),
@@ -1267,12 +1244,12 @@ fun SettingsScreen(
                                     scope.launch {
                                         delay(500)
                                         prefs
-                                            .edit()
-                                            .putString(
-                                                PrefKeys.EXPLAIN_LANGUAGE,
-                                                it.ifBlank { "Tenglish" },
-                                            )
-                                            .apply()
+                                            .edit {
+                                                putString(
+                                                    PrefKeys.EXPLAIN_LANGUAGE,
+                                                    it.ifBlank { "Tenglish" },
+                                                )
+                                            }
                                     }
                             },
                             modifier = Modifier.fillMaxWidth(),

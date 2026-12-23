@@ -1,5 +1,7 @@
 package com.mystx.app.manager
 
+import androidx.core.net.toUri
+import androidx.core.content.edit
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -80,15 +82,15 @@ object ForceUpdateManager {
         getCachedPolicy(context)?.isUpdateRequired == true
 
     private fun savePolicy(context: Context, policy: UpdatePolicy) {
-        prefs(context).edit()
-            .putInt("min_version_code", policy.minVersionCode)
-            .putString("latest_version_name", policy.latestVersionName)
-            .putString("apk_url", policy.apkUrl)
-            .putString("changelog", policy.changelog)
-            .putBoolean("force_update", policy.forceUpdate)
-            .putString("donate_upi", policy.donateUpi)
-            .putLong("last_update_check_ms", System.currentTimeMillis())
-            .apply()
+        prefs(context).edit {
+                putInt("min_version_code", policy.minVersionCode)
+                .putString("latest_version_name", policy.latestVersionName)
+                .putString("apk_url", policy.apkUrl)
+                .putString("changelog", policy.changelog)
+                .putBoolean("force_update", policy.forceUpdate)
+                .putString("donate_upi", policy.donateUpi)
+                .putLong("last_update_check_ms", System.currentTimeMillis())
+            }
     }
 
     /**
@@ -323,7 +325,7 @@ object ForceUpdateManager {
                 .build()
 
             nm.notify(NOTIF_ID_UPDATE, notif)
-            p.edit().putInt("last_notified_version_code", policy.minVersionCode).apply()
+            p.edit { putInt("last_notified_version_code", policy.minVersionCode) }
         } catch (_: Exception) {
         }
     }
@@ -339,7 +341,7 @@ object ForceUpdateManager {
             try {
                 val intent = Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${context.packageName}")
+                    "package:${context.packageName}".toUri()
                 ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                 context.startActivity(intent)
             } catch (_: Exception) {

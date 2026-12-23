@@ -139,6 +139,7 @@ internal object ApiClientUtils {
             // put a plain string in "error". Reading only the nested shape dropped the
             // latter, so every Ollama 401 degraded to the canned "Invalid API key".
             when (val err = errorJson.opt("error")) {
+                null -> ""
                 is String -> err
                 is JSONObject -> err.optStringOrNull("message") ?: ""
                 else -> ""

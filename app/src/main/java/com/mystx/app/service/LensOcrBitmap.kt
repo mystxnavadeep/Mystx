@@ -1,5 +1,7 @@
 package com.mystx.app.service
 
+import androidx.core.graphics.get
+import androidx.core.graphics.createBitmap
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -64,7 +66,7 @@ internal fun prepareOcrCrop(
         OcrBounds(selection.left, selection.top, selection.right, selection.bottom),
         requestedScale
     )
-    val output = Bitmap.createBitmap(plan.imageWidth, plan.imageHeight, Bitmap.Config.ARGB_8888)
+    val output = createBitmap(plan.imageWidth, plan.imageHeight)
     try {
         val canvas = Canvas(output)
         canvas.drawColor(Color.WHITE)
@@ -100,7 +102,7 @@ private fun sampleOcrImage(bitmap: Bitmap, plan: OcrCropPlan): OcrImageStatistic
     val bottom = plan.offsetY + plan.scaledHeight
     for (y in plan.offsetY until bottom step stepY) {
         for (x in plan.offsetX until right step stepX) {
-            val pixel = bitmap.getPixel(x, y)
+            val pixel = bitmap[x, y]
             val luma = (54 * Color.red(pixel) + 183 * Color.green(pixel) +
                 19 * Color.blue(pixel) + 128) shr 8
             histogram[luma]++

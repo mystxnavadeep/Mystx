@@ -366,7 +366,7 @@ fun PdfViewerScreen(
 
     DisposableEffect(webView) {
         val wv = webView ?: return@DisposableEffect onDispose {}
-        GestureHelper.attach(context, wv, object : GestureHelper.GestureListener {
+        val detachGestures = GestureHelper.attach(context, wv, object : GestureHelper.GestureListener {
             override fun onTapUp(): Boolean {
                 if (viewModel.uri.value == null) return false
                 wv.evaluateJavascript("isTextSelected()") { selection ->
@@ -416,7 +416,7 @@ fun PdfViewerScreen(
             }
         })
         onDispose {
-            wv.setOnTouchListener(null)
+            detachGestures()
         }
     }
 
@@ -894,6 +894,7 @@ private fun PdfTopAppBar(
     onMenuToggle: (Boolean) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    modifier: Modifier = Modifier,
     onClose: (() -> Unit)? = null,
     onOpen: () -> Unit,
     onFirst: () -> Unit,
@@ -911,7 +912,6 @@ private fun PdfTopAppBar(
     onDocumentProperties: () -> Unit,
     onToggleTextLayer: () -> Unit,
     onCrashWebView: () -> Unit,
-    modifier: Modifier = Modifier
 ) {
     TopAppBar(
         title = { Text(title, maxLines = 1) },
@@ -1342,7 +1342,7 @@ private fun JumpToPageDialog(
                         imeAction = ImeAction.Done
                     ),
                     keyboardActions = KeyboardActions(
-                        onDone = { if (isValid) parsed?.let(onJump) }
+                        onDone = { if (isValid) onJump(parsed) }
                     ),
                     modifier = Modifier
                         .fillMaxWidth()

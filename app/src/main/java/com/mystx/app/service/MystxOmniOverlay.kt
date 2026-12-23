@@ -1,5 +1,6 @@
 package com.mystx.app.service
 
+import androidx.core.graphics.toColorInt
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -60,8 +61,8 @@ class MystxOmniOverlay(
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
-            setColor(Color.parseColor(fillHex))
-            if (strokeHex != null) setStroke(dp(strokeDp), Color.parseColor(strokeHex))
+            setColor(fillHex.toColorInt())
+            if (strokeHex != null) setStroke(dp(strokeDp), strokeHex.toColorInt())
         }
     }
 
@@ -91,8 +92,6 @@ class MystxOmniOverlay(
         mainHandler.post {
             dismissInternal()
             val manager = wm ?: return@post
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) return@post
-
             val powerActions = listOf(
                 OmniAction.RunPowerAction("lens_ocr", "Super Lens OCR (~) · Extract / Translate / Solve"),
                 OmniAction.RunPowerAction("lens_qr", "Super Lens QR Scanner (⊞)"),
@@ -105,7 +104,7 @@ class MystxOmniOverlay(
             var queryText = ""
 
             val backdrop = FrameLayout(context).apply {
-                setBackgroundColor(Color.parseColor("#8C000000"))
+                setBackgroundColor("#8C000000".toColorInt())
                 setOnClickListener {
                     dismissInternal()
                     onDismissed()
@@ -127,8 +126,8 @@ class MystxOmniOverlay(
                 gravity = Gravity.CENTER_VERTICAL
             }
             val titleTv = TextView(context).apply {
-                text = "MYSTX OMNI"
-                setTextColor(Color.parseColor("#AEAEB2"))
+                text = context.getString(com.mystx.app.R.string.overlay_omni_name)
+                setTextColor("#AEAEB2".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
                 letterSpacing = 0.14f
@@ -136,13 +135,13 @@ class MystxOmniOverlay(
             }
             val symbolHint = TextView(context).apply {
                 text = "/  @  !  =  ~"
-                setTextColor(Color.parseColor("#64D2FF"))
+                setTextColor("#64D2FF".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setPadding(0, 0, dp(10), 0)
             }
             val closeBtn = TextView(context).apply {
                 text = "✕"
-                setTextColor(Color.parseColor("#E8FDFF"))
+                setTextColor("#E8FDFF".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
@@ -161,8 +160,8 @@ class MystxOmniOverlay(
             // Search input pill
             val searchInput = EditText(context).apply {
                 hint = "Search commands, flows, vault, or power actions…"
-                setHintTextColor(Color.parseColor("#80AEAEB2"))
-                setTextColor(Color.parseColor("#FFFFFF"))
+                setHintTextColor("#80AEAEB2".toColorInt())
+                setTextColor("#FFFFFF".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 isSingleLine = true
                 background = roundedBg("#CC2C2C2E", 14, "#4D64D2FF", 1)
@@ -232,7 +231,7 @@ class MystxOmniOverlay(
                 }
                 textCol.addView(TextView(context).apply {
                     text = title
-                    setTextColor(Color.parseColor("#FFFFFF"))
+                    setTextColor("#FFFFFF".toColorInt())
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     typeface = Typeface.DEFAULT_BOLD
                     maxLines = 1
@@ -240,7 +239,7 @@ class MystxOmniOverlay(
                 if (subtitle.isNotBlank()) {
                     textCol.addView(TextView(context).apply {
                         text = subtitle
-                        setTextColor(Color.parseColor("#B3AEAEB2"))
+                        setTextColor("#B3AEAEB2".toColorInt())
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                         maxLines = 1
                     })
@@ -317,8 +316,8 @@ class MystxOmniOverlay(
 
                 if (count == 0) {
                     resultsCol.addView(TextView(context).apply {
-                        text = "No matching commands, flows, or vault items."
-                        setTextColor(Color.parseColor("#99AEAEB2"))
+                        text = context.getString(com.mystx.app.R.string.overlay_omni_no_matches)
+                        setTextColor("#99AEAEB2".toColorInt())
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                         gravity = Gravity.CENTER
                         setPadding(dp(12), dp(28), dp(12), dp(28))
@@ -335,7 +334,7 @@ class MystxOmniOverlay(
                         if (sel) "#64D2FF" else "#3364D2FF",
                         1
                     )
-                    tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#AEAEB2"))
+                    tv.setTextColor(if (sel) Color.WHITE else "#AEAEB2".toColorInt())
                 }
             }
 
@@ -391,7 +390,17 @@ class MystxOmniOverlay(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
-                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    backdrop.setOnApplyWindowInsetsListener { view, insets ->
+                        val bottom = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+                        view.setPadding(0, 0, 0, bottom)
+                        insets
+                    }
+                } else {
+                    // WindowInsets.Type.ime() was added in API 30.
+                    @Suppress("DEPRECATION")
+                    softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                }
             }
 
             try {

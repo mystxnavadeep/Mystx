@@ -175,9 +175,9 @@ fun ExposedDropdownMenuBoxScope.MystExposedDropdownMenu(
 @Composable
 fun MystDropdownMenuItem(
     text: String,
+    modifier: Modifier = Modifier,
     isSelected: Boolean = false,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
     leadingIcon: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
 ) {

@@ -73,6 +73,7 @@ class OcrEdgeHandleController(
             }
         }
 
+        @Deprecated("Unused on Android 14 and newer")
         override fun onLowMemory() = Unit
     }
 
@@ -132,7 +133,7 @@ class OcrEdgeHandleController(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or (if (settings.side == OcrEdgeSide.LEFT) Gravity.LEFT else Gravity.RIGHT)
+            gravity = Gravity.TOP or (physicalGravity(settings.side))
             x = if (settings.side == OcrEdgeSide.LEFT) bounds.leftInset else bounds.rightInset
             y = bounds.top + (travel * settings.verticalPosition).roundToInt()
             title = context.getString(R.string.ocr_edge_title)
@@ -242,11 +243,17 @@ class OcrEdgeHandleController(
         return outer
     }
 
+    // The handle is pinned to a physical screen edge even in RTL locales.
+    private fun physicalGravity(side: OcrEdgeSide): Int = Gravity.getAbsoluteGravity(
+        if (side == OcrEdgeSide.LEFT) Gravity.START else Gravity.END,
+        android.view.View.LAYOUT_DIRECTION_LTR
+    )
+
     private fun updateVisual(settings: OcrEdgeSettings) {
         visualHandle?.layoutParams = FrameLayout.LayoutParams(
             dp(24),
             FrameLayout.LayoutParams.MATCH_PARENT,
-            if (settings.side == OcrEdgeSide.LEFT) Gravity.LEFT else Gravity.RIGHT
+            physicalGravity(settings.side)
         ).apply {
             setMargins(dp(2), dp(4), dp(2), dp(4))
         }

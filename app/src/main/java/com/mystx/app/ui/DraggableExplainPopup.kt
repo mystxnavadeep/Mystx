@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -49,23 +48,23 @@ fun DraggableExplainPopup(
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val density = LocalDensity.current.density
-    val config = LocalConfiguration.current
-    val maxWidthDp = (config.screenWidthDp - 16f).coerceAtLeast(MIN_POPUP_WIDTH_DP)
-    val maxHeightDp = (config.screenHeightDp - 48f).coerceAtLeast(MIN_POPUP_HEIGHT_DP)
-    val screenWidthPx = config.screenWidthDp * density
-    val screenHeightPx = config.screenHeightDp * density
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val maxWidthDp = (window.width / density - 16f).coerceAtLeast(MIN_POPUP_WIDTH_DP)
+    val maxHeightDp = (window.height / density - 48f).coerceAtLeast(MIN_POPUP_HEIGHT_DP)
+    val screenWidthPx = window.width.toFloat()
+    val screenHeightPx = window.height.toFloat()
 
     val boundedText = remember(selectedText) { selectedText.take(MAX_EXPLAIN_TEXT_CHARS) }
 
-    var width by remember { mutableStateOf(320f.coerceIn(MIN_POPUP_WIDTH_DP, maxWidthDp)) }
-    var height by remember { mutableStateOf(400f.coerceIn(MIN_POPUP_HEIGHT_DP, maxHeightDp)) }
-    var offsetX by remember { mutableStateOf(50f.coerceIn(0f, (screenWidthPx - width * density).coerceAtLeast(0f))) }
-    var offsetY by remember { mutableStateOf(200f.coerceIn(0f, (screenHeightPx - height * density).coerceAtLeast(0f))) }
+    var width by remember { mutableFloatStateOf(320f.coerceIn(MIN_POPUP_WIDTH_DP, maxWidthDp)) }
+    var height by remember { mutableFloatStateOf(400f.coerceIn(MIN_POPUP_HEIGHT_DP, maxHeightDp)) }
+    var offsetX by remember { mutableFloatStateOf(50f.coerceIn(0f, (screenWidthPx - width * density).coerceAtLeast(0f))) }
+    var offsetY by remember { mutableFloatStateOf(200f.coerceIn(0f, (screenHeightPx - height * density).coerceAtLeast(0f))) }
 
     var result by remember { mutableStateOf<String?>(null) }
     var streamingText by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
-    var triggerFetch by remember { mutableStateOf(0) }
+    var triggerFetch by remember { mutableIntStateOf(0) }
     var skipCache by remember { mutableStateOf(false) }
 
     val chatHistory = remember { mutableStateListOf<Pair<String, String>>() }

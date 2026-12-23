@@ -24,7 +24,6 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
-import android.view.HapticFeedbackConstants
 import android.view.accessibility.AccessibilityEvent
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
@@ -549,12 +548,12 @@ class AssistantService : AccessibilityService() {
                                 if (!replacerOk) {
                                     // Don't record an undo point, a CONFIRM haptic or a usage stat
                                     // for a replacement the field silently refused.
-                                    performHapticFeedback(HapticFeedbackConstants.REJECT)
+                                    performHapticFeedback(Feedback.REJECT)
                                     showToast(getString(R.string.toast_replace_failed))
                                 } else {
                                     lastOriginalText = precedingText
                                     lastUndoSourceId = sourceId(source)
-                                    performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                    performHapticFeedback(Feedback.CONFIRM)
                                     statsManager.recordUsage(richCommand.trigger)
                                 }
                             }
@@ -927,12 +926,12 @@ class AssistantService : AccessibilityService() {
                 when (outcome) {
                     is CommandOutcome.Success -> {
                         if (!replaceText(source, outcome.text, expectedText = initialField)) {
-                            performHapticFeedback(HapticFeedbackConstants.REJECT)
+                            performHapticFeedback(Feedback.REJECT)
                             showToast(getString(R.string.toast_replace_failed))
                         } else {
                             lastOriginalText = originalText
                             lastUndoSourceId = sourceId(source)
-                            performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            performHapticFeedback(Feedback.CONFIRM)
                             statsManager.recordUsage(command.trigger)
                             if (cachedResponse == null) {
                                 HistoryManager.addEntry(applicationContext, originalText, command.trigger, outcome.text, false, cacheKey)
@@ -940,12 +939,12 @@ class AssistantService : AccessibilityService() {
                         }
                     }
                     is CommandOutcome.Refusal -> {
-                        performHapticFeedback(HapticFeedbackConstants.REJECT)
+                        performHapticFeedback(Feedback.REJECT)
                         showToast(getString(R.string.error_safety_blocked))
                     }
                     is CommandOutcome.Unavailable -> showToast(outcome.message)
                     is CommandOutcome.Failure -> {
-                        performHapticFeedback(HapticFeedbackConstants.REJECT)
+                        performHapticFeedback(Feedback.REJECT)
                         showToast(outcome.message)
                     }
                 }
@@ -974,15 +973,15 @@ class AssistantService : AccessibilityService() {
                 val previousText = lastOriginalText
                 val undoId = lastUndoSourceId
                 if (previousText == null || undoId != sourceId(source)) {
-                    performHapticFeedback(HapticFeedbackConstants.REJECT)
+                    performHapticFeedback(Feedback.REJECT)
                     showToast(getString(R.string.toast_nothing_to_undo))
                 } else if (replaceText(source, previousText)) {
                     // Commit the new undo point only after the write succeeded. Doing it first
                     // meant a silently-failed replace destroyed the saved original text.
                     lastOriginalText = currentText
-                    performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    performHapticFeedback(Feedback.CONFIRM)
                 } else {
-                    performHapticFeedback(HapticFeedbackConstants.REJECT)
+                    performHapticFeedback(Feedback.REJECT)
                     showToast(getString(R.string.toast_undo_failed))
                 }
             } catch (e: CancellationException) {
@@ -1011,7 +1010,7 @@ class AssistantService : AccessibilityService() {
                     trigger.endsWith("copy") -> {
                         val textToCopy = precedingText.trim()
                         if (textToCopy.isEmpty()) {
-                            performHapticFeedback(HapticFeedbackConstants.REJECT)
+                            performHapticFeedback(Feedback.REJECT)
                             showToast(getString(R.string.toast_nothing_to_copy))
                         } else {
                             // The success decision must be made OUTSIDE the inner withContext:
@@ -1026,11 +1025,11 @@ class AssistantService : AccessibilityService() {
                                 withContext(Dispatchers.Main) {
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Mystx", textToCopy))
                                 }
-                                performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                performHapticFeedback(Feedback.CONFIRM)
                                 showToast(getString(R.string.toast_copied))
                                 statsManager.recordUsage(command.trigger)
                             } else {
-                                performHapticFeedback(HapticFeedbackConstants.REJECT)
+                                performHapticFeedback(Feedback.REJECT)
                                 showToast(getString(R.string.toast_replace_failed))
                             }
                         }
@@ -1038,7 +1037,7 @@ class AssistantService : AccessibilityService() {
                     trigger.endsWith("cut") -> {
                         val textToCut = precedingText.trim()
                         if (textToCut.isEmpty()) {
-                            performHapticFeedback(HapticFeedbackConstants.REJECT)
+                            performHapticFeedback(Feedback.REJECT)
                             showToast(getString(R.string.toast_nothing_to_cut))
                         } else {
                             val wrote = withContext(Dispatchers.Main) {
@@ -1051,12 +1050,12 @@ class AssistantService : AccessibilityService() {
                                 withContext(Dispatchers.Main) {
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Mystx", textToCut))
                                 }
-                                performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                performHapticFeedback(Feedback.CONFIRM)
                                 showToast(getString(R.string.toast_cut))
                                 statsManager.recordUsage(command.trigger)
                             } else {
                                 // Never claim "Cut to clipboard" while the text is still there.
-                                performHapticFeedback(HapticFeedbackConstants.REJECT)
+                                performHapticFeedback(Feedback.REJECT)
                                 showToast(getString(R.string.toast_replace_failed))
                             }
                         }
@@ -1105,7 +1104,7 @@ class AssistantService : AccessibilityService() {
         if (pasted != null) {
             lastOriginalText = precedingText
             lastUndoSourceId = sourceId(source)
-            performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            performHapticFeedback(Feedback.CONFIRM)
             statsManager.recordUsage(command.trigger)
             return
         }
@@ -1115,17 +1114,17 @@ class AssistantService : AccessibilityService() {
         // it last copied itself.
         val fallback = lastCopiedText
         if (fallback.isNullOrEmpty()) {
-            performHapticFeedback(HapticFeedbackConstants.REJECT)
+            performHapticFeedback(Feedback.REJECT)
             showToast(getString(R.string.toast_clipboard_empty))
             return
         }
         if (replaceText(source, keepPrefix + fallback)) {
             lastOriginalText = precedingText
             lastUndoSourceId = sourceId(source)
-            performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            performHapticFeedback(Feedback.CONFIRM)
             statsManager.recordUsage(command.trigger)
         } else {
-            performHapticFeedback(HapticFeedbackConstants.REJECT)
+            performHapticFeedback(Feedback.REJECT)
             showToast(getString(R.string.toast_replace_failed))
         }
     }
@@ -1416,8 +1415,10 @@ class AssistantService : AccessibilityService() {
         overlayToast.show(msg)
     }
 
+    private enum class Feedback { CONFIRM, REJECT }
+
     @Suppress("DEPRECATION")
-    private fun performHapticFeedback(feedbackType: Int) {
+    private fun performHapticFeedback(feedbackType: Feedback) {
         handler.post {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -1425,9 +1426,9 @@ class AssistantService : AccessibilityService() {
                     val vibrator = vibratorManager.defaultVibrator
                     if (!vibrator.hasVibrator()) return@post
                     when (feedbackType) {
-                        HapticFeedbackConstants.CONFIRM ->
+                        Feedback.CONFIRM ->
                             vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
-                        HapticFeedbackConstants.REJECT ->
+                        Feedback.REJECT ->
                             vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK))
                     }
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -1435,9 +1436,9 @@ class AssistantService : AccessibilityService() {
                     val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return@post
                     if (!vibrator.hasVibrator()) return@post
                     when (feedbackType) {
-                        HapticFeedbackConstants.CONFIRM ->
+                        Feedback.CONFIRM ->
                             vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
-                        HapticFeedbackConstants.REJECT ->
+                        Feedback.REJECT ->
                             vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK))
                     }
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1493,7 +1494,13 @@ class AssistantService : AccessibilityService() {
     private fun safeObtainNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
         if (node == null) return null
         return try {
-            AccessibilityNodeInfo.obtain(node)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                AccessibilityNodeInfo(node)
+            } else {
+                // The copy constructor is only available from API 30.
+                @Suppress("DEPRECATION")
+                AccessibilityNodeInfo.obtain(node)
+            }
         } catch (_: Throwable) {
             null
         }

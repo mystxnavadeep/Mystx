@@ -193,7 +193,7 @@ object MystxCloudClient {
 
     fun setPreferMystxAi(context: Context, enabled: Boolean) {
         context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
-            .edit().putBoolean(PREF_USE_MYSTX_AI, enabled).apply()
+            .edit { putBoolean(PREF_USE_MYSTX_AI, enabled) }
     }
 
     fun recordMystxAiUsage(context: Context, serverUsed: Int? = null, serverLimit: Int? = null) {
@@ -202,10 +202,10 @@ object MystxCloudClient {
         val storedDate = p.getString(PREF_USAGE_DATE, "")
         val currentCount = if (storedDate == today) p.getInt(PREF_USAGE_COUNT, 0) else 0
         val nextCount = serverUsed?.coerceAtLeast(0) ?: (currentCount + 1)
-        p.edit()
-            .putString(PREF_USAGE_DATE, today)
-            .putInt(PREF_USAGE_COUNT, nextCount)
-            .apply()
+        p.edit {
+                putString(PREF_USAGE_DATE, today)
+                .putInt(PREF_USAGE_COUNT, nextCount)
+            }
         if (serverLimit != null && serverLimit > 0) {
             getSession(context)?.let { s ->
                 if (s.dailyAiLimit != serverLimit) saveSession(context, s.copy(dailyAiLimit = serverLimit))
@@ -704,12 +704,12 @@ object MystxCloudClient {
                 val monthly = o.optInt("pro_monthly_inr", cached.proMonthlyInr).takeIf { it > 0 } ?: cached.proMonthlyInr
                 val sixMo = o.optInt("pro_six_month_inr", cached.proSixMonthInr).takeIf { it > 0 } ?: cached.proSixMonthInr
                 val limit = o.optInt("daily_ai_limit", cached.dailyAiLimit).takeIf { it > 0 } ?: cached.dailyAiLimit
-                prefs(context).edit()
-                    .putString("live_donate_upi", upi)
-                    .putInt("live_pro_monthly_inr", monthly)
-                    .putInt("live_pro_six_month_inr", sixMo)
-                    .putInt("live_daily_ai_limit", limit)
-                    .apply()
+                prefs(context).edit {
+                        putString("live_donate_upi", upi)
+                        .putInt("live_pro_monthly_inr", monthly)
+                        .putInt("live_pro_six_month_inr", sixMo)
+                        .putInt("live_daily_ai_limit", limit)
+                    }
                 return@withContext LiveAppConfig(upi, monthly, sixMo, limit)
             } catch (_: Exception) {}
         }
@@ -722,14 +722,14 @@ object MystxCloudClient {
         prefs(context).getBoolean("referral_claimed_once", false)
 
     fun markReferralClaimed(context: Context) {
-        prefs(context).edit().putBoolean("referral_claimed_once", true).apply()
+        prefs(context).edit { putBoolean("referral_claimed_once", true) }
     }
 
     fun hasSeenPopup(context: Context, announcementId: String): Boolean =
         prefs(context).getString("last_seen_popup_id", "") == announcementId
 
     fun markPopupSeen(context: Context, announcementId: String) {
-        prefs(context).edit().putString("last_seen_popup_id", announcementId).apply()
+        prefs(context).edit { putString("last_seen_popup_id", announcementId) }
     }
 
     /** Lightweight fire-and-forget BYOK usage ping for Admin Monitor (never blocks commands). */

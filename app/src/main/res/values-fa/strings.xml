@@ -5,55 +5,28 @@
     <string name="accessibility_service_desc">هنگام تایپ دستورات محرک، جایگزینی متن مبتنی بر هوش مصنوعی را در سطح سیستم فراهم می‌کند.</string>
 
     <!-- Dashboard -->
-    <string name="dashboard_title">داشبورد</string>
-    <string name="service_status_active">فعال</string>
-    <string name="service_status_inactive">غیرفعال</string>
     <string name="service_enable">فعال‌سازی</string>
-    <string name="dashboard_api_keys_title">کلیدهای API</string>
-    <string name="dashboard_keys_configured">%1$d کلید پیکربندی شده</string>
-    <string name="dashboard_add_key_hint">برای شروع یک کلید API اضافه کنید.</string>
     <string name="dashboard_monthly_requests">این ماه</string>
     <string name="dashboard_favorite_command">دستور برتر</string>
     <string name="dashboard_no_data">—</string>
     <string name="dashboard_last_7_days">۷ روز اخیر</string>
 
     <!-- Keys -->
-    <string name="keys_title">کلیدهای API</string>
-    <string name="keys_api_key_label">کلید API</string>
     <string name="keys_testing">در حال آزمایش…</string>
-    <string name="keys_add_key">اضافه کردن کلید</string>
-    <string name="keys_valid_added">کلید معتبر اضافه شد!</string>
     <string name="keys_already_added">این کلید قبلاً اضافه شده است</string>
     <string name="keys_validation_failed">اعتبارسنجی ناموفق</string>
     <string name="keys_keystore_error">ذخیره‌سازی امن کلید در این دستگاه در دسترس نیست. کلیدها قابل ذخیره نیستند.</string>
     <string name="keys_custom_endpoint_required">Set the endpoint URL in Settings before adding a key for the Custom provider</string>
-    <string name="keys_get_api_key">کلید API خود را برای %1$s دریافت کنید ↗</string>
-    <string name="keys_empty">هیچ کلید API اضافه نشده است</string>
 
     <!-- Commands -->
-    <string name="commands_title">دستورات</string>
-    <string name="commands_add_custom_title">افزودن دستور سفارشی</string>
-    <string name="commands_trigger_label">محرک (مثلاً %1$scode)</string>
-    <string name="commands_prompt_label">پرامپت (مثلاً بازنویسی به عنوان شعر)</string>
-    <string name="commands_add_command">افزودن دستور</string>
-    <string name="commands_delete_command">حذف</string>
-    <string name="commands_edit_command">ویرایش</string>
-    <string name="commands_save_command">ذخیره دستور</string>
     <string name="commands_cancel">لغو</string>
-    <string name="commands_type_ai">هوش مصنوعی</string>
-    <string name="commands_type_replacer">محلی</string>
     <string name="commands_replacement_label">متن جایگزین (مثلاً myemail@example.com)</string>
-    <string name="commands_built_in">ساخته‌شده</string>
-    <string name="commands_error_prefix">محرک باید با \'%1$s\' شروع شود</string>
-    <string name="commands_error_duplicate">دستوری با این محرک از قبل وجود دارد</string>
-    <string name="commands_error_conflict">تداخل با دستور موجود \'%1$s\' — یک محرک پیشوند دیگری است</string>
     <string name="commands_error_empty_trigger">محرک باید پس از پیشوند یک نام داشته باشد</string>
 
     <!-- Settings -->
     <string name="settings_title">تنظیمات</string>
     <string name="settings_provider_title">ارائه‌دهنده مدل</string>
     <string name="settings_provider_gemini">Google Gemini</string>
-    <string name="settings_provider_groq">Groq</string>
     <string name="settings_provider_bai">B.ai</string>
     <string name="settings_provider_custom">سفارشی (سازگار با OpenAI)</string>
     <string name="settings_model_title">مدل</string>
@@ -78,17 +51,9 @@
     <string name="backup_import_error">فایل پشتیبان نامعتبر</string>
     <string name="backup_import_confirm">این کار تمام دستورات سفارشی موجود شما را جایگزین می‌کند. ادامه می‌دهید؟</string>
     <string name="backup_import_cancel">لغو</string>
-    <string name="settings_check_updates">بررسی به‌روزرسانی</string>
     <string name="settings_made_by">Crafted by Navadeep · Instagram @mystx.navadeep</string>
-    <string name="settings_sponsor">حمایت در GitHub</string>
-    <string name="commands_collapse">جمع کردن</string>
-    <string name="commands_expand">باز کردن</string>
-    <string name="commands_search_hint">جستجوی دستورات…</string>
-    <string name="commands_search_close">بستن جستجو</string>
-    <string name="commands_search_empty">هیچ دستوری یافت نشد</string>
 
     <!-- Delete confirmation -->
-    <string name="delete_confirm_command_title">آیا این دستور حذف شود؟</string>
     <string name="delete_confirm_key_title">آیا این کلید API حذف شود؟</string>
     <string name="delete_confirm_message">این عمل قابل بازگشت نیست.</string>
     <string name="delete_confirm_button">حذف</string>
@@ -108,7 +73,6 @@
     <string name="process_text_copied">کپی شد</string>
     <string name="process_text_no_selection">هیچ متنی انتخاب نشده است</string>
     <string name="process_text_no_commands">هیچ فرمانی موجود نیست. یکی در Mystx اضافه کنید.</string>
-    <string name="toast_restore_failed">بازیابی متن اصلی انجام نشد</string>
     <string name="toast_nothing_to_undo">چیزی برای واگرد وجود ندارد</string>
     <string name="toast_undo_failed">واگرد انجام نشد</string>
     <string name="toast_nothing_to_copy">چیزی برای کپی وجود ندارد</string>

@@ -1,5 +1,6 @@
 package com.mystx.app.service.discovery
 
+import androidx.core.content.edit
 import android.content.SharedPreferences
 import com.mystx.app.api.ApiClientUtils
 import com.mystx.app.model.BaiModels
@@ -74,10 +75,10 @@ object ModelDiscoveryService {
     ) {
         val key = getCacheKey(providerType, endpoint)
         if (models.isEmpty()) {
-            prefs.edit().remove(key).apply()
+            prefs.edit { remove(key) }
         } else {
             val json = ModelInfo.toJsonArray(models)
-            prefs.edit().putString(key, json).apply()
+            prefs.edit { putString(key, json) }
         }
     }
 
@@ -87,7 +88,7 @@ object ModelDiscoveryService {
         endpoint: String = ""
     ) {
         val key = getCacheKey(providerType, endpoint)
-        prefs.edit().remove(key).apply()
+        prefs.edit { remove(key) }
     }
 
     suspend fun discoverAndCache(

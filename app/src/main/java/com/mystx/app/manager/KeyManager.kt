@@ -1,5 +1,6 @@
 package com.mystx.app.manager
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
@@ -141,7 +142,7 @@ class KeyManager internal constructor(
         try {
             val obj = JSONObject()
             map.forEach { (k, v) -> obj.put(k, v) }
-            prefs.edit().putString(PREF_KEY_PROVIDERS, obj.toString()).apply()
+            prefs.edit { putString(PREF_KEY_PROVIDERS, obj.toString()) }
         } catch (_: Exception) {
         }
     }
@@ -159,7 +160,7 @@ class KeyManager internal constructor(
         if (isLegacyPlaintext(stored)) {
             return try {
                 val encrypted = cipher.encrypt(stored)
-                prefs.edit().putString(PREF_KEY_ARRAY, encrypted).apply()
+                prefs.edit { putString(PREF_KEY_ARRAY, encrypted) }
                 val list = JSONArray(stored).toStringList()
                 cacheKeys(list, encrypted)
                 list
@@ -184,7 +185,7 @@ class KeyManager internal constructor(
         val arr = JSONArray(keys)
         return try {
             val cipherText = cipher.encrypt(arr.toString())
-            prefs.edit().putString(PREF_KEY_ARRAY, cipherText).apply()
+            prefs.edit { putString(PREF_KEY_ARRAY, cipherText) }
             cacheKeys(keys, cipherText)
             true
         } catch (_: Exception) {

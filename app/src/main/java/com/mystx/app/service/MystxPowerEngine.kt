@@ -1,5 +1,6 @@
 package com.mystx.app.service
 
+import androidx.core.net.toUri
 import android.Manifest
 import android.app.ActivityOptions
 import android.app.PendingIntent
@@ -336,7 +337,7 @@ object MystxPowerEngine {
         waRegex.find(rawCmd)?.let { m ->
             val digits = m.groupValues[1].filter { it.isDigit() }
             val fullNum = if (digits.length == 10) "91$digits" else digits
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$fullNum")).apply {
+            val intent = Intent(Intent.ACTION_VIEW, "https://wa.me/$fullNum".toUri()).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             if (safeStartActivity(context, intent)) {
@@ -369,7 +370,7 @@ object MystxPowerEngine {
         // 4. !yt <query>
         if (rawCmd.startsWith("yt ", ignoreCase = true) && rawCmd.length > 4) {
             val q = Uri.encode(rawCmd.substring(3).trim())
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$q")).apply {
+            val intent = Intent(Intent.ACTION_VIEW, "https://www.youtube.com/results?search_query=$q".toUri()).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             if (safeStartActivity(context, intent)) {
@@ -381,7 +382,7 @@ object MystxPowerEngine {
         // 5. !maps <place>
         if (rawCmd.startsWith("maps ", ignoreCase = true) && rawCmd.length > 6) {
             val q = Uri.encode(rawCmd.substring(5).trim())
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q")).apply {
+            val intent = Intent(Intent.ACTION_VIEW, "geo:0,0?q=$q".toUri()).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             if (safeStartActivity(context, intent)) {
@@ -454,7 +455,6 @@ object MystxPowerEngine {
     }
 
     fun toggleFlashlight(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
         return try {
             val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return false
             val cameraId = cm.cameraIdList.firstOrNull { id ->
@@ -545,11 +545,7 @@ object MystxPowerEngine {
         }
         // Android 14+ (API 34+) or fallback: PendingIntent with explicit BAL opt-in
         try {
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            } else {
-                PendingIntent.FLAG_UPDATE_CURRENT
-            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val pi = PendingIntent.getActivity(
                 context,
                 (System.currentTimeMillis() and 0xFFFF).toInt(),
@@ -559,7 +555,13 @@ object MystxPowerEngine {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 val opts = ActivityOptions.makeBasic()
                     .setPendingIntentBackgroundActivityStartMode(
-                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        if (Build.VERSION.SDK_INT >= 36) {
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                        } else {
+                            // APIs 34 and 35 only offer the original allow mode.
+                            @Suppress("DEPRECATION")
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        }
                     )
                 pi.send(context, 0, null, null, null, null, opts.toBundle())
             } else {

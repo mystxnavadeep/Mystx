@@ -1,5 +1,6 @@
 package com.mystx.app
 
+import androidx.core.content.edit
 import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
@@ -65,7 +66,7 @@ class MystxApp : Application() {
             try {
                 Log.e(TAG, "uncaught exception on thread " + thread.name, throwable)
                 getSharedPreferences("settings", Context.MODE_PRIVATE)
-                    .edit().putLong(PREF_SERVICE_DIED_AT, System.currentTimeMillis()).commit()
+                    .edit(commit = true) { putLong(PREF_SERVICE_DIED_AT, System.currentTimeMillis()) }
             } catch (_: Exception) {
             } finally {
                 previous?.uncaughtException(thread, throwable)

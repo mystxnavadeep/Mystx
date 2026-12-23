@@ -78,9 +78,9 @@ import com.mystx.app.manager.AuthManager
  */
 @Composable
 fun MystxLiquidGlassCard(
+    modifier: Modifier = Modifier,
     isMorphing: Boolean = false,
     settledWelcome: Boolean = false,
-    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val rotY by animateFloatAsState(
@@ -154,6 +154,7 @@ fun MystxGlassInputPill(
     value: String,
     onValueChange: (String) -> Unit,
     leadingIcon: ImageVector,
+    modifier: Modifier = Modifier,
     placeholder: String = "",
     enabled: Boolean = true,
     isPassword: Boolean = false,
@@ -161,7 +162,6 @@ fun MystxGlassInputPill(
     onTogglePassword: (() -> Unit)? = null,
     showValidCheck: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
-    modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(18.dp)
@@ -341,9 +341,9 @@ fun MystxMorphingSignInButton(
 @Composable
 fun MystxGoogleGlassButton(
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     showOrDivider: Boolean = true,
-    modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         if (showOrDivider) {

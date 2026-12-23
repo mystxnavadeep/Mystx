@@ -165,7 +165,7 @@ internal fun Segments(labels: List<String>, selected: Int, choose: (Int) -> Unit
         val x by animateDpAsState(w * selected, tween(200), label = "Selected tab")
         Box(
             Modifier.matchParentSize()
-                .offset(x = x)
+                .offset { IntOffset(x.roundToPx(), 0) }
                 .wrapContentWidth(Alignment.Start)
                 .width(w)
                 .clip(RoundedCornerShape(10.dp))

@@ -99,7 +99,7 @@ fun CommandEditorScreen(
 
     val globalTemp = prefs.getFloat(PrefKeys.TEMPERATURE, 0.5f)
     var temperature by rememberSaveable {
-        mutableStateOf(initialCommand?.temperature ?: globalTemp)
+        mutableFloatStateOf(initialCommand?.temperature ?: globalTemp)
     }
     var useCustomTemp by rememberSaveable { mutableStateOf(initialCommand?.temperature != null) }
 
@@ -776,7 +776,7 @@ fun CommandEditorScreen(
                 val tempVal = if (useCustomTemp) temperature else null
 
                 val existingCommand = initialCommand
-                if (isBuiltIn && existingCommand != null) {
+                if (isBuiltIn) {
                     // Built-in command: persist meta overrides
                     val updated =
                         existingCommand.copy(

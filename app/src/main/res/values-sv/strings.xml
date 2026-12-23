@@ -5,55 +5,28 @@
     <string name="accessibility_service_desc">Ersätter text med hjälp av AI i hela systemet när du skriver utlösarkommandon.</string>
 
     <!-- Dashboard -->
-    <string name="dashboard_title">Översikt</string>
-    <string name="service_status_active">Aktiv</string>
-    <string name="service_status_inactive">Inaktiv</string>
     <string name="service_enable">Aktivera</string>
-    <string name="dashboard_api_keys_title">API-nycklar</string>
-    <string name="dashboard_keys_configured">Konfigurerade nycklar: %1$d</string>
-    <string name="dashboard_add_key_hint">Lägg till en API-nyckel för att komma igång.</string>
     <string name="dashboard_monthly_requests">Den här månaden</string>
     <string name="dashboard_favorite_command">Vanligaste kommandot</string>
     <string name="dashboard_no_data">—</string>
     <string name="dashboard_last_7_days">Senaste 7 dagarna</string>
 
     <!-- Keys -->
-    <string name="keys_title">API-nycklar</string>
-    <string name="keys_api_key_label">API-nyckel</string>
     <string name="keys_testing">Testar…</string>
-    <string name="keys_add_key">Lägg till nyckel</string>
-    <string name="keys_valid_added">Giltig nyckel har lagts till!</string>
     <string name="keys_already_added">Den här nyckeln har redan lagts till</string>
     <string name="keys_validation_failed">Valideringen misslyckades</string>
     <string name="keys_keystore_error">Säker nyckellagring är inte tillgänglig på den här enheten. Nycklar kan inte sparas.</string>
     <string name="keys_custom_endpoint_required">Ange slutpunktsadressen i Inställningar innan du lägger till en nyckel för den anpassade leverantören</string>
-    <string name="keys_get_api_key">Hämta din API-nyckel för %1$s ↗</string>
-    <string name="keys_empty">Inga API-nycklar har lagts till</string>
 
     <!-- Commands -->
-    <string name="commands_title">Kommandon</string>
-    <string name="commands_add_custom_title">Lägg till anpassat kommando</string>
-    <string name="commands_trigger_label">Utlösare (t.ex. %1$skod)</string>
-    <string name="commands_prompt_label">Prompt (t.ex. Skriv om som en dikt)</string>
-    <string name="commands_add_command">Lägg till kommando</string>
-    <string name="commands_delete_command">Ta bort</string>
-    <string name="commands_edit_command">Redigera</string>
-    <string name="commands_save_command">Spara kommando</string>
     <string name="commands_cancel">Avbryt</string>
-    <string name="commands_type_ai">AI</string>
-    <string name="commands_type_replacer">Lokalt</string>
     <string name="commands_replacement_label">Ersättningstext (t.ex. minadress@example.com)</string>
-    <string name="commands_built_in">Inbyggda</string>
-    <string name="commands_error_prefix">Utlösaren måste börja med \'%1$s\'</string>
-    <string name="commands_error_duplicate">Det finns redan ett kommando med den här utlösaren</string>
-    <string name="commands_error_conflict">Krockar med det befintliga kommandot \'%1$s\' — den ena utlösaren är ett prefix till den andra</string>
     <string name="commands_error_empty_trigger">Utlösaren måste ha ett namn efter prefixet</string>
 
     <!-- Settings -->
     <string name="settings_title">Inställningar</string>
     <string name="settings_provider_title">Modellleverantör</string>
     <string name="settings_provider_gemini">Google Gemini</string>
-    <string name="settings_provider_groq">Groq</string>
     <string name="settings_provider_bai">B.ai</string>
     <string name="settings_provider_custom">Anpassad (OpenAI-kompatibel)</string>
     <string name="settings_model_title">Modell</string>
@@ -78,17 +51,9 @@
     <string name="backup_import_error">Ogiltig säkerhetskopia</string>
     <string name="backup_import_confirm">Det här ersätter alla dina befintliga anpassade kommandon. Vill du fortsätta?</string>
     <string name="backup_import_cancel">Avbryt</string>
-    <string name="settings_check_updates">Sök efter uppdateringar</string>
     <string name="settings_made_by">Crafted by Navadeep · Instagram @mystx.navadeep</string>
-    <string name="settings_sponsor">Sponsra på GitHub</string>
-    <string name="commands_collapse">Dölj</string>
-    <string name="commands_expand">Visa</string>
-    <string name="commands_search_hint">Sök bland kommandon…</string>
-    <string name="commands_search_close">Stäng sökning</string>
-    <string name="commands_search_empty">Inga kommandon hittades</string>
 
     <!-- Delete confirmation -->
-    <string name="delete_confirm_command_title">Ta bort det här kommandot?</string>
     <string name="delete_confirm_key_title">Ta bort den här API-nyckeln?</string>
     <string name="delete_confirm_message">Åtgärden kan inte ångras.</string>
     <string name="delete_confirm_button">Ta bort</string>
@@ -110,7 +75,6 @@
     <string name="process_text_copied">Kopierat</string>
     <string name="process_text_no_selection">Ingen text har markerats</string>
     <string name="process_text_no_commands">Inga kommandon är tillgängliga. Lägg till ett i Mystx.</string>
-    <string name="toast_restore_failed">Det gick inte att återställa originaltexten</string>
     <string name="toast_nothing_to_undo">Det finns inget att ångra</string>
     <string name="toast_undo_failed">Det gick inte att ångra</string>
     <string name="toast_nothing_to_copy">Det finns inget att kopiera</string>

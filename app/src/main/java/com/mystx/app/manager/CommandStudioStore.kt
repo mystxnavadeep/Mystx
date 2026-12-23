@@ -1,5 +1,6 @@
 package com.mystx.app.manager
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.SharedPreferences
 import com.mystx.app.model.Command
@@ -86,11 +87,11 @@ class CommandStudioStore(
             ?.takeIf { !it.isNaN() }
             ?.coerceIn(MIN_TEMPERATURE, MAX_TEMPERATURE)
         val sanitized = command.copy(trigger = cleanTrigger, temperature = safeTemp)
-        prefs.edit().putString(metaKeyFor(keyId), sanitized.toMeta().toJson()).apply()
+        prefs.edit { putString(metaKeyFor(keyId), sanitized.toMeta().toJson()) }
     }
 
     fun removeMeta(id: String) {
-        prefs.edit().remove(metaKeyFor(id)).apply()
+        prefs.edit { remove(metaKeyFor(id)) }
     }
 
     private fun metaKeyFor(id: String) = "meta_$id"
@@ -256,24 +257,25 @@ class CommandStudioStore(
                 }
                 val metaObj = root.optJSONObject("studioMeta")
                 if (metaObj != null) {
-                    val editor = prefs.edit()
-                    val keys = metaObj.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        if (!k.startsWith("meta_")) continue
-                        val rawVal = when (val v = metaObj.opt(k)) {
-                            is String -> v
-                            is JSONObject -> v.toString()
-                            else -> null
-                        }
-                        if (!rawVal.isNullOrBlank()) {
-                            val parsedMeta = CommandMeta.fromJson(rawVal)
-                            if (parsedMeta != null) {
-                                editor.putString(k, parsedMeta.toJson())
+                    prefs.edit {
+                        val keys = metaObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            if (!k.startsWith("meta_")) continue
+                            val rawVal = when (val v = metaObj.opt(k)) {
+                                null -> null
+                                is String -> v
+                                is JSONObject -> v.toString()
+                                else -> null
+                            }
+                            if (!rawVal.isNullOrBlank()) {
+                                val parsedMeta = CommandMeta.fromJson(rawVal)
+                                if (parsedMeta != null) {
+                                    putString(k, parsedMeta.toJson())
+                                }
                             }
                         }
                     }
-                    editor.apply()
                 }
                 importedCount
             }

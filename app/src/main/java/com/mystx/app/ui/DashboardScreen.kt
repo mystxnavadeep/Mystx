@@ -1,5 +1,8 @@
 package com.mystx.app.ui
 
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.core.net.toUri
+import androidx.core.content.edit
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -87,9 +90,9 @@ private fun clearCrashMarker(context: Context) {
     try {
         context
             .getSharedPreferences("settings", Context.MODE_PRIVATE)
-            .edit()
-            .remove(MystxApp.PREF_SERVICE_DIED_AT)
-            .apply()
+            .edit {
+                remove(MystxApp.PREF_SERVICE_DIED_AT)
+            }
     } catch (_: Exception) {}
 }
 
@@ -362,7 +365,7 @@ fun DashboardScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { ScreenTitle("Mystx") }
             TextButton(onClick = onOpenGuide) {
-                Icon(Icons.Default.HelpOutline, null)
+                Icon(Icons.AutoMirrored.Filled.HelpOutline, null)
                 Text("  Guide")
             }
         }
@@ -453,9 +456,9 @@ fun DashboardScreen(
                         if (!isServiceEnabled) showAccessibilityDisclosure = true
                         else
                             settingsPrefs
-                                .edit()
-                                .putBoolean(PrefKeys.PAUSE_TYPING, !typingPaused)
-                                .apply()
+                                .edit {
+                                    putBoolean(PrefKeys.PAUSE_TYPING, !typingPaused)
+                                }
                     },
                     shape = RoundedCornerShape(30.dp),
                     color = Color.White.copy(alpha = .18f),
@@ -824,7 +827,7 @@ fun DashboardScreen(
             Option(Icons.Default.Star, Orange, "Rate Mystx", last = true) {
                 runCatching {
                     context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://mystx.in/contact.html"))
+                        Intent(Intent.ACTION_VIEW, "https://mystx.in/contact.html".toUri())
                     )
                 }
             }

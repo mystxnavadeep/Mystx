@@ -1,5 +1,6 @@
 package com.mystx.app.ui
 
+import androidx.core.content.edit
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -448,7 +449,7 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences, onPro: () -> Un
                             value = customEndpointInput,
                             onValueChange = {
                                 customEndpointInput = it
-                                prefs.edit().putString(PrefKeys.CUSTOM_ENDPOINT, it.trim()).apply()
+                                prefs.edit { putString(PrefKeys.CUSTOM_ENDPOINT, it.trim()) }
                             },
                             placeholder = {
                                 Text(

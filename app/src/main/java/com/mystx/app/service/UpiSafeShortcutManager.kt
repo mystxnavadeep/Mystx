@@ -1,5 +1,6 @@
 package com.mystx.app.service
 
+import androidx.core.content.edit
 import android.accessibilityservice.AccessibilityButtonController
 import android.accessibilityservice.AccessibilityService
 import android.app.NotificationChannel
@@ -80,9 +81,9 @@ class UpiSafeShortcutManager(
     private fun saveButtonAvailable(available: Boolean) {
         try {
             service.getSharedPreferences("settings", Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean("a11y_button_available", available)
-                .apply()
+                .edit {
+                    putBoolean("a11y_button_available", available)
+                }
         } catch (_: Exception) {
         }
     }

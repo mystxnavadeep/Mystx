@@ -1,5 +1,6 @@
 package com.mystx.app.service
 
+import androidx.core.net.toUri
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -73,7 +74,7 @@ class MystxMessagingService : FirebaseMessagingService() {
                 nm.createNotificationChannel(channel)
             }
             val tapIntent = if (linkUrl.startsWith("https://", ignoreCase = true)) {
-                Intent(Intent.ACTION_VIEW, Uri.parse(linkUrl)).apply {
+                Intent(Intent.ACTION_VIEW, linkUrl.toUri()).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             } else {

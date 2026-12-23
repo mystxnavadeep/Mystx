@@ -38,11 +38,7 @@ import com.mystx.app.ui.RequireMystxAccess
 import com.mystx.app.ui.components.*
 import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.theme.MystxTheme
-import com.unity3d.ads.IUnityAdsInitializationListener
-import com.unity3d.ads.IUnityAdsLoadListener
-import com.unity3d.ads.IUnityAdsShowListener
-import com.unity3d.ads.UnityAds
-import com.unity3d.ads.UnityAdsShowOptions
+import com.unity3d.ads.*
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Local UI state survives configuration changes; no reward is invented after process death. */
@@ -187,32 +183,20 @@ class AdUnlockActivity : ComponentActivity() {
                 canPresent(attempt, placement) && rewarded.attempts.markLoading(attempt, placement)
             ) {
                 try {
-                    UnityAds.load(
-                        placement,
-                        object : IUnityAdsLoadListener {
-                            override fun onUnityAdsAdLoaded(id: String?) {
+
+                    RewardedAd.load(
+                        LoadConfiguration.Builder(placement).build(),
+                        object : LoadListener<RewardedAd> {
+                            override fun onAdLoaded(unityAd: RewardedAd?, error: UnityAdsError?) {
                                 runOnUiThread {
-                                    if (id != placement) {
+                                    if (unityAd == null || error != null) {
                                         rewarded.fail(
                                             attempt,
-                                            "Unexpected ad response. Please try again.",
+                                            "No video is available right now. Please try again later or Go Pro.",
                                         )
                                     } else if (canPresent(attempt, placement)) {
-                                        showUnityRewarded(attempt, placement)
+                                        showUnityRewarded(attempt, placement, unityAd)
                                     }
-                                }
-                            }
-
-                            override fun onUnityAdsFailedToLoad(
-                                id: String?,
-                                error: UnityAds.UnityAdsLoadError?,
-                                message: String?,
-                            ) {
-                                runOnUiThread {
-                                    rewarded.fail(
-                                        attempt,
-                                        "No video is available right now. Please try again later or Go Pro.",
-                                    )
                                 }
                             }
                         },
@@ -231,23 +215,19 @@ class AdUnlockActivity : ComponentActivity() {
                 loadAndShow()
             } else {
                 UnityAds.initialize(
-                    applicationContext,
-                    BuildConfig.UNITY_GAME_ID,
-                    BuildConfig.UNITY_TEST_MODE,
-                    object : IUnityAdsInitializationListener {
-                        override fun onInitializationComplete() {
-                            runOnUiThread { loadAndShow() }
-                        }
-
-                        override fun onInitializationFailed(
-                            error: UnityAds.UnityAdsInitializationError?,
-                            message: String?,
-                        ) {
+                    InitializationConfiguration.Builder(BuildConfig.UNITY_GAME_ID)
+                        .withContext(applicationContext)
+                        .withTestMode(BuildConfig.UNITY_TEST_MODE)
+                        .build(),
+                    object : InitializationListener {
+                        override fun onInitializationComplete(error: UnityAdsError?) {
                             runOnUiThread {
-                                rewarded.fail(
-                                    attempt,
-                                    "Could not start video ads. Check your connection and try again.",
-                                )
+                                if (error == null) loadAndShow()
+                                else
+                                    rewarded.fail(
+                                        attempt,
+                                        "Could not start video ads. Check your connection and try again.",
+                                    )
                             }
                         }
                     },
@@ -258,36 +238,34 @@ class AdUnlockActivity : ComponentActivity() {
         }
     }
 
-    private fun showUnityRewarded(attempt: Long, placement: String) {
+    private fun showUnityRewarded(attempt: Long, placement: String, ad: RewardedAd) {
         if (!canPresent(attempt, placement) || !rewarded.attempts.markShowing(attempt, placement))
             return
         rewarded.update(
             AdUnlockState(busy = true, message = "Complete the video to unlock six hours.")
         )
         try {
-            UnityAds.show(
+
+            ad.show(
                 this,
-                placement,
-                UnityAdsShowOptions(),
-                object : IUnityAdsShowListener {
-                    override fun onUnityAdsShowFailure(
-                        id: String?,
-                        error: UnityAds.UnityAdsShowError?,
-                        message: String?,
-                    ) {
+                ShowConfiguration.Builder().build(),
+                object : RewardedShowListener {
+                    override fun onFailed(unityAd: RewardedAd, error: UnityAdsError) {
                         runOnUiThread {
                             rewarded.fail(attempt, "The video could not play. Please try again.")
                         }
                     }
 
-                    override fun onUnityAdsShowStart(id: String?) {}
+                    override fun onStarted(unityAd: RewardedAd) {}
 
-                    override fun onUnityAdsShowClick(id: String?) {}
+                    override fun onClicked(unityAd: RewardedAd) {}
 
-                    override fun onUnityAdsShowComplete(
-                        id: String?,
-                        state: UnityAds.UnityAdsShowCompletionState?,
-                    ) {
+                    // Only the final completion callback can grant a pass, once per guarded
+                    // attempt.
+                    override fun onRewarded(rewardedAd: RewardedAd) {}
+
+                    override fun onCompleted(unityAd: RewardedAd, state: ShowFinishState) {
+                        val id = if (unityAd === ad) placement else null
                         runOnUiThread {
                             if ((isFinishing || isDestroyed) && !isChangingConfigurations) {
                                 rewarded.attempts.fail(attempt)
@@ -297,7 +275,7 @@ class AdUnlockActivity : ComponentActivity() {
                                 rewarded.attempts.complete(
                                     attempt,
                                     id,
-                                    state == UnityAds.UnityAdsShowCompletionState.COMPLETED,
+                                    state == ShowFinishState.COMPLETED,
                                 )
                             ) {
                                 RewardAttemptGuard.Completion.REWARDED -> {

@@ -141,7 +141,7 @@ jobs:
         uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
         with:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
           # Pull requests consume the cache but never write it, so a PR cannot
           # influence what a later release build compiles against.
           cache-read-only: ${{ github.event_name == 'pull_request' }}
@@ -187,7 +187,7 @@ jobs:
         uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
         with:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
           # Pull requests consume the cache but never write it, so a PR cannot
           # influence what a later release build compiles against.
           cache-read-only: ${{ github.event_name == 'pull_request' }}
@@ -240,7 +240,7 @@ jobs:
         uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
         with:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
           # Pull requests consume the cache but never write it, so a PR cannot
           # influence what a later release build compiles against.
           cache-read-only: ${{ github.event_name == 'pull_request' }}
@@ -490,7 +490,7 @@ jobs:
         uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
         with:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
           cache-read-only: true
 
       - name: Build preview APK

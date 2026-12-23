@@ -1,5 +1,6 @@
 package com.mystx.app.ui
 
+import androidx.core.graphics.toColorInt
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.AnimatedContent
@@ -152,9 +153,9 @@ private val MystxBokehSeeds: List<BokehSeed> = List(22) { idx ->
 @Composable
 fun MystxObsidianVortexCanvas(
     vortexIntensity: Float,
+    modifier: Modifier = Modifier,
     burstFlash: Float = 0f,
     dimmed: Boolean = false,
-    modifier: Modifier = Modifier
 ) {
     val infinite = rememberInfiniteTransition(label = "mystxVortexClock")
     val clock by infinite.animateFloat(
@@ -169,14 +170,14 @@ fun MystxObsidianVortexCanvas(
 
     val symbolPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#E8FDFF")
+            color = "#E8FDFF".toColorInt()
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
     }
     val chipPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#B8F6FF")
+            color = "#B8F6FF".toColorInt()
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }

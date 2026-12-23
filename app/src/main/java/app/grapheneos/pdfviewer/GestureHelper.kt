@@ -1,6 +1,5 @@
 package app.grapheneos.pdfviewer
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -19,8 +18,7 @@ object GestureHelper {
         fun onZoomEnd()
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    fun attach(context: Context, gestureView: View, listener: GestureListener) {
+    fun attach(context: Context, gestureView: View, listener: GestureListener): () -> Unit {
         var wasScaling = false
 
         val scaleDetector = ScaleGestureDetector(
@@ -36,11 +34,14 @@ object GestureHelper {
                 }
             })
 
+        var tapped = false
         val detector = GestureDetector(
             context,
             object : GestureDetector.SimpleOnGestureListener() {
                 override fun onSingleTapUp(e: MotionEvent): Boolean {
-                    return listener.onTapUp()
+                    val handled = listener.onTapUp()
+                    tapped = handled
+                    return handled
                 }
 
                 override fun onFling(
@@ -54,12 +55,14 @@ object GestureHelper {
                 }
             })
 
-        gestureView.setOnTouchListener { _, event ->
+        gestureView.setOnTouchListener { view, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 wasScaling = false
             }
 
+            tapped = false
             detector.onTouchEvent(event)
+            if (tapped) view.performClick()
             scaleDetector.onTouchEvent(event)
 
             if (scaleDetector.isInProgress) {
@@ -68,5 +71,6 @@ object GestureHelper {
 
             false
         }
+        return { gestureView.setOnTouchListener(null) }
     }
 }

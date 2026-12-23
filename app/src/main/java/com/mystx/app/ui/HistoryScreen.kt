@@ -1,5 +1,6 @@
 package com.mystx.app.ui
 
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -98,7 +99,7 @@ fun HistoryScreen() {
                                 val icon =
                                     when (label.lowercase()) {
                                         "translate" -> Icons.Default.Translate
-                                        "reply" -> Icons.Default.Reply
+                                        "reply" -> Icons.AutoMirrored.Filled.Reply
                                         "fix" -> Icons.Default.Done
                                         else -> Icons.Default.AutoAwesome
                                     }

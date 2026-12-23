@@ -87,10 +87,8 @@ object AuthManager {
         }
     }
 
-    private fun googleWebClientId(context: Context): String {
-        val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
-        return if (resId != 0) context.getString(resId) else ""
-    }
+    private fun googleWebClientId(context: Context) =
+        context.getString(com.mystx.app.R.string.default_web_client_id)
 
     fun supportsGoogleSignIn(context: Context) = googleWebClientId(context).isNotBlank()
 
@@ -126,6 +124,8 @@ object AuthManager {
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: androidx.credentials.exceptions.NoCredentialException) {
+            Result.failure(IllegalStateException("No Google account is available. Add a Google account or sign in with email."))
         } catch (_: GetCredentialCancellationException) {
             Result.failure(IllegalStateException("Google Sign-In cancelled."))
         } catch (e: Exception) {

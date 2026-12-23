@@ -1,5 +1,7 @@
 package com.mystx.app
 
+import androidx.core.net.toUri
+import androidx.core.content.edit
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -139,7 +141,7 @@ class MainActivity : ComponentActivity() {
                             }
                         onDispose {
                             ForceUpdateManager.isAppInForeground = false
-                            reg?.remove()
+                            reg.remove()
                         }
                     }
                     val activePolicy = updatePolicy
@@ -209,14 +211,14 @@ fun MystxMainScreen(
         MystxTheme(original = true) {
             AuthScreen(
                 onAuthSuccess = {
-                    vm.prefs.edit().putBoolean(PrefKeys.AUTH_SKIPPED_GUEST, false).apply()
+                    vm.prefs.edit { putBoolean(PrefKeys.AUTH_SKIPPED_GUEST, false) }
                     showAuthScreen = false
                     if (!vm.prefs.getBoolean(PrefKeys.QUICK_START_COMPLETED, false)) {
                         showQuickStart = true
                     }
                 },
                 onContinueAsGuest = {
-                    vm.prefs.edit().putBoolean(PrefKeys.AUTH_SKIPPED_GUEST, true).apply()
+                    vm.prefs.edit { putBoolean(PrefKeys.AUTH_SKIPPED_GUEST, true) }
                     showAuthScreen = false
                     if (!vm.prefs.getBoolean(PrefKeys.QUICK_START_COMPLETED, false)) {
                         showQuickStart = true
@@ -290,7 +292,7 @@ fun MystxMainScreen(
 
     fun advanceTour(nextStep: Int) {
         if (nextStep >= tourSteps.size) {
-            vm.prefs.edit().putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true).apply()
+            vm.prefs.edit { putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true) }
             tourStep = -1
             selectedTab = Tab.Dashboard
         } else {
@@ -311,7 +313,7 @@ fun MystxMainScreen(
             keyManager = vm.keyManager,
             prefs = vm.prefs,
             onComplete = {
-                vm.prefs.edit().putBoolean(PrefKeys.QUICK_START_COMPLETED, true).apply()
+                vm.prefs.edit { putBoolean(PrefKeys.QUICK_START_COMPLETED, true) }
                 showQuickStart = false
             },
         )
@@ -324,7 +326,7 @@ fun MystxMainScreen(
     var showVaultScreen by rememberSaveable { mutableStateOf(false) }
     var showCommunityScreen by rememberSaveable { mutableStateOf(false) }
     var pdfUriString by rememberSaveable { mutableStateOf<String?>(null) }
-    val pdfUri = remember(pdfUriString) { pdfUriString?.let { Uri.parse(it) } }
+    val pdfUri = remember(pdfUriString) { pdfUriString?.let { it.toUri() } }
 
     LaunchedEffect(incomingOpenPro) {
         if (incomingOpenPro) {
@@ -367,7 +369,7 @@ fun MystxMainScreen(
     var backFraction by remember { mutableFloatStateOf(0f) }
     fun navigateBack() {
         if (tourStep >= 0) {
-            vm.prefs.edit().putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true).apply()
+            vm.prefs.edit { putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true) }
             tourStep = -1
         } else if (showCommunityScreen) {
             showCommunityScreen = false
@@ -503,9 +505,9 @@ fun MystxMainScreen(
                                         onRequireSignIn = {
                                             showProScreen = false
                                             vm.prefs
-                                                .edit()
-                                                .putBoolean(PrefKeys.AUTH_SKIPPED_GUEST, false)
-                                                .apply()
+                                                .edit {
+                                                    putBoolean(PrefKeys.AUTH_SKIPPED_GUEST, false)
+                                                }
                                             showAuthScreen = true
                                         },
                                     )
@@ -594,12 +596,12 @@ fun MystxMainScreen(
                                                 onOpenGuide = { showGuideScreen = true },
                                                 onOpenAuth = {
                                                     vm.prefs
-                                                        .edit()
-                                                        .putBoolean(
-                                                            PrefKeys.AUTH_SKIPPED_GUEST,
-                                                            false,
-                                                        )
-                                                        .apply()
+                                                        .edit {
+                                                            putBoolean(
+                                                                PrefKeys.AUTH_SKIPPED_GUEST,
+                                                                false,
+                                                            )
+                                                        }
                                                     showAuthScreen = true
                                                 },
                                             )
@@ -624,7 +626,7 @@ fun MystxMainScreen(
                 steps = tourSteps,
                 onNext = { advanceTour(tourStep + 1) },
                 onSkip = {
-                    vm.prefs.edit().putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true).apply()
+                    vm.prefs.edit { putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true) }
                     tourStep = -1
                 },
             )

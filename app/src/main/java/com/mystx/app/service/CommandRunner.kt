@@ -1,5 +1,6 @@
 package com.mystx.app.service
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.SharedPreferences
 import com.mystx.app.R
@@ -281,9 +282,9 @@ suspend fun runTextCommand(
             result.onSuccess { generated ->
                 if (ApiClientUtils.isModelRefusal(generated.text)) return CommandOutcome.Refusal
                 if (generated.structuredOutputFailed) {
-                    prefs.edit()
-                        .putLong(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT, System.currentTimeMillis())
-                        .apply()
+                    prefs.edit {
+                            putLong(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT, System.currentTimeMillis())
+                        }
                 }
                 // Do not replace a draft or feed a flow step with a cut-off result.
                 if (generated.truncated) return CommandOutcome.Failure(context.getString(R.string.ai_incomplete))

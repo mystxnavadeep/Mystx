@@ -72,7 +72,7 @@ class MystxVaultStore(private val context: Context) {
             // One-time transparent migration from legacy plaintext JSON to AES-256-GCM
             if (cipher.available) {
                 try {
-                    prefs.edit().putString(KEY_ITEMS, cipher.encrypt(stored)).apply()
+                    prefs.edit { putString(KEY_ITEMS, cipher.encrypt(stored)) }
                 } catch (_: Exception) {
                 }
             }
@@ -392,7 +392,7 @@ class MystxVaultStore(private val context: Context) {
                     val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
                     if (pkg == context.packageName) return@mapNotNull null
                     val label = try {
-                        ri.loadLabel(pm)?.toString()?.trim().orEmpty().ifBlank { pkg }
+                        ri.loadLabel(pm).toString().trim().ifBlank { pkg }
                     } catch (_: Exception) {
                         pkg
                     }
@@ -421,7 +421,7 @@ class MystxVaultStore(private val context: Context) {
                 }
             )
         }
-        prefs.edit().putString(KEY_APP_SHORTCUTS, arr.toString()).apply()
+        prefs.edit { putString(KEY_APP_SHORTCUTS, arr.toString()) }
     }
 
     private fun queryDisplayName(uri: Uri): String? {

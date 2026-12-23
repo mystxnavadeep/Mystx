@@ -1,5 +1,6 @@
 package com.mystx.app.service.ocr
 
+import androidx.core.content.edit
 import android.content.SharedPreferences
 
 enum class OcrEdgeSide {
@@ -60,18 +61,18 @@ object OcrEdgePreferences {
 
     fun save(prefs: SharedPreferences, settings: OcrEdgeSettings) {
         val clean = settings.normalized()
-        prefs.edit()
-            .putBoolean(KEY_ENABLED, clean.enabled)
-            .putString(KEY_SIDE, clean.side.name)
-            .putInt(KEY_HEIGHT_DP, clean.heightDp)
-            .putFloat(KEY_OPACITY, clean.opacity)
-            .putFloat(KEY_VERTICAL_POSITION, clean.verticalPosition)
-            .apply()
+        prefs.edit {
+                putBoolean(KEY_ENABLED, clean.enabled)
+                .putString(KEY_SIDE, clean.side.name)
+                .putInt(KEY_HEIGHT_DP, clean.heightDp)
+                .putFloat(KEY_OPACITY, clean.opacity)
+                .putFloat(KEY_VERTICAL_POSITION, clean.verticalPosition)
+            }
     }
 
     fun saveVerticalPosition(prefs: SharedPreferences, position: Float) {
         val bounded = OcrEdgeSettings(verticalPosition = position).normalized().verticalPosition
-        prefs.edit().putFloat(KEY_VERTICAL_POSITION, bounded).apply()
+        prefs.edit { putFloat(KEY_VERTICAL_POSITION, bounded) }
     }
 
     private inline fun <T> safely(fallback: T, read: () -> T): T = try {

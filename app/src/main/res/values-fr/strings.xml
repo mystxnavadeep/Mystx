@@ -4,49 +4,23 @@
     <string name="accessibility_service_desc">Fournit des remplacements de texte par IA à l\'échelle du système lorsque des commandes de déclenchement sont saisies.</string>
 
     <!-- Dashboard -->
-    <string name="dashboard_title">Tableau de bord</string>
-    <string name="service_status_active">Actif</string>
-    <string name="service_status_inactive">Inactif</string>
     <string name="service_enable">Activer</string>
-    <string name="dashboard_api_keys_title">Clés API</string>
-    <string name="dashboard_keys_configured">%1$d clés configurées</string>
-    <string name="dashboard_add_key_hint">Ajoutez une clé API pour commencer.</string>
 
     <!-- Keys -->
-    <string name="keys_title">Clés API</string>
-    <string name="keys_api_key_label">Clé API</string>
     <string name="keys_testing">Test en cours…</string>
-    <string name="keys_add_key">Ajouter une clé</string>
-    <string name="keys_valid_added">Clé valide ajoutée !</string>
     <string name="keys_already_added">Cette clé a déjà été ajoutée</string>
     <string name="keys_validation_failed">Échec de la validation</string>
     <string name="keys_custom_endpoint_required">Configurez l\'URL de l\'endpoint dans les Paramètres avant d\'ajouter une clé pour le fournisseur personnalisé</string>
-    <string name="keys_get_api_key">Obtenez votre clé API %1$s ↗</string>
 
     <!-- Commands -->
-    <string name="commands_title">Commandes</string>
-    <string name="commands_add_custom_title">Ajouter une commande personnalisée</string>
-    <string name="commands_trigger_label">Déclencheur (ex. : %1$scode)</string>
-    <string name="commands_prompt_label">Instruction (ex. : Réécrire sous forme de poème)</string>
-    <string name="commands_add_command">Ajouter la commande</string>
-    <string name="commands_delete_command">Supprimer</string>
-    <string name="commands_edit_command">Modifier</string>
-    <string name="commands_save_command">Enregistrer la commande</string>
     <string name="commands_cancel">Annuler</string>
-    <string name="commands_type_ai">IA</string>
-    <string name="commands_type_replacer">Local</string>
     <string name="commands_replacement_label">Texte de remplacement (ex. : myemail@example.com)</string>
-    <string name="commands_built_in">Intégré</string>
-    <string name="commands_error_prefix">Le déclencheur doit commencer par \'%1$s\'</string>
-    <string name="commands_error_duplicate">Une commande avec ce déclencheur existe déjà</string>
-    <string name="commands_error_conflict">Conflit avec la commande existante \'%1$s\' — un déclencheur est un préfixe de l\'autre</string>
     <string name="commands_error_empty_trigger">Le déclencheur doit avoir un nom après le préfixe</string>
 
     <!-- Settings -->
     <string name="settings_title">Paramètres</string>
     <string name="settings_provider_title">Fournisseur</string>
     <string name="settings_provider_gemini">Google Gemini</string>
-    <string name="settings_provider_groq">Groq</string>
     <string name="settings_provider_bai">B.ai</string>
     <string name="settings_provider_custom">Personnalisé (compatible OpenAI)</string>
     <string name="settings_model_title">Modèle</string>
@@ -70,27 +44,18 @@
     <string name="keys_keystore_error">Le stockage sécurisé des clés n\'est pas disponible sur cet appareil. Les clés ne peuvent pas être enregistrées.</string>
     <string name="backup_import_confirm">Cela remplacera toutes vos commandes personnalisées existantes. Continuer ?</string>
     <string name="backup_import_cancel">Annuler</string>
-    <string name="settings_check_updates">Vérifier les mises à jour</string>
-    <string name="commands_collapse">Réduire</string>
-    <string name="commands_expand">Développer</string>
 
     <!-- Delete confirmation -->
-    <string name="delete_confirm_command_title">Supprimer cette commande ?</string>
     <string name="delete_confirm_key_title">Supprimer cette clé API ?</string>
     <string name="delete_confirm_message">Cette action est irréversible.</string>
     <string name="delete_confirm_button">Supprimer</string>
     <string name="backup_export_error">Échec de l\'exportation</string>
-    <string name="commands_search_hint">Rechercher des commandes…</string>
-    <string name="commands_search_close">Fermer la recherche</string>
-    <string name="commands_search_empty">Aucune commande trouvée</string>
-    <string name="keys_empty">Aucune clé API ajoutée</string>
     <string name="dashboard_monthly_requests">Ce mois-ci</string>
     <string name="dashboard_favorite_command">Commande principale</string>
     <string name="dashboard_no_data">—</string>
     <string name="dashboard_last_7_days">7 derniers jours</string>
     <string name="settings_temperature_title">Température</string>
     <string name="settings_made_by">Crafted by Navadeep · Instagram @mystx.navadeep</string>
-    <string name="settings_sponsor">Sponsoriser sur GitHub</string>
 
     <!-- Toasts and errors -->
     <string name="toast_replace_failed">Impossible de remplacer le texte</string>
@@ -107,7 +72,6 @@
     <string name="process_text_copied">Copié</string>
     <string name="process_text_no_selection">Aucun texte sélectionné</string>
     <string name="process_text_no_commands">Aucune commande disponible. Ajoutez-en une dans Mystx.</string>
-    <string name="toast_restore_failed">Impossible de restaurer le texte d\'origine</string>
     <string name="toast_nothing_to_undo">Rien à annuler</string>
     <string name="toast_undo_failed">Impossible d\'annuler</string>
     <string name="toast_nothing_to_copy">Rien à copier</string>

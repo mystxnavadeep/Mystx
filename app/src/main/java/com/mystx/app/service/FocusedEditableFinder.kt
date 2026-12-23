@@ -95,7 +95,11 @@ internal class AccessibilityFocusNode(val node: AccessibilityNodeInfo) : FocusNo
 
     override fun recycle() {
         try {
-            node.recycle()
+            // Before API 33 the framework pools nodes and requires recycling.
+            if (android.os.Build.VERSION.SDK_INT < 33) {
+                @Suppress("DEPRECATION")
+                node.recycle()
+            }
         } catch (_: Exception) {
         }
     }

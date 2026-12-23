@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -199,10 +198,10 @@ fun QuickExplainScreen(
     var streamingText by remember { mutableStateOf("") }
     var previewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var isLoading by remember { mutableStateOf(true) }
-    var triggerFetch by remember { mutableStateOf(0) }
+    var triggerFetch by remember { mutableIntStateOf(0) }
     var skipCache by remember { mutableStateOf(false) }
-    var offsetX by remember { mutableStateOf(0f) }
-    var offsetY by remember { mutableStateOf(0f) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
 
     val chatHistory = remember { mutableStateListOf<Pair<String, String>>() }
     var followUpInput by remember { mutableStateOf("") }
@@ -214,9 +213,9 @@ fun QuickExplainScreen(
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val density = LocalDensity.current.density
-    val config = LocalConfiguration.current
-    val maxDragX = ((config.screenWidthDp - 320f).coerceAtLeast(0f) / 2f + 120f) * density
-    val maxDragY = ((config.screenHeightDp - 240f).coerceAtLeast(0f) / 2f + 120f) * density
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val maxDragX = ((window.width / density - 320f).coerceAtLeast(0f) / 2f + 120f) * density
+    val maxDragY = ((window.height / density - 240f).coerceAtLeast(0f) / 2f + 120f) * density
 
     LaunchedEffect(streamingText.length, followUpStreamingText.length, chatHistory.size) {
         if (streamingText.isNotEmpty() || followUpStreamingText.isNotEmpty() || chatHistory.size > 2) {

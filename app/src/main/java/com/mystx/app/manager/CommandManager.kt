@@ -1,5 +1,6 @@
 package com.mystx.app.manager
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.SharedPreferences
 import com.mystx.app.api.AiPrompts
@@ -90,11 +91,11 @@ class CommandManager(context: Context) {
     @Synchronized fun setTriggerPrefix(newPrefix: String): Boolean {
         if (newPrefix.length != 1 || newPrefix[0].isLetterOrDigit() || newPrefix[0].isWhitespace()) return false
         // Write prefix first so crash between writes is self-healing on retry
-        settingsPrefs.edit().putString(PREF_TRIGGER_PREFIX, newPrefix).apply()
+        settingsPrefs.edit { putString(PREF_TRIGGER_PREFIX, newPrefix) }
         // Migrate custom command triggers — idempotent: always fix commands not matching current prefix
         val customStr = prefs.getString("custom_commands", "[]") ?: "[]"
         val arr = try { JSONArray(customStr) } catch (_: Exception) {
-            prefs.edit().putString("custom_commands", "[]").apply()
+            prefs.edit { putString("custom_commands", "[]") }
             invalidateCache()
             return true
         }
@@ -117,7 +118,7 @@ class CommandManager(context: Context) {
             newObj.put("type", obj.optString("type", CommandType.AI.name))
             newArr.put(newObj)
         }
-        prefs.edit().putString("custom_commands", newArr.toString()).apply()
+        prefs.edit { putString("custom_commands", newArr.toString()) }
         invalidateCache()
         return true
     }
@@ -149,12 +150,12 @@ class CommandManager(context: Context) {
             arr.put(obj)
             added = true
         }
-        val editor = prefs.edit()
-        if (added) {
-            editor.putString("custom_commands", arr.toString())
-            invalidateCache()
-        }
-        editor.putBoolean("ai_commands_seeded", true).putBoolean("ai_commands_seeded_v2", true).apply()
+        prefs.edit {
+            if (added) {
+                putString("custom_commands", arr.toString())
+                invalidateCache()
+            }
+        putBoolean("ai_commands_seeded", true).putBoolean("ai_commands_seeded_v2", true)}
         aiCommandsSeeded = true
     }
 
@@ -177,7 +178,7 @@ class CommandManager(context: Context) {
         // Guard against a corrupted store — an unhandled JSONException here would
         // crash the accessibility service on every text-change event with no recovery.
         val arr = try { JSONArray(customStr) } catch (_: Exception) {
-            prefs.edit().putString("custom_commands", "[]").apply()
+            prefs.edit { putString("custom_commands", "[]") }
             JSONArray()
         }
         val customCommands = mutableListOf<Command>()
@@ -236,7 +237,7 @@ class CommandManager(context: Context) {
         newObj.put("prompt", command.prompt)
         newObj.put("type", command.type.name)
         newArr.put(newObj)
-        prefs.edit().putString("custom_commands", newArr.toString()).apply()
+        prefs.edit { putString("custom_commands", newArr.toString()) }
         invalidateCache()
         return true
     }
@@ -251,7 +252,7 @@ class CommandManager(context: Context) {
                 newArr.put(obj)
             }
         }
-        prefs.edit().putString("custom_commands", newArr.toString()).apply()
+        prefs.edit { putString("custom_commands", newArr.toString()) }
         invalidateCache()
     }
 
@@ -339,7 +340,7 @@ class CommandManager(context: Context) {
             val cleaned = JSONArray()
             mergedMap.values.forEach { cleaned.put(it) }
 
-            prefs.edit().putString("custom_commands", cleaned.toString()).apply()
+            prefs.edit { putString("custom_commands", cleaned.toString()) }
             invalidateCache()
             true
         } catch (_: Exception) {

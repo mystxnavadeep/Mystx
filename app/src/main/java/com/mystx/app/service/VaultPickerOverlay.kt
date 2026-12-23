@@ -1,5 +1,6 @@
 package com.mystx.app.service
 
+import androidx.core.graphics.toColorInt
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -80,8 +81,6 @@ class VaultPickerOverlay(
         mainHandler.post {
             dismissPicker()
             val manager = wm ?: return@post
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) return@post
-
             val outer = createGlassBarContainer("!")
             val pillRow = outer.findViewWithTag<LinearLayout>("pill_row") ?: return@post
 
@@ -116,8 +115,6 @@ class VaultPickerOverlay(
         mainHandler.post {
             dismissPicker()
             val manager = wm ?: return@post
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) return@post
-
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = glassDrawable(GLASS_BG, 20, GLASS_BORDER)
@@ -132,8 +129,8 @@ class VaultPickerOverlay(
             }
             header.addView(
                 TextView(context).apply {
-                    text = "$tag  ·  ${items.size}"
-                    setTextColor(Color.parseColor("#6EE7B7"))
+                    text = context.getString(com.mystx.app.R.string.overlay_vault_count, tag, items.size)
+                    setTextColor("#6EE7B7".toColorInt())
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     typeface = Typeface.DEFAULT_BOLD
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -142,7 +139,7 @@ class VaultPickerOverlay(
             header.addView(
                 TextView(context).apply {
                     text = "✕"
-                    setTextColor(Color.parseColor("#CBD5E1"))
+                    setTextColor("#CBD5E1".toColorInt())
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     setPadding(dp(10), dp(2), dp(4), dp(2))
                     setOnClickListener { dismissPicker() }
@@ -160,9 +157,9 @@ class VaultPickerOverlay(
 
             items.take(200).forEach { item ->
                 val shape = GradientDrawable().apply {
-                    setColor(Color.parseColor("#161D2B"))
+                    setColor("#161D2B".toColorInt())
                     cornerRadius = dp(14).toFloat()
-                    setStroke(dp(1), Color.parseColor("#243044"))
+                    setStroke(dp(1), "#243044".toColorInt())
                 }
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -191,13 +188,13 @@ class VaultPickerOverlay(
                 val avatar = TextView(context).apply {
                     text = item.label.firstOrNull()?.uppercaseChar()?.toString() ?: "M"
                     gravity = Gravity.CENTER
-                    setTextColor(Color.parseColor("#34D399"))
+                    setTextColor("#34D399".toColorInt())
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     typeface = Typeface.DEFAULT_BOLD
                     background = GradientDrawable().apply {
                         this.shape = GradientDrawable.OVAL
-                        setColor(Color.parseColor("#1F34D399"))
-                        setStroke(dp(1), Color.parseColor("#4D34D399"))
+                        setColor("#1F34D399".toColorInt())
+                        setStroke(dp(1), "#4D34D399".toColorInt())
                     }
                     layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
                         marginEnd = dp(10)
@@ -213,7 +210,7 @@ class VaultPickerOverlay(
                         text = item.label
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
-                        setTextColor(Color.parseColor("#F8FAFC"))
+                        setTextColor("#F8FAFC".toColorInt())
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         typeface = Typeface.DEFAULT_BOLD
                     }
@@ -223,7 +220,7 @@ class VaultPickerOverlay(
                         text = subtitleText
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
-                        setTextColor(Color.parseColor("#94A3B8"))
+                        setTextColor("#94A3B8".toColorInt())
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     }
                 )
@@ -242,8 +239,6 @@ class VaultPickerOverlay(
         mainHandler.post {
             dismissUndoPill()
             val manager = wm ?: return@post
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) return@post
-
             val bar = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -253,8 +248,8 @@ class VaultPickerOverlay(
             }
             bar.addView(
                 TextView(context).apply {
-                    text = "Mystx ✓"
-                    setTextColor(Color.parseColor("#6EE7B7"))
+                    text = context.getString(com.mystx.app.R.string.overlay_saved)
+                    setTextColor("#6EE7B7".toColorInt())
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     typeface = Typeface.DEFAULT_BOLD
                     setPadding(0, 0, dp(10), 0)
@@ -298,8 +293,6 @@ class VaultPickerOverlay(
         mainHandler.post {
             dismissPicker()
             val manager = wm ?: return@post
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) return@post
-
             val outer = createGlassBarContainer(badge)
             val pillRow = outer.findViewWithTag<LinearLayout>("pill_row") ?: return@post
             pills.forEach { (key, label) ->
@@ -324,7 +317,7 @@ class VaultPickerOverlay(
         outer.addView(
             TextView(context).apply {
                 text = badge
-                setTextColor(Color.parseColor("#6EE7B7"))
+                setTextColor("#6EE7B7".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
                 setPadding(dp(4), 0, dp(8), 0)
@@ -350,7 +343,7 @@ class VaultPickerOverlay(
         outer.addView(
             TextView(context).apply {
                 text = "✕"
-                setTextColor(Color.parseColor("#CBD5E1"))
+                setTextColor("#CBD5E1".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setPadding(dp(8), dp(4), dp(4), dp(4))
                 setOnClickListener { dismissPicker() }
@@ -361,9 +354,9 @@ class VaultPickerOverlay(
 
     private fun createGlassPill(label: String, accent: Boolean, onClick: () -> Unit): TextView {
         val shape = GradientDrawable().apply {
-            setColor(Color.parseColor(if (accent) "#3310B981" else "#26FFFFFF"))
+            setColor(if (accent) "#3310B981".toColorInt() else "#26FFFFFF".toColorInt())
             cornerRadius = dp(16).toFloat()
-            setStroke(dp(1), Color.parseColor(if (accent) "#6634D399" else "#38FFFFFF"))
+            setStroke(dp(1), if (accent) "#6634D399".toColorInt() else "#38FFFFFF".toColorInt())
         }
         return TextView(context).apply {
             text = label
@@ -478,9 +471,9 @@ class VaultPickerOverlay(
 
     private fun glassDrawable(bgHex: String, radiusDp: Int, borderHex: String): GradientDrawable =
         GradientDrawable().apply {
-            setColor(Color.parseColor(bgHex))
+            setColor(bgHex.toColorInt())
             cornerRadius = dp(radiusDp).toFloat()
-            setStroke(dp(1), Color.parseColor(borderHex))
+            setStroke(dp(1), borderHex.toColorInt())
         }
 
     private fun dp(value: Int): Int =

@@ -1,5 +1,7 @@
 package com.mystx.app.worker
 
+import androidx.core.net.toUri
+import androidx.core.content.edit
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -140,7 +142,7 @@ class UpdateCheckWorker(
 
     private fun markNotified(version: String) {
         val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_LAST_NOTIFIED_VERSION, version).apply()
+        prefs.edit { putString(KEY_LAST_NOTIFIED_VERSION, version) }
     }
 
     private fun showNotification(): Boolean {
@@ -163,7 +165,7 @@ class UpdateCheckWorker(
             notificationManager.createNotificationChannel(channel)
         }
 
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL))
+        val intent = Intent(Intent.ACTION_VIEW, RELEASES_URL.toUri())
         val pendingIntent = PendingIntent.getActivity(
             applicationContext,
             0,

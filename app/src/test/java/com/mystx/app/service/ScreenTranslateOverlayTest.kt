@@ -31,7 +31,6 @@ import org.robolectric.annotation.LooperMode
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [28],
-    manifest = Config.NONE,
     application = Application::class,
     qualifiers = "w360dp-h720dp-mdpi"
 )

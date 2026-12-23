@@ -1,5 +1,6 @@
 package com.mystx.app.manager
 
+import androidx.core.content.edit
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONObject
@@ -39,36 +40,36 @@ class StatsManager(context: Context) {
     /** Call after a command is successfully processed. */
     fun recordUsage(commandName: String) {
         synchronized(lock) {
-            val editor = prefs.edit()
+            prefs.edit {
 
-            // Total
-            val total = safeInt(KEY_TOTAL, 0) + 1
-            editor.putInt(KEY_TOTAL, total)
+                // Total
+                val total = safeInt(KEY_TOTAL, 0) + 1
+                putInt(KEY_TOTAL, total)
 
-            // Monthly — reset on rollover
-            val storedMonth = safeString(KEY_MONTH, null)
-            val month = currentMonth()
-            val monthly = if (storedMonth == month) safeInt(KEY_MONTHLY, 0) + 1 else 1
-            editor.putString(KEY_MONTH, month)
-            editor.putInt(KEY_MONTHLY, monthly)
+                // Monthly — reset on rollover
+                val storedMonth = safeString(KEY_MONTH, null)
+                val month = currentMonth()
+                val monthly = if (storedMonth == month) safeInt(KEY_MONTHLY, 0) + 1 else 1
+                putString(KEY_MONTH, month)
+                putInt(KEY_MONTHLY, monthly)
 
-            // Per-command counts
-            val cmdJson = readJsonObject(KEY_COMMAND_COUNTS)
-            cmdJson.put(commandName, cmdJson.optInt(commandName, 0) + 1)
-            editor.putString(KEY_COMMAND_COUNTS, cmdJson.toString())
+                // Per-command counts
+                val cmdJson = readJsonObject(KEY_COMMAND_COUNTS)
+                cmdJson.put(commandName, cmdJson.optInt(commandName, 0) + 1)
+                putString(KEY_COMMAND_COUNTS, cmdJson.toString())
 
-            // Daily counts — keep last 7 days
-            val dailyJson = readJsonObject(KEY_DAILY_COUNTS)
-            val day = today()
-            dailyJson.put(day, dailyJson.optInt(day, 0) + 1)
-            // Prune old entries
-            val keys = dailyJson.keys().asSequence().sorted().toList()
-            if (keys.size > 7) {
-                keys.dropLast(7).forEach { dailyJson.remove(it) }
+                // Daily counts — keep last 7 days
+                val dailyJson = readJsonObject(KEY_DAILY_COUNTS)
+                val day = today()
+                dailyJson.put(day, dailyJson.optInt(day, 0) + 1)
+                // Prune old entries
+                val keys = dailyJson.keys().asSequence().sorted().toList()
+                if (keys.size > 7) {
+                    keys.dropLast(7).forEach { dailyJson.remove(it) }
+                }
+                putString(KEY_DAILY_COUNTS, dailyJson.toString())
+
             }
-            editor.putString(KEY_DAILY_COUNTS, dailyJson.toString())
-
-            editor.apply()
         }
     }
 
