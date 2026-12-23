@@ -21,12 +21,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
@@ -67,11 +65,11 @@ import com.mystx.app.ui.theme.MystUiStyle
 import com.mystx.app.ui.theme.MystxTheme
 
 enum class Tab(@param:StringRes val titleRes: Int, val icon: ImageVector) {
-    Dashboard(R.string.tab_home, Icons.Default.Home),
-    Keys(R.string.tab_keys, Icons.Default.Lock),
-    Commands(R.string.tab_studio, Icons.AutoMirrored.Filled.List),
-    History(R.string.history_title, Icons.Default.DateRange),
-    Settings(R.string.settings_title, Icons.Default.Settings),
+    Dashboard(R.string.tab_home, Icons.Outlined.Home),
+    Keys(R.string.tab_keys, Icons.Outlined.Key),
+    Commands(R.string.tab_studio, Icons.Outlined.AutoAwesome),
+    History(R.string.history_title, Icons.Outlined.History),
+    Settings(R.string.settings_title, Icons.Outlined.Settings),
 }
 
 class MainActivity : ComponentActivity() {
@@ -408,17 +406,20 @@ fun MystxMainScreen(
         MystAuroraBackdrop()
         Scaffold(
             containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             contentWindowInsets = WindowInsets(0.dp),
             bottomBar = {
-                if (detail.isEmpty()) {
+                if (detail.isEmpty() || detail == "Vault" || detail == "Pro") {
                     MystDock(
                         items =
                             Tab.entries.map {
                                 MystDockItem(icon = it.icon, labelRes = it.titleRes)
                             },
-                        selected = selectedTab.ordinal,
+                        selected = if (detail.isEmpty()) selectedTab.ordinal else -1,
                         onSelect = { index ->
                             if (selectedTab.ordinal == index) tabTap++
+                            showProScreen = false
+                            showVaultScreen = false
                             studioSubScreen = null
                             selectedTab = Tab.entries[index]
                         },

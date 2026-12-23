@@ -18,14 +18,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -164,20 +162,32 @@ fun VaultScreen(onBack: () -> Unit) {
             }
         }
 
+    var openTag by remember { mutableStateOf<String?>(null) }
+    val tabs = listOf("Vault", "Apps", "Tools")
+    fun beginAdd(tag: String) {
+        addTag = if (tag in MystxVaultStore.PRESET_TAGS) tag else "@mail"
+        addCustomTag = if (tag !in MystxVaultStore.PRESET_TAGS && tag != "ALL") tag else ""
+        openTag = null
+        showAddDialog = true
+    }
     Scaffold(
-        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0.dp),
         containerColor = MaterialTheme.colorScheme.background,
-        floatingActionButton = {
+        bottomBar = {
             if (activeTab == 0) {
-                FloatingActionButton(
-                    onClick = {
-                        if (selectedFilterTag != "ALL") addTag = selectedFilterTag
-                        showAddDialog = true
-                    },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.CenterEnd,
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add to Vault")
+                    FloatingActionButton(
+                        onClick = { beginAdd(selectedFilterTag) },
+                        containerColor = Blue,
+                        contentColor = Color.White,
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Add to Vault")
+                    }
                 }
             }
         },
@@ -188,90 +198,133 @@ fun VaultScreen(onBack: () -> Unit) {
                     .padding(innerPadding)
                     .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            // Clean Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Vault",
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = "@ Vault Popups  ·  ! App Launcher  ·  = Calculator",
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { ScreenTitle(tabs[activeTab]) }
+                IconButton(onClick = onBack) { Icon(Icons.Default.Close, "Close") }
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Segments(listOf("Vault", "Apps", "Tools"), activeTab) { activeTab = it }
-            Spacer(modifier = Modifier.height(12.dp))
-
+            Spacer(Modifier.height(12.dp))
+            Segments(tabs, activeTab) { activeTab = it }
+            Spacer(Modifier.height(18.dp))
             when (activeTab) {
                 0 -> {
-                    // TAB 1: VAULT (@)
-                    ChipRows {
-                        val filterChips = listOf("ALL") + MystxVaultStore.PRESET_TAGS
-                        filterChips.forEach { tag ->
-                            val active = selectedFilterTag == tag
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color =
-                                    if (active)
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                    else MaterialTheme.colorScheme.surface,
-                                border =
-                                    BorderStroke(
-                                        1.dp,
-                                        if (active) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.outline,
-                                    ),
-                                modifier = Modifier.clickable { selectedFilterTag = tag },
-                            ) {
-                                Text(
-                                    text = tag,
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color =
-                                        if (active) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
+                    val entries = manualItems + deviceEmails
+                    val tags =
+                        (listOf("@mail", "@phone", "@upi", "@resume") + entries.map { it.tag })
+                            .distinct()
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = PaddingValues(bottom = 8.dp),
+                    ) {
+                        item {
+                            ChipRows {
+                                val primary = listOf("ALL", "@mail", "@phone", "@upi")
+                                val filters = (primary + selectedFilterTag).distinct()
+                                filters.forEach { tag ->
+                                    val active = tag == selectedFilterTag
+                                    Surface(
+                                        onClick = { selectedFilterTag = tag },
+                                        shape = RoundedCornerShape(50),
+                                        color =
+                                            if (active) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.surface,
+                                        contentColor =
+                                            if (active) MaterialTheme.colorScheme.onPrimary
+                                            else MaterialTheme.colorScheme.onSurface,
+                                        border =
+                                            if (active) null
+                                            else
+                                                BorderStroke(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.outline,
+                                                ),
+                                    ) {
+                                        Text(
+                                            if (tag == "ALL") "All" else tag,
+                                            Modifier.padding(horizontal = 7.dp, vertical = 8.dp),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
+                                }
+                                Box {
+                                    var expanded by remember { mutableStateOf(false) }
+                                    IconButton({ expanded = true }, Modifier.size(38.dp)) {
+                                        Icon(Icons.Default.MoreHoriz, "More filters")
+                                    }
+                                    DropdownMenu(expanded, { expanded = false }) {
+                                        ((MystxVaultStore.PRESET_TAGS + tags).distinct() -
+                                                primary.toSet())
+                                            .forEach { tag ->
+                                                DropdownMenuItem(
+                                                    text = { Text(tag) },
+                                                    onClick = {
+                                                        selectedFilterTag = tag
+                                                        expanded = false
+                                                    },
+                                                )
+                                            }
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            Group {
+                                val shown =
+                                    if (selectedFilterTag == "ALL") tags
+                                    else listOf(selectedFilterTag)
+                                shown.forEachIndexed { index, tag ->
+                                    val (icon, tint, description) =
+                                        when (tag) {
+                                            "@mail" ->
+                                                Triple(Icons.Default.Email, Blue, "Email address")
+                                            "@phone" ->
+                                                Triple(Icons.Default.Phone, Mint, "Phone number")
+                                            "@upi" ->
+                                                Triple(
+                                                    Icons.Default.AccountBalanceWallet,
+                                                    Violet,
+                                                    "UPI ID",
+                                                )
+                                            "@resume" ->
+                                                Triple(
+                                                    Icons.Default.Description,
+                                                    Orange,
+                                                    "Resume file",
+                                                )
+                                            "@upiqr" ->
+                                                Triple(Icons.Default.QrCode, Violet, "UPI QR code")
+                                            "@addr" -> Triple(Icons.Default.Place, Rose, "Address")
+                                            "@pan" -> Triple(Icons.Default.Badge, Orange, "PAN")
+                                            else ->
+                                                Triple(Icons.Default.Tag, Blue, "Custom shortcut")
+                                        }
+                                    val count = entries.count { it.tag == tag }
+                                    Option(
+                                        icon,
+                                        tint,
+                                        tag,
+                                        if (count > 0) "$description · $count saved"
+                                        else description,
+                                        last = index == shown.lastIndex,
+                                        locked = count > 0,
+                                    ) {
+                                        openTag = tag
+                                    }
+                                }
                             }
                         }
                     }
+                    openTag?.let { tag ->
+                        val values = entries.filter { it.tag == tag }
+                        DetailSheet(tag, { openTag = null }) {
+                            MystGradientButton(
+                                "Add to $tag",
+                                { beginAdd(tag) },
+                                Modifier.fillMaxWidth(),
+                            )
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    val filteredItems =
-                        if (selectedFilterTag == "ALL") {
-                            manualItems + deviceEmails
-                        } else if (selectedFilterTag == "@mail") {
-                            manualItems.filter { it.tag == "@mail" } + deviceEmails
-                        } else {
-                            manualItems.filter { it.tag == selectedFilterTag }
-                        }
-
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        if (!contactsGranted) {
-                            item {
+                            if (!contactsGranted && (tag == "@phone" || tag == "@mail")) {
                                 MystCard {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -289,7 +342,7 @@ fun VaultScreen(onBack: () -> Unit) {
                                             )
                                             Text(
                                                 text =
-                                                    "Allow reading contacts for @phone and @mail suggestions and writing contacts for !numsave. Account email suggestions are controlled separately in Privacy. Inserting a suggestion into an AI request shares it with that provider. You can decline and use manual entries.",
+                                                    "Allow reading contacts for @phone and @mail suggestions and writing contacts for !numsave. Account email suggestions are controlled separately in Settings. Inserting a suggestion into an AI request shares it with that provider. You can decline and use manual entries.",
                                                 fontSize = 11.5.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -308,45 +361,40 @@ fun VaultScreen(onBack: () -> Unit) {
                                     }
                                 }
                             }
-                        }
-
-                        if (filteredItems.isEmpty()) {
-                            item {
-                                MystCard {
-                                    Text(
-                                        text =
-                                            "No items saved under $selectedFilterTag yet. Tap + below to add @mail, @upi, @upiqr, @resume PDFs, @addr, @pan, or custom @tags.",
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        } else {
-                            items(filteredItems, key = { it.id }) { item ->
-                                CleanVaultItemCard(
-                                    item = item,
-                                    onDelete =
-                                        if (item.isAutoDetected) null
-                                        else {
-                                            {
-                                                if (!store.deleteItem(item.id)) {
-                                                    Toast.makeText(
-                                                            context,
-                                                            "Could not finish removing this item.",
-                                                            Toast.LENGTH_LONG,
-                                                        )
-                                                        .show()
-                                                }
-                                                manualItems = store.getAllItems()
-                                            }
-                                        },
+                            if (values.isEmpty())
+                                Text(
+                                    "No saved items yet.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                            }
+                            else
+                                LazyColumn(
+                                    Modifier.heightIn(max = 340.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    items(values, key = { it.id }) { item ->
+                                        CleanVaultItemCard(
+                                            item = item,
+                                            onDelete =
+                                                if (item.isAutoDetected) null
+                                                else {
+                                                    {
+                                                        if (!store.deleteItem(item.id)) {
+                                                            Toast.makeText(
+                                                                    context,
+                                                                    "Could not finish removing this item.",
+                                                                    Toast.LENGTH_LONG,
+                                                                )
+                                                                .show()
+                                                        }
+                                                        manualItems = store.getAllItems()
+                                                    }
+                                                },
+                                        )
+                                    }
+                                }
                         }
-                        item { Spacer(modifier = Modifier.height(72.dp)) }
                     }
                 }
-
                 1 -> {
                     // TAB 2: APPS (!) — Full Installed Apps Shortcut Picker
                     OutlinedTextField(
@@ -491,77 +539,137 @@ fun VaultScreen(onBack: () -> Unit) {
                 }
 
                 2 -> {
-                    // TAB 3: TOOLS (=, !, @)
+                    var details by remember { mutableStateOf<Int?>(null) }
+                    val cards =
+                        listOf(
+                            Triple(
+                                "Mystx Super Lens (~ or ~~)",
+                                "Type ~  →  Translate · Solve · Summary · Reply",
+                                "Auto-hides keyboard, crops any region with Google ML Kit OCR, translates IN-PLACE in 13 languages (Tenglish, Hinglish, Tanglish, Telugu, etc.), solves MCQs/math, summarizes, or writes 3 smart replies!",
+                            ),
+                            Triple(
+                                "On-Screen QR & Link Scanner (⊞)",
+                                "Type ~  →  Tap '⊞ Scan QR'",
+                                "Crop any UPI QR, Wi-Fi QR, or web link on screen (Instagram, gallery, Chrome) to open or copy in 1 tap — no gallery saving needed.",
+                            ),
+                            Triple(
+                                "0ms Currency & Unit Converter (=)",
+                                "50usd=   ·   10km=   ·   5.8ft=   ·   70kg=   ·   100c=   ·   2gb=",
+                                "Instant offline conversion for USD/EUR/GBP/AED/INR, km/mi, ft/cm, kg/lb, °C/°F, and GB/MB.",
+                            ),
+                            Triple(
+                                "0ms Inline Math Calculator (=)",
+                                "450*12=   ·   2400÷4=   ·   18% of 1499=",
+                                "Evaluates arithmetic & percentages immediately when you type = anywhere.",
+                            ),
+                            Triple(
+                                "Instant Glass Popups (@ & !)",
+                                "Type @  or  !",
+                                "Frosted glass pill bar right above your keyboard for @mail, @phone Contacts, @resume PDFs, @upiqr & custom !app shortcuts.",
+                            ),
+                            Triple(
+                                "Quick Save Contact (!numsave)",
+                                "!numsave 9876543210 Nava ",
+                                "Saves directly to Contacts (when Synced) or opens pre-filled Save Contact screen.",
+                            ),
+                            Triple(
+                                "Direct WhatsApp / Timer / Torch",
+                                "!wa 9876543210   ·   !timer 10m   ·   !flash ",
+                                "Works from any chat followed by Space.",
+                            ),
+                            Triple(
+                                "Live Date, Time & Split Bill",
+                                "@date   ·   @time   ·   @split 2400/4 ",
+                                "Auto-expands live date/time or bill split with your saved @upi ID.",
+                            ),
+                        )
+
+                    val names =
+                        listOf(
+                            "Super Lens",
+                            "QR Scanner",
+                            "Currency Converter",
+                            "Math Calculator",
+                            "App Launcher",
+                        )
+                    val hints =
+                        listOf(
+                            "Translate, solve, reply",
+                            "Scan QR codes and links",
+                            "Type 100usd=",
+                            "Type 2500*12=",
+                            "Create !whatsapp",
+                        )
+                    val icons =
+                        listOf(
+                            Icons.Default.Camera,
+                            Icons.Default.QrCodeScanner,
+                            Icons.Default.CurrencyExchange,
+                            Icons.Default.Calculate,
+                            Icons.Default.Apps,
+                        )
+                    val colors = listOf(Violet, Blue, Mint, Orange, Rose)
+
+                    var more by remember { mutableStateOf(false) }
                     LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 26.dp),
                     ) {
-                        val cards =
-                            listOf(
-                                Triple(
-                                    "Mystx Super Lens (~ or ~~)",
-                                    "Type ~  →  Translate · Solve · Summary · Reply",
-                                    "Auto-hides keyboard, crops any region with Google ML Kit OCR, translates IN-PLACE in 13 languages (Tenglish, Hinglish, Tanglish, Telugu, etc.), solves MCQs/math, summarizes, or writes 3 smart replies!",
-                                ),
-                                Triple(
-                                    "On-Screen QR & Link Scanner (⊞)",
-                                    "Type ~  →  Tap '⊞ Scan QR'",
-                                    "Crop any UPI QR, Wi-Fi QR, or web link on screen (Instagram, gallery, Chrome) to open or copy in 1 tap — no gallery saving needed.",
-                                ),
-                                Triple(
-                                    "0ms Currency & Unit Converter (=)",
-                                    "50usd=   ·   10km=   ·   5.8ft=   ·   70kg=   ·   100c=   ·   2gb=",
-                                    "Instant offline conversion for USD/EUR/GBP/AED/INR, km/mi, ft/cm, kg/lb, °C/°F, and GB/MB.",
-                                ),
-                                Triple(
-                                    "0ms Inline Math Calculator (=)",
-                                    "450*12=   ·   2400÷4=   ·   18% of 1499=",
-                                    "Evaluates arithmetic & percentages immediately when you type = anywhere.",
-                                ),
-                                Triple(
-                                    "Instant Glass Popups (@ & !)",
-                                    "Type @  or  !",
-                                    "Frosted glass pill bar right above your keyboard for @mail, @phone Contacts, @resume PDFs, @upiqr & custom !app shortcuts.",
-                                ),
-                                Triple(
-                                    "Quick Save Contact (!numsave)",
-                                    "!numsave 9876543210 Nava ",
-                                    "Saves directly to Contacts (when Synced) or opens pre-filled Save Contact screen.",
-                                ),
-                                Triple(
-                                    "Direct WhatsApp / Timer / Torch",
-                                    "!wa 9876543210   ·   !timer 10m   ·   !flash ",
-                                    "Works from any chat followed by Space.",
-                                ),
-                                Triple(
-                                    "Live Date, Time & Split Bill",
-                                    "@date   ·   @time   ·   @split 2400/4 ",
-                                    "Auto-expands live date/time or bill split with your saved @upi ID.",
-                                ),
-                            )
-                        items(cards, key = { it.first }) { (title, syntax, desc) ->
-                            MystCard {
-                                Text(
-                                    title,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    syntax,
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    desc,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        item {
+                            Group {
+                                names.forEachIndexed { index, name ->
+                                    Option(
+                                        icons[index],
+                                        colors[index],
+                                        name,
+                                        hints[index],
+                                        last = index == names.lastIndex,
+                                    ) {
+                                        if (index == 4) activeTab = 1 else details = index
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            TextButton(
+                                onClick = { more = !more },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (more) "Hide shortcuts" else "More shortcuts")
+                                Icon(
+                                    if (more) Icons.Default.ExpandLess
+                                    else Icons.Default.ExpandMore,
+                                    null,
                                 )
                             }
+                            if (more)
+                                Group {
+                                    cards.drop(4).forEachIndexed { i, card ->
+                                        Option(
+                                            Icons.Default.Bolt,
+                                            colors[i],
+                                            card.first,
+                                            last = i + 4 == cards.lastIndex,
+                                        ) {
+                                            details = i + 4
+                                        }
+                                    }
+                                }
+                        }
+                    }
+                    details?.let { i ->
+                        val info = cards[i]
+                        DetailSheet(if (i < 4) names[i] else info.first, { details = null }) {
+                            Text(
+                                info.second,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(info.third)
+                            if (i == 2)
+                                Text(
+                                    "Offline rates are estimates and may differ from current exchange rates."
+                                )
                         }
                     }
                 }
@@ -717,6 +825,7 @@ private fun CleanVaultItemCard(item: VaultItem, onDelete: (() -> Unit)?) {
                     MystPill(text = item.tag)
                     Text(
                         text = item.label,
+                        modifier = Modifier.weight(1f),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,

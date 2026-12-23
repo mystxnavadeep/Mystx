@@ -1,6 +1,5 @@
 package com.mystx.app.ui
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -515,6 +514,22 @@ fun DashboardScreen(
                     fontSize = 13.sp,
                 )
         }
+
+        if (!isProUser && !accessStatus.requiresProVerification) {
+            Spacer(Modifier.height(12.dp))
+            Group {
+                Option(
+                    Icons.Default.CardGiftcard,
+                    Blue,
+                    if (passRemaining == null) "Watch ad for 6 free hours"
+                    else "Watch ad to renew pass",
+                    "Use AI commands with your own key",
+                    last = true,
+                ) {
+                    AccessGateManager.launchUnlockPrompt(context)
+                }
+            }
+        }
         if (!isServiceEnabled && Build.VERSION.SDK_INT >= 31)
             RestrictedSettingsHelp { showAccessibilityDisclosure = true }
         SectionLabel("System layer")
@@ -742,14 +757,6 @@ fun DashboardScreen(
                 )
             } else if (!isProUser) {
                 Option(
-                    Icons.Default.PlayCircle,
-                    Blue,
-                    if (passRemaining == null) "Watch a video" else "Renew pass",
-                    "Unlock six hours with your provider",
-                ) {
-                    AccessGateManager.launchUnlockPrompt(context)
-                }
-                Option(
                     Icons.Default.Stars,
                     Violet,
                     if (mystxAiUsage.isExpired) "Renew Pro" else "Mystx Pro",
@@ -925,20 +932,35 @@ fun DashboardScreen(
     }
 
     updateInfo?.let { info ->
-        MystDialog(
-            title = "Update Available",
-            message =
-                "A new version of Mystx (${info.version}) is available. Would you like to download it now?",
-            confirmLabel = "Update",
-            dismissLabel = "Later",
-            onConfirm = {
-                try {
-                    uriHandler.openUri(info.url)
-                } catch (_: ActivityNotFoundException) {} catch (_: Exception) {}
-                updateInfo = null
-            },
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = { updateInfo = null },
-        )
+            properties =
+                androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            UpdateLayout(info.version, info.body, required = false) {
+                Spacer(Modifier.height(28.dp))
+                MystGradientButton(
+                    "View update on GitHub",
+                    {
+                        try {
+                            uriHandler.openUri(info.url)
+                        } catch (_: Exception) {
+                            android.widget.Toast.makeText(
+                                    context,
+                                    "Could not open GitHub.",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                )
+                                .show()
+                        }
+                        updateInfo = null
+                    },
+                    Modifier.fillMaxWidth(),
+                )
+                TextButton(onClick = { updateInfo = null }) {
+                    Text("Later", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
     }
 
     if (showAccessibilityDisclosure) {

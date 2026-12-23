@@ -4,16 +4,18 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -21,7 +23,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -30,8 +35,8 @@ import com.mystx.app.MainActivity
 import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.ui.RequireMystxAccess
+import com.mystx.app.ui.components.*
 import com.mystx.app.ui.components.MystGradientButton
-import com.mystx.app.ui.components.MystTonalButton
 import com.mystx.app.ui.theme.MystxTheme
 import com.unity3d.ads.IUnityAdsInitializationListener
 import com.unity3d.ads.IUnityAdsLoadListener
@@ -339,7 +344,7 @@ class AdUnlockActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AdUnlockContent(
+internal fun AdUnlockContent(
     state: AdUnlockState,
     onWatchAd: () -> Unit,
     onGoPro: () -> Unit,
@@ -351,56 +356,55 @@ private fun AdUnlockContent(
     val statusMessage = state.message
     val isError = state.error
 
-    com.mystx.app.ui.components.DetailSheet(
-        title = "Unlock 6 hours of AI",
-        close = onDismiss,
-        canDismiss = !isLoading,
-        actionLabel = "Close",
-    ) {
-        Text(
-            text =
-                "Watch 1 short video ad to get 6 hours of AI commands, or upgrade to Mystx Pro (₹${appConfig.proMonthlyInr}/mo · ₹${appConfig.proSixMonthInr}/6mo) for zero ads & ${appConfig.dailyAiLimit} Built-in AI/day.",
-            fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        statusMessage?.let { msg ->
+    DetailSheet(title = "", close = onDismiss, canDismiss = !isLoading) {
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            AuroraIcon(gift = true)
             Text(
-                text = msg,
-                fontSize = 12.sp,
-                color =
-                    if (isError) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 10.dp),
+                "Unlock 6 Hours\nof AI",
+                fontSize = 32.sp,
+                lineHeight = 37.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
             )
-        }
-
-        if (isLoading) {
-            Box(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+            Text(
+                "Watch one short video ad to use AI commands for 6 hours with your own key.",
+                Modifier.widthIn(max = 300.dp),
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            statusMessage?.let {
+                Text(
+                    it,
+                    textAlign = TextAlign.Center,
+                    color =
+                        if (isError) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.primary,
+                )
             }
-        } else {
-            MystGradientButton(
-                text = "Watch Video · Unlock 6 Hours",
-                onClick = onWatchAd,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            MystTonalButton(
-                text =
-                    "Go Pro · ₹${appConfig.proMonthlyInr}/mo or ₹${appConfig.proSixMonthInr}/6mo (No Ads)",
-                onClick = onGoPro,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        if (isLoading) {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            if (isLoading) CircularProgressIndicator(Modifier.size(30.dp))
+            else {
+                MystGradientButton("Watch Video", onWatchAd, Modifier.fillMaxWidth())
+                OutlinedButton(
+                    onGoPro,
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text(
+                        "Go Pro ₹${appConfig.proMonthlyInr}/mo",
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            TextButton(onClick = onDismiss) {
+                Text(
+                    if (isLoading) "Cancel" else "Not now",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

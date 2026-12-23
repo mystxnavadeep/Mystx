@@ -100,6 +100,7 @@ internal fun Option(
     detail: String = "",
     last: Boolean = false,
     value: String = "",
+    locked: Boolean = false,
     onClick: () -> Unit,
 ) {
     val touch = remember { MutableInteractionSource() }
@@ -129,6 +130,13 @@ internal fun Option(
                 Modifier.widthIn(max = 108.dp),
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.primary,
+            )
+        if (locked)
+            Icon(
+                Icons.Default.Lock,
+                "Saved",
+                Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         Icon(
             Icons.Default.ChevronRight,
@@ -217,20 +225,21 @@ internal fun DetailSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                TextButton(
-                    enabled = canDismiss,
-                    onClick = {
-                        scope.launch {
-                            state.hide()
-                            if (!state.isVisible) close()
-                        }
-                    },
-                ) {
-                    Text(actionLabel)
+            if (title.isNotEmpty())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    TextButton(
+                        enabled = canDismiss,
+                        onClick = {
+                            scope.launch {
+                                state.hide()
+                                if (!state.isVisible) close()
+                            }
+                        },
+                    ) {
+                        Text(actionLabel)
+                    }
                 }
-            }
             content()
         }
     }
@@ -271,4 +280,41 @@ internal fun SearchBox(value: String, hint: String, update: (String) -> Unit) {
                 unfocusedIndicatorColor = Color.Transparent,
             ),
     )
+}
+
+@Composable
+internal fun AuroraIcon(gift: Boolean) {
+    Box(
+        Modifier.size(if (gift) 76.dp else 96.dp)
+            .clip(RoundedCornerShape(26))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF16E7E7), Blue, Color(0xFF493CF1), Color(0xFFD851EA))
+                )
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (gift) Icon(Icons.Default.CardGiftcard, null, Modifier.size(46.dp), Color.White)
+        else
+            androidx.compose.foundation.Canvas(Modifier.size(62.dp)) {
+                val mark =
+                    androidx.compose.ui.graphics.Path().apply {
+                        moveTo(size.width * .08f, size.height * .8f)
+                        lineTo(size.width * .35f, size.height * .2f)
+                        lineTo(size.width * .5f, size.height * .78f)
+                        lineTo(size.width * .88f, size.height * .2f)
+                        lineTo(size.width * .88f, size.height * .8f)
+                    }
+                drawPath(
+                    mark,
+                    Color.White.copy(alpha = .9f),
+                    style =
+                        androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 9.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
+                )
+            }
+    }
 }
