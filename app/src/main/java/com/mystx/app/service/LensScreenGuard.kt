@@ -202,3 +202,23 @@ private fun AccessibilityNodeInfo.recycleSafely() {
     @Suppress("DEPRECATION")
     runCatching { recycle() }
 }
+
+internal enum class LensWindowAction { BLOCK, SHADE, RECHECK }
+
+/**
+ * Window inventory changes can be package-less, including adding/removing our own
+ * handle. An event identifies its sender, not necessarily the foreground app.
+ * RECHECK still requires the live window guard before showing or capturing anything.
+ */
+internal fun lensWindowAction(
+    sender: String?,
+    ownPackage: String,
+    passwordFocused: Boolean,
+    restricted: (String) -> Boolean
+): LensWindowAction = when {
+    passwordFocused -> LensWindowAction.BLOCK
+    sender == "com.android.systemui" -> LensWindowAction.SHADE
+    sender.isNullOrBlank() || sender == ownPackage -> LensWindowAction.RECHECK
+    restricted(sender) -> LensWindowAction.BLOCK
+    else -> LensWindowAction.RECHECK
+}

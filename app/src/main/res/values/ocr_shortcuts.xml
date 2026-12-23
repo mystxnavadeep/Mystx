@@ -3,14 +3,14 @@
     <string name="ocr_shortcuts_title">Screen text (OCR)</string>
     <string name="ocr_shortcuts_description">Extract and copy text on your device. This shortcut opens OCR only and does not use an AI provider or API key.</string>
     <string name="ocr_edge_title">OCR edge handle</string>
-    <string name="ocr_edge_description">Tap the small handle to select screen text. Drag it up or down to move it.</string>
+    <string name="ocr_edge_description">Turn this on, then open another app with readable text. Tap the handle to select text or drag it up or down to move it.</string>
     <string name="ocr_edge_side">Screen side</string>
     <string name="ocr_edge_left">Left</string>
     <string name="ocr_edge_right">Right</string>
     <string name="ocr_edge_size">Handle size: %1$d dp</string>
     <string name="ocr_edge_opacity">Handle opacity: %1$d%%</string>
     <string name="ocr_edge_content_description">Extract screen text. Drag up or down to move.</string>
-    <string name="ocr_edge_hidden_note">The handle hides while Mystx is paused, the device is locked, a sensitive screen is open, or OCR is in use.</string>
+    <string name="ocr_edge_hidden_note">The handle hides inside Mystx, while shortcuts are paused, the device is locked, a sensitive screen is open, or OCR is in use.</string>
     <string name="ocr_tile_title">Quick Settings shortcut</string>
     <string name="ocr_tile_instructions">Edit your Quick Settings panel and add “Mystx OCR”. Keep the Mystx accessibility service enabled, then tap the tile to select text on the screen.</string>
     <string name="ocr_tile_label">Mystx OCR</string>

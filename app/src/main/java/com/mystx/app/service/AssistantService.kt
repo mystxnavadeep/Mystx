@@ -371,19 +371,24 @@ class AssistantService : AccessibilityService() {
             val eventSource = if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) event.source else null
             val passwordFocus = try { eventSource?.isPassword == true } finally { eventSource?.safeRecycle() }
             val changedPackage = event.packageName?.toString()
-            if (passwordFocus || (changedPackage != "com.android.systemui" && isSensitivePackage(changedPackage))) {
-                // The event can arrive before rootInActiveWindow switches to the new app.
-                ocrEdgeHandle?.hide()
-                screenTranslateOverlay?.dismiss()
-                lensSessions?.cancel()
-            } else if (changedPackage == "com.android.systemui") {
-                // Shade-closing events are part of a normal tile launch. Let the pending
-                // launch verify readiness; an existing session checks its actual window.
-                ocrEdgeHandle?.hide()
-                lensSessions?.onScreenChanged()
-            } else {
-                lensSessions?.onScreenChanged()
-                refreshOcrShortcutState()
+            when (lensWindowAction(changedPackage, packageName, passwordFocus, ::isSensitivePackage)) {
+                LensWindowAction.BLOCK -> {
+                    // A known protected app can be reported before the active root switches.
+                    screenTranslateOverlay?.dismiss()
+                    lensSessions?.cancel()
+                    handler.removeCallbacks(recheckOcrWindow)
+                    ocrEdgeHandle?.hide()
+                }
+                LensWindowAction.SHADE -> {
+                    // Let a pending tile launch wait for the shade to close.
+                    ocrEdgeHandle?.hide()
+                    lensSessions?.onScreenChanged()
+                    scheduleOcrWindowCheck()
+                }
+                LensWindowAction.RECHECK -> {
+                    lensSessions?.onScreenChanged()
+                    refreshOcrShortcutState()
+                }
             }
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 if (requiredAccess.refresh().missing != null) return
@@ -2093,7 +2098,16 @@ class AssistantService : AccessibilityService() {
         ocrEdgeHandle = OcrEdgeHandleController(
             this,
             getSharedPreferences("settings", Context.MODE_PRIVATE)
-        ) { OcrShortcutBroker.request(OcrShortcutBroker.Source.EDGE) }
+        ) {
+            val message = when (OcrShortcutBroker.request(OcrShortcutBroker.Source.EDGE)) {
+                OcrShortcutBroker.RequestResult.ACCEPTED -> null
+                OcrShortcutBroker.RequestResult.BUSY -> R.string.ocr_tile_busy
+                OcrShortcutBroker.RequestResult.SERVICE_OFF -> R.string.ocr_tile_service_off
+                OcrShortcutBroker.RequestResult.CAPTURE_UNSUPPORTED -> R.string.ocr_tile_unsupported
+                OcrShortcutBroker.RequestResult.UNAVAILABLE -> R.string.ocr_tile_unavailable
+            }
+            if (message != null) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
         OcrShortcutBroker.attach(
             owner = this,
             availability = {
@@ -2138,16 +2152,27 @@ class AssistantService : AccessibilityService() {
         refreshOcrShortcutState()
     }
 
-    private fun refreshOcrShortcutState() {
-        val eligible = accessActive() && lensSessions != null &&
-            lensSessions?.isActive != true &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            lensScreenGuard?.inspect(requireKeyboardHidden = false) != null
+    // A window event may arrive before Android publishes its root. Retry once,
+    // using a fresh privacy inspection, even if no further focus event arrives.
+    private val recheckOcrWindow = Runnable { refreshOcrShortcutState(retry = false) }
+
+    private fun scheduleOcrWindowCheck() {
+        handler.removeCallbacks(recheckOcrWindow)
+        handler.postDelayed(recheckOcrWindow, 300L)
+    }
+
+    private fun refreshOcrShortcutState(retry: Boolean = true) {
+        handler.removeCallbacks(recheckOcrWindow)
+        val ready = accessActive() && lensSessions?.isActive == false &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        val eligible = ready && lensScreenGuard?.inspect(requireKeyboardHidden = false) != null
         ocrEdgeHandle?.update(eligible)
+        if (ready && !eligible && retry) scheduleOcrWindowCheck()
         OcrShortcutBroker.notifyAvailabilityChanged()
     }
 
     private fun shutdownOcrShortcuts() {
+        handler.removeCallbacks(recheckOcrWindow)
         OcrShortcutBroker.detach(this)
         ocrEdgeHandle?.destroy()
         ocrEdgeHandle = null
