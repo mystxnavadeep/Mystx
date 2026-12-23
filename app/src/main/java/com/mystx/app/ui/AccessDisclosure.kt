@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -22,6 +23,7 @@ import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.model.AccessibilityPrivacy
 import com.mystx.app.model.PrefKeys
 import com.mystx.app.service.textDestinations
+import com.mystx.app.ui.components.DetailSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -44,7 +46,9 @@ internal fun rememberAccessFlags(prefs: SharedPreferences): Pair<Boolean, Boolea
     }
 }
 
-/** Display configured destinations only. This does not make a network request or log any activity. */
+/**
+ * Display configured destinations only. This does not make a network request or log any activity.
+ */
 @Composable
 internal fun rememberTextRoute(): String? {
     val context = LocalContext.current
@@ -53,25 +57,29 @@ internal fun rememberTextRoute(): String? {
     var resume by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
         resume++
-        onPauseOrDispose { }
+        onPauseOrDispose {}
     }
     var route by remember(revision, resume) { mutableStateOf<String?>(null) }
     LaunchedEffect(revision, resume) {
-        route = withContext(Dispatchers.IO) {
-            val cloud = MystxCloudClient.hasActivePaidCloudAi(context)
-            val destinations = textDestinations(prefs, cloud)
-            when {
-                destinations.isEmpty() -> "No text endpoint configured. Check Settings."
-                else -> destinations.joinToString(" · ")
+        route =
+            withContext(Dispatchers.IO) {
+                val cloud = MystxCloudClient.hasActivePaidCloudAi(context)
+                val destinations = textDestinations(prefs, cloud)
+                when {
+                    destinations.isEmpty() -> "No text endpoint configured. Check Settings."
+                    else -> destinations.joinToString(" · ")
+                }
             }
-        }
     }
     return route
 }
 
 internal fun openAccessSettings(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        .onFailure { Toast.makeText(context, "Open Accessibility in Android Settings.", Toast.LENGTH_LONG).show() }
+        .onFailure {
+            Toast.makeText(context, "Open Accessibility in Android Settings.", Toast.LENGTH_LONG)
+                .show()
+        }
 }
 
 @Composable
@@ -79,58 +87,91 @@ internal fun AccessibilityDetails(route: String?) {
     Text(stringResource(R.string.accessibility_disclosure_text))
     Text("Where AI text can go", fontWeight = FontWeight.Bold)
     Text(route ?: "Checking settings…")
-    Text("Enabled backups can receive the same request. A local copy of inputs and results is saved when history is on.")
-    Text("Pause on Home or block individual apps in Settings. Turning off Accessibility or withdrawing consent returns Mystx to setup.")
+    Text(
+        "Enabled backups can receive the same request. A local copy of inputs and results is saved when history is on."
+    )
+    Text(
+        "Pause on Home or block individual apps in Settings. Turning off Accessibility or withdrawing consent returns Mystx to setup."
+    )
 }
 
 @Composable
 internal fun AccessibilityDisclosure(
     prefs: SharedPreferences,
     onDismiss: () -> Unit,
-    onAgree: () -> Unit
+    onAgree: () -> Unit,
 ) {
     val route = rememberTextRoute()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.accessibility_disclosure_title)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 AccessibilityDetails(route)
             }
         },
         confirmButton = {
-            TextButton(enabled = route != null, onClick = {
-                AccessibilityPrivacy.setConsent(prefs, true)
-                onAgree()
-            }) { Text(stringResource(R.string.accessibility_disclosure_agree)) }
+            TextButton(
+                enabled = route != null,
+                onClick = {
+                    AccessibilityPrivacy.setConsent(prefs, true)
+                    onAgree()
+                },
+            ) {
+                Text(stringResource(R.string.accessibility_disclosure_agree))
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("No thanks") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("No thanks") } },
     )
 }
 
-/** ACTION_SEND and PROCESS_TEXT can also be launched by another app. Require a deliberate
- * tap before uploading an image or a passage, including for PDF selections. */
+/**
+ * ACTION_SEND and PROCESS_TEXT can also be launched by another app. Require a deliberate tap before
+ * uploading an image or a passage, including for PDF selections.
+ */
 @Composable
-internal fun ExplainPermission(image: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
+internal fun ExplainPermission(
+    image: Boolean,
+    onClose: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     val route = rememberTextRoute()
     var accepted by rememberSaveable(image) { mutableStateOf(false) }
     if (accepted) {
         content()
         return
     }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(if (image) "Send this image?" else "Explain this selection?") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (image) Text("Mystx sends the entire shared image to Google Gemini with your key. Check it for private details first.")
-                else Text("Mystx can send your selected text to the providers below. A saved answer may be used instead.")
-                Text(if (image) "Text follow-ups can go to" else "Possible text recipients", fontWeight = FontWeight.Bold)
-                Text(route ?: "Checking settings…")
-                Text("Follow-ups include recent conversation text. Enabled backups can receive the same request. Text explanations can be saved in local history.")
-            }
-        },
-        confirmButton = { TextButton(enabled = route != null, onClick = { accepted = true }) { Text("Explain") } },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } }
-    )
+
+    DetailSheet(
+        if (image) "Send this image?" else "Explain this selection?",
+        onClose,
+        actionLabel = "Cancel",
+    ) {
+        if (image)
+            Text(
+                "Mystx sends the entire shared image to Google Gemini with your key. Check it for private details first."
+            )
+        else
+            Text(
+                "Mystx can send your selected text to the providers below. A saved answer may be used instead."
+            )
+        Text(
+            if (image) "Text follow-ups can go to" else "Possible text recipients",
+            fontWeight = FontWeight.Bold,
+        )
+        Text(route ?: "Checking settings…")
+        Text(
+            "Follow-ups include recent conversation text. Enabled backups can receive the same request. Text explanations can be saved in local history."
+        )
+
+        com.mystx.app.ui.components.MystGradientButton(
+            text = "Explain",
+            onClick = { accepted = true },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = route != null,
+        )
+    }
 }

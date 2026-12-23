@@ -122,7 +122,7 @@ fun ProUpgradeScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = "Mystx Pro",
-                fontSize = 22.sp,
+                fontSize = 30.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.4).sp,
                 color = MaterialTheme.colorScheme.onBackground
@@ -140,7 +140,7 @@ fun ProUpgradeScreen(
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = if (isPro) "Mystx Pro Active" else "Upgrade to Pro",
-                        fontSize = 16.sp,
+                        fontSize = 21.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -178,7 +178,7 @@ fun ProUpgradeScreen(
                 title = "Monthly",
                 price = "₹${liveCfg.proMonthlyInr}",
                 cadence = "/ month",
-                subtitle = "500 AI/day · No ads",
+                subtitle = "${liveCfg.dailyAiLimit} AI/day · No ads",
                 badge = null,
                 selected = !isYearly,
                 onClick = { selectedPlan = PLAN_MONTHLY },
@@ -384,7 +384,7 @@ fun ProUpgradeScreen(
                                     statusMessage = "Mystx Pro is active on your account!"
                                     receiptState = ThermalReceiptState(
                                         title = "Mystx Pro Active",
-                                        subtitle = "500 Built-in AI req/day · Zero Ads",
+                                        subtitle = "${liveCfg.dailyAiLimit} Built-in AI req/day · Zero Ads",
                                         receiptNo = "MXP-${refreshed.plan.uppercase()}",
                                         amountInr = amountInt,
                                         statusLabel = "Confirmed",

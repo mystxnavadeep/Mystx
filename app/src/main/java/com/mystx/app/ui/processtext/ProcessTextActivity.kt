@@ -98,7 +98,7 @@ class ProcessTextActivity : ComponentActivity() {
         val callerPkg = callingPackage
 
         setContent {
-            MystxTheme(forceLight = true) {
+            MystxTheme() {
                 RequireMystxAccess {
                     ProcessTextRoot(
                         selection = selection,

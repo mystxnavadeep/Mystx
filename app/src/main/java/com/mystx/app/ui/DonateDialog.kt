@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,101 +28,93 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mystx.app.ui.components.DetailSheet
 import com.mystx.app.ui.components.MystGradientButton
 
 @Composable
-fun DonateDialog(
-    upiId: String = "peedavan630-1@okaxis",
-    onDismiss: () -> Unit
-) {
+fun DonateDialog(upiId: String = "peedavan630-1@okaxis", onDismiss: () -> Unit) {
     val context = LocalContext.current
     var selectedAmount by remember { mutableIntStateOf(50) }
     val presets = listOf(20, 50, 100, 200)
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
+    DetailSheet("Support Mystx", onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = "Support Mystx ❤️",
-                fontWeight = FontWeight.Bold
+                text =
+                    "Mystx is built independently in India. Your donation helps keep servers, updates, and new features running fast!",
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Mystx is built independently in India. Your donation helps keep servers, updates, and new features running fast!",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    presets.forEach { amt ->
-                        val active = selectedAmount == amt
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                presets.forEach { amt ->
+                    val active = selectedAmount == amt
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color =
+                            if (active) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                        border =
+                            BorderStroke(
                                 1.dp,
-                                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                if (active) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outline,
                             ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { selectedAmount = amt }
-                        ) {
-                            Text(
-                                text = "₹$amt",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
-                            )
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                        modifier = Modifier.weight(1f).clickable { selectedAmount = amt },
+                    ) {
                         Text(
-                            text = "Direct UPI ID (PhonePe / GPay / Paytm / BHIM)",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = upiId,
-                            fontSize = 15.sp,
-                            fontFamily = FontFamily.Monospace,
+                            text = "₹$amt",
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color =
+                                if (active) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
                         )
                     }
                 }
+            }
 
-                MystGradientButton(
-                    text = "Copy UPI ID (₹$selectedAmount)",
-                    onClick = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("Mystx Donate UPI", upiId))
-                        Toast.makeText(
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "Direct UPI ID (PhonePe / GPay / Paytm / BHIM)",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = upiId,
+                        fontSize = 15.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+
+            MystGradientButton(
+                text = "Copy UPI ID (₹$selectedAmount)",
+                onClick = {
+                    val cm =
+                        context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("Mystx Donate UPI", upiId))
+                    Toast.makeText(
                             context,
                             "UPI ID copied! Open PhonePe/GPay/Paytm to send ₹$selectedAmount ❤️",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+                            Toast.LENGTH_LONG,
+                        )
+                        .show()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
-    )
+    }
 }

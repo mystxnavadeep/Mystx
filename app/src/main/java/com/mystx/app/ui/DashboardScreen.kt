@@ -1,41 +1,36 @@
 package com.mystx.app.ui
 
-import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import com.mystx.app.model.PrefKeys
-import com.mystx.app.model.isBatteryUnrestricted
-import com.mystx.app.model.checkServiceEnabled
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -45,22 +40,27 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.mystx.app.BuildConfig
 import com.mystx.app.MystxApp
+import com.mystx.app.R
 import com.mystx.app.api.CloudAnnouncement
 import com.mystx.app.api.MystxCloudClient
-import com.mystx.app.service.AssistantService
-import com.mystx.app.R
 import com.mystx.app.api.UpdateChecker
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.KeyManager
 import com.mystx.app.manager.StatsManager
+import com.mystx.app.model.PrefKeys
+import com.mystx.app.model.checkServiceEnabled
+import com.mystx.app.model.isBatteryUnrestricted
+import com.mystx.app.service.AssistantService
+import com.mystx.app.ui.components.*
 import com.mystx.app.ui.components.MystCard
-import com.mystx.app.ui.components.MystCardShape
 import com.mystx.app.ui.components.MystDialog
 import com.mystx.app.ui.components.MystGradientButton
 import com.mystx.app.ui.components.MystPill
 import com.mystx.app.ui.components.MystStatTile
 import com.mystx.app.ui.components.MystTonalButton
+import java.text.SimpleDateFormat
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -69,18 +69,16 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Locale
 
 private fun isXiaomiOrPoco(): Boolean {
     val m = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase(Locale.ROOT)
     return m.contains("xiaomi") || m.contains("poco") || m.contains("redmi")
 }
 
-
 private fun readCrashMarker(context: Context): Long =
     try {
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        context
+            .getSharedPreferences("settings", Context.MODE_PRIVATE)
             .getLong(MystxApp.PREF_SERVICE_DIED_AT, 0L)
     } catch (_: Exception) {
         0L
@@ -88,24 +86,38 @@ private fun readCrashMarker(context: Context): Long =
 
 private fun clearCrashMarker(context: Context) {
     try {
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-            .edit().remove(MystxApp.PREF_SERVICE_DIED_AT).apply()
-    } catch (_: Exception) {
-    }
+        context
+            .getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .edit()
+            .remove(MystxApp.PREF_SERVICE_DIED_AT)
+            .apply()
+    } catch (_: Exception) {}
 }
 
 private fun openXiaomiAutostartSettings(context: Context) {
-    val intents = listOf(
-        Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
-        Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity").putExtra("package_name", context.packageName),
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-    )
+    val intents =
+        listOf(
+            Intent()
+                .setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity",
+                ),
+            Intent()
+                .setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity",
+                )
+                .putExtra("package_name", context.packageName),
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ),
+        )
     for (intent in intents) {
         try {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) {}
     }
 }
 
@@ -118,7 +130,8 @@ fun DashboardScreen(
     onOpenPro: () -> Unit = {},
     onOpenGuide: () -> Unit = {},
     onOpenVault: () -> Unit = {},
-    onOpenCommunity: () -> Unit = {}
+    onKeys: () -> Unit = {},
+    onOpenCommunity: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -138,14 +151,15 @@ fun DashboardScreen(
     val uriHandler = LocalUriHandler.current
     var showAccessibilityDisclosure by remember { mutableStateOf(false) }
 
-    val pdfPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-        onResult = { uri ->
-            if (uri != null) {
-                onOpenPdf(uri)
-            }
-        }
-    )
+    val pdfPickerLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+            onResult = { uri ->
+                if (uri != null) {
+                    onOpenPdf(uri)
+                }
+            },
+        )
 
     var latestAnnouncement by remember { mutableStateOf<CloudAnnouncement?>(null) }
     var activePopupAnnouncement by remember { mutableStateOf<CloudAnnouncement?>(null) }
@@ -157,7 +171,11 @@ fun DashboardScreen(
             liveAppCfg = MystxCloudClient.fetchLiveAppConfig(context)
             val allAnns = MystxCloudClient.fetchAnnouncements()
             latestAnnouncement = allAnns.firstOrNull { it.kind != "popup" } ?: allAnns.firstOrNull()
-            val popup = allAnns.firstOrNull { (it.kind == "popup" || it.kind == "banner_popup") && !MystxCloudClient.hasSeenPopup(context, it.id) }
+            val popup =
+                allAnns.firstOrNull {
+                    (it.kind == "popup" || it.kind == "banner_popup") &&
+                        !MystxCloudClient.hasSeenPopup(context, it.id)
+                }
             if (popup != null) activePopupAnnouncement = popup
         } catch (_: Throwable) {}
         if (BuildConfig.ENABLE_UPDATER) {
@@ -170,9 +188,8 @@ fun DashboardScreen(
 
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var accessStatus by remember(context) {
-        mutableStateOf(AccessGateManager.snapshot(context).statusNow())
-    }
+    var accessStatus by
+        remember(context) { mutableStateOf(AccessGateManager.snapshot(context).statusNow()) }
     var verifyingPro by remember { mutableStateOf(false) }
     var verificationMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(lifecycleOwner, context) {
@@ -197,9 +214,10 @@ fun DashboardScreen(
 
     DisposableEffect(context) {
         val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
-        val listener = AccessibilityManager.AccessibilityStateChangeListener {
-            isServiceEnabled = checkServiceEnabled(context)
-        }
+        val listener =
+            AccessibilityManager.AccessibilityStateChangeListener {
+                isServiceEnabled = checkServiceEnabled(context)
+            }
         am?.addAccessibilityStateChangeListener(listener)
         onDispose { am?.removeAccessibilityStateChangeListener(listener) }
     }
@@ -207,13 +225,14 @@ fun DashboardScreen(
     LaunchedEffect(lifecycleOwner) {
         val lifecycle = lifecycleOwner.lifecycle
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            val (newEnabled, newKeyCount, killed) = withContext(Dispatchers.IO) {
-                Triple(
-                    checkServiceEnabled(context),
-                    keyManager.getKeys().size,
-                    readCrashMarker(context) > 0L
-                )
-            }
+            val (newEnabled, newKeyCount, killed) =
+                withContext(Dispatchers.IO) {
+                    Triple(
+                        checkServiceEnabled(context),
+                        keyManager.getKeys().size,
+                        readCrashMarker(context) > 0L,
+                    )
+                }
             isServiceEnabled = newEnabled
             keyCount = newKeyCount
             monthlyRequests = statsManager.monthlyRequests
@@ -245,16 +264,25 @@ fun DashboardScreen(
                         onClick = {
                             MystxCloudClient.markPopupSeen(context, pop.id)
                             activePopupAnnouncement = null
-                            try { uriHandler.openUri(url) } catch (_: Exception) {}
+                            try {
+                                uriHandler.openUri(url)
+                            } catch (_: Exception) {}
                         }
-                    ) { Text(pop.actionLabel?.ifBlank { "Open Link" } ?: "Open Link", fontWeight = FontWeight.Bold) }
+                    ) {
+                        Text(
+                            pop.actionLabel?.ifBlank { "Open Link" } ?: "Open Link",
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 } else {
                     TextButton(
                         onClick = {
                             MystxCloudClient.markPopupSeen(context, pop.id)
                             activePopupAnnouncement = null
                         }
-                    ) { Text("Got It", fontWeight = FontWeight.Bold) }
+                    ) {
+                        Text("Got It", fontWeight = FontWeight.Bold)
+                    }
                 }
             },
             dismissButton = {
@@ -263,174 +291,274 @@ fun DashboardScreen(
                         MystxCloudClient.markPopupSeen(context, pop.id)
                         activePopupAnnouncement = null
                     }
-                ) { Text("Close") }
-            }
+                ) {
+                    Text("Close")
+                }
+            },
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(top = 12.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Clean aligned header row: brand title + compact Guide chip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = "Mystx",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-            }
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onOpenGuide() }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.HelpOutline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
+    var panel by remember { mutableStateOf("") }
+    val active = isServiceEnabled && !typingPaused && AssistantService.isConnectedLive
+    val quota = mystxAiUsage.isProActive || mystxAiUsage.usedToday > 0
+    val used by animateIntAsState(mystxAiUsage.usedToday, tween(300), label = "Used today")
+    val progress by
+        animateFloatAsState(
+            (used.toFloat() / mystxAiUsage.dailyLimit.coerceAtLeast(1)).coerceIn(0f, 1f),
+            tween(300),
+            label = "Usage",
+        )
+    if (panel.isNotEmpty())
+        DetailSheet(panel, { panel = "" }) {
+            when (panel) {
+                "Screen text" -> OcrShortcutSettings(settingsPrefs)
+                "App access" -> PrivacyControls(settingsPrefs)
+                "Mystx Omni" -> {
                     Text(
-                        text = "Guide",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        "Type // or /omni after a draft to open commands, flows and Vault items in the current app."
+                    )
+                    PrivacySwitch(
+                        settingsPrefs,
+                        PrefKeys.OMNI_DOUBLE_SLASH_ENABLED,
+                        true,
+                        "Omni shortcut",
+                        "Enable the inline command palette.",
+                    )
+                }
+                "Keep Mystx running" -> {
+                    Text(
+                        if (batteryUnrestricted) "Battery optimization is off for Mystx."
+                        else "Allow unrestricted battery use to keep shortcuts available."
+                    )
+                    MystTonalButton(
+                        "Battery settings",
+                        { openBatteryUnrestrictedSettings(context) },
                     )
                 }
             }
         }
-
-        // Service + API Keys unified status card
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MystCardShape,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(
-                1.dp,
-                if (isServiceEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                else MaterialTheme.colorScheme.outline
-            )
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (isServiceEnabled && !typingPaused) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
-                                    else MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isServiceEnabled && !typingPaused) MaterialTheme.colorScheme.tertiary
-                                        else MaterialTheme.colorScheme.error
-                                    )
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = if (typingPaused) "Shortcuts paused" else if (isServiceEnabled) "Service Active" else "Service Off",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (keyCount > 0) {
-                                    stringResource(R.string.dashboard_keys_configured, keyCount)
-                                } else {
-                                    stringResource(R.string.dashboard_add_key_hint)
-                                },
-                                fontSize = 12.sp,
-                                color = if (keyCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    if (!isServiceEnabled) {
-                        MystGradientButton(
-                            text = stringResource(R.string.service_enable),
-                            onClick = { showAccessibilityDisclosure = true }
-                        )
-                    } else {
-                        MystTonalButton(text = if (typingPaused) "Resume" else "Pause",
-                            onClick = { settingsPrefs.edit().putBoolean(PrefKeys.PAUSE_TYPING, !typingPaused).apply() })
-                    }
-                }
-
-                if (!isServiceEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    RestrictedSettingsHelp { showAccessibilityDisclosure = true }
-                }
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(tabScroll())
+            .padding(horizontal = 16.dp)
+            .padding(top = 14.dp, bottom = 24.dp)
+    ) {
+        Text(
+            if (isProUser) "MYSTX PRO" else "MYSTX FREE",
+            color = MaterialTheme.colorScheme.primary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.4.sp,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { ScreenTitle("Mystx") }
+            TextButton(onClick = onOpenGuide) {
+                Icon(Icons.Default.HelpOutline, null)
+                Text("  Guide")
             }
         }
-
+        val drift =
+            if (active) {
+                val motion = rememberInfiniteTransition(label = "Active")
+                motion.animateFloat(
+                    0f,
+                    1f,
+                    infiniteRepeatable(tween(8000, easing = LinearEasing), RepeatMode.Reverse),
+                    label = "Light",
+                )
+            } else null
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .drawBehind {
+                    drawRect(
+                        Brush.linearGradient(
+                            if (active)
+                                listOf(Color(0xFF086F78), Color(0xFF006CCF), Color(0xFF182493))
+                            else listOf(Color(0xFF745327), Color(0xFF323235))
+                        )
+                    )
+                    if (drift != null)
+                        drawRect(
+                            Brush.radialGradient(
+                                listOf(Color(0x554EC9FF), Color.Transparent),
+                                androidx.compose.ui.geometry.Offset(
+                                    size.width * (.2f + .65f * drift.value),
+                                    size.height * .3f,
+                                ),
+                                size.width * .55f,
+                            )
+                        )
+                }
+                .padding(19.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(9.dp)
+                        .background(
+                            if (active) Color(0xFF59FF85) else Orange,
+                            androidx.compose.foundation.shape.CircleShape,
+                        )
+                )
+                Text(
+                    if (typingPaused) "Access paused"
+                    else if (active) "Access active" else "Check access",
+                    Modifier.weight(1f).padding(start = 7.dp),
+                    fontSize = 14.sp,
+                    color = Color.White,
+                )
+                Surface(
+                    onClick = {
+                        if (!isServiceEnabled) showAccessibilityDisclosure = true
+                        else
+                            settingsPrefs
+                                .edit()
+                                .putBoolean(PrefKeys.PAUSE_TYPING, !typingPaused)
+                                .apply()
+                    },
+                    shape = RoundedCornerShape(30.dp),
+                    color = Color.White.copy(alpha = .18f),
+                ) {
+                    Text(
+                        if (!isServiceEnabled) "Enable"
+                        else if (typingPaused) "Resume" else "Pause",
+                        Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                }
+            }
+            Text(
+                when {
+                    typingPaused -> "Shortcuts paused"
+                    !active -> "Reconnect Mystx"
+                    mystxAiUsage.usingMystxAi && isProUser -> "Mystx AI is ready"
+                    keyCount == 0 -> "Choose a provider"
+                    else -> "Mystx is ready"
+                },
+                fontSize = 25.sp,
+                lineHeight = 30.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+            )
+            Text(
+                if (active) "Shortcuts and Lens are on"
+                else if (typingPaused) "Manual text selection is still available"
+                else "Check the Accessibility service",
+                color = Color.White.copy(alpha = .9f),
+                fontSize = 14.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            if (quota) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(5.dp),
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = .22f),
+                )
+                Row {
+                    Text(
+                        "$used of ${mystxAiUsage.dailyLimit} today",
+                        Modifier.weight(1f),
+                        color = Color.White,
+                        fontSize = 13.sp,
+                    )
+                    Text("${mystxAiUsage.remaining} left", color = Color.White, fontSize = 13.sp)
+                }
+            } else
+                Text(
+                    if (passRemaining != null) "Pass active · $passRemaining"
+                    else "$monthlyRequests requests this month",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                )
+        }
+        if (!isServiceEnabled && Build.VERSION.SDK_INT >= 31)
+            RestrictedSettingsHelp { showAccessibilityDisclosure = true }
+        SectionLabel("System layer")
+        Group {
+            Option(
+                Icons.Default.Key,
+                Blue,
+                "AI provider",
+                if (mystxAiUsage.usingMystxAi && isProUser) "Mystx AI"
+                else "$keyCount keys configured",
+                onClick = onKeys,
+            )
+            Option(
+                Icons.Default.DocumentScanner,
+                Violet,
+                "Screen text",
+                "OCR handle and Quick Settings",
+            ) {
+                panel = "Screen text"
+            }
+            Option(
+                Icons.Default.AutoAwesome,
+                Rose,
+                "Mystx Omni",
+                "Type // to open the palette",
+                last = true,
+            ) {
+                panel = "Mystx Omni"
+            }
+        }
+        SectionLabel("Protection")
+        Group {
+            Option(
+                Icons.Default.Shield,
+                Orange,
+                "Keep Mystx running",
+                if (batteryUnrestricted) "Battery unrestricted" else "Check battery settings",
+            ) {
+                panel = "Keep Mystx running"
+            }
+            Option(
+                Icons.Default.Lock,
+                Violet,
+                "App access",
+                "Password fields are blocked",
+                last = true,
+            ) {
+                panel = "App access"
+            }
+        }
         // HyperOS / MIUI / POCO Anti-Malfunction Protection + Battery Keep-Alive
-        val isZombieMalfunction = isServiceEnabled && !typingPaused && !AssistantService.isConnectedLive
+        val isZombieMalfunction =
+            isServiceEnabled && !typingPaused && !AssistantService.isConnectedLive
         if (isZombieMalfunction) {
             MystCard {
                 Text(
                     text = "Accessibility Malfunctioning (HyperOS / MIUI)",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.error
+                    color = MaterialTheme.colorScheme.error,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "System killed Mystx in the background. Tap Fix Now → turn Use Mystx Assistant OFF, wait 2 seconds, then turn it ON again.",
+                    text =
+                        "System killed Mystx in the background. Tap Fix Now → turn Use Mystx Assistant OFF, wait 2 seconds, then turn it ON again.",
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     MystGradientButton(
                         text = "Fix Now (Toggle OFF → ON)",
                         onClick = {
                             clearCrashMarker(context)
                             try {
-                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                context.startActivity(
+                                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                )
                             } catch (_: Throwable) {}
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -440,39 +568,42 @@ fun DashboardScreen(
             MystCard {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = if (isXiaomiOrPoco()) "Xiaomi / POCO HyperOS Keep-Alive" else "Prevent Background Stop",
+                        text =
+                            if (isXiaomiOrPoco()) "Xiaomi / POCO HyperOS Keep-Alive"
+                            else "Prevent Background Stop",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = if (isXiaomiOrPoco()) {
-                            "Enable Autostart, set Battery to No restrictions, and Lock Mystx in Recents so HyperOS/MIUI never shows 'This service is malfunctioning'."
-                        } else {
-                            "Disable battery restriction so Mystx stays active in the background."
-                        },
+                        text =
+                            if (isXiaomiOrPoco()) {
+                                "Enable Autostart, set Battery to No restrictions, and Lock Mystx in Recents so HyperOS/MIUI never shows 'This service is malfunctioning'."
+                            } else {
+                                "Disable battery restriction so Mystx stays active in the background."
+                            },
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (isXiaomiOrPoco()) {
                             MystTonalButton(
                                 text = "Autostart",
                                 onClick = { openXiaomiAutostartSettings(context) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
                             )
                         }
                         if (!batteryUnrestricted || isXiaomiOrPoco()) {
                             MystTonalButton(
                                 text = if (batteryUnrestricted) "Battery ✓" else "No Restrictions",
                                 onClick = { openBatteryUnrestrictedSettings(context) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
@@ -487,18 +618,18 @@ fun DashboardScreen(
                     text = stringResource(R.string.dashboard_service_killed_title),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.error
+                    color = MaterialTheme.colorScheme.error,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = stringResource(R.string.dashboard_service_killed_message),
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     MystGradientButton(
                         text = stringResource(R.string.service_enable),
@@ -507,7 +638,7 @@ fun DashboardScreen(
                             showKilledBanner = false
                             showAccessibilityDisclosure = true
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     )
                     MystTonalButton(
                         text = stringResource(R.string.dashboard_service_killed_dismiss),
@@ -515,49 +646,19 @@ fun DashboardScreen(
                             clearCrashMarker(context)
                             showKilledBanner = false
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
         }
 
-        // AI Access Card — compact status + side-by-side action buttons
-        MystCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        text = if (isProUser || accessStatus.requiresProVerification) "Mystx Pro" else "AI Access",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = when {
-                            isProUser -> "No ads · ${mystxAiUsage.dailyLimit} Built-in AI requests/day active"
-                            accessStatus.requiresProVerification -> verificationMessage
-                                ?: "Device time changed. Check automatic date and time, then verify Pro online."
-                            passRemaining != null -> "6h free pass active · $passRemaining"
-                            else -> "Watch 1 video for 6h free, or unlock Pro"
-                        },
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                MystPill(
-                    text = when {
-                        isProUser -> "PRO"
-                        accessStatus.requiresProVerification -> "VERIFY PRO"
-                        passRemaining != null -> "6H PASS"
-                        else -> "FREE"
-                    }
-                )
-            }
+        SectionLabel("AI access")
+        Group {
             if (accessStatus.requiresProVerification) {
+                Text(
+                    verificationMessage ?: "Check device time and verify Pro online.",
+                    Modifier.padding(16.dp),
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 MystTonalButton(
                     text = if (verifyingPro) "Verifying…" else "Verify Pro",
@@ -568,236 +669,125 @@ fun DashboardScreen(
                             verificationMessage = null
                             coroutineScope.launch {
                                 try {
-                                    val refreshed = withContext(Dispatchers.IO) {
-                                        MystxCloudClient.syncProfile(context)
-                                        AccessGateManager.snapshot(context).statusNow()
-                                    }
+                                    val refreshed =
+                                        withContext(Dispatchers.IO) {
+                                            MystxCloudClient.syncProfile(context)
+                                            AccessGateManager.snapshot(context).statusNow()
+                                        }
                                     accessStatus = refreshed
                                     mystxAiUsage = MystxCloudClient.getDailyUsage(context)
                                     if (refreshed.requiresProVerification) {
-                                        verificationMessage = "Could not verify Pro. Check automatic date and time and your connection, then try again."
+                                        verificationMessage =
+                                            "Could not verify Pro. Check automatic date and time and your connection, then try again."
                                     }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (_: Exception) {
-                                    verificationMessage = "Could not verify Pro right now. Please try again."
+                                    verificationMessage =
+                                        "Could not verify Pro right now. Please try again."
                                 } finally {
                                     verifyingPro = false
                                 }
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
             } else if (!isProUser) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Option(
+                    Icons.Default.PlayCircle,
+                    Blue,
+                    if (passRemaining == null) "Watch a video" else "Renew pass",
+                    "Unlock six hours with your provider",
                 ) {
-                    MystTonalButton(
-                        text = if (passRemaining != null) "Renew 6h" else "Watch 6h Ad",
-                        onClick = { AccessGateManager.launchUnlockPrompt(context) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    MystGradientButton(
-                        text = "Go Pro · ₹${liveAppCfg.proMonthlyInr}",
-                        onClick = onOpenPro,
-                        modifier = Modifier.weight(1f)
-                    )
+                    AccessGateManager.launchUnlockPrompt(context)
                 }
-            }
-        }
-
-        // Live Announcement / News Banner from api.mystx.in
-        // Mystx AI Daily Usage & Mode Card (Pro: Mystx AI vs BYOK · Expired: Renew CTA)
-        if (mystxAiUsage.isProActive || mystxAiUsage.isExpired || mystxAiUsage.usedToday > 0) {
-            MystCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = when {
-                                mystxAiUsage.isProActive && mystxAiUsage.usingMystxAi -> "Mystx AI Active"
-                                mystxAiUsage.isProActive -> "Pro Active · Using BYOK"
-                                else -> "Pro Expired · Using BYOK"
-                            },
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "${mystxAiUsage.usedToday} / ${mystxAiUsage.dailyLimit} Mystx AI requests today · ${mystxAiUsage.remaining} left",
-                            fontSize = 11.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (mystxAiUsage.isProActive) {
-                        MystTonalButton(
-                            text = if (mystxAiUsage.usingMystxAi) "Use BYOK" else "Use Mystx AI",
-                            onClick = {
-                                val next = !mystxAiUsage.usingMystxAi
-                                MystxCloudClient.setPreferMystxAi(context, next)
-                                mystxAiUsage = MystxCloudClient.getDailyUsage(context)
-                            }
-                        )
-                    } else {
-                        MystTonalButton(
-                            text = "Renew Pro",
-                            onClick = onOpenPro
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                val pct = (mystxAiUsage.usedToday.toFloat() / mystxAiUsage.dailyLimit.toFloat()).coerceIn(0f, 1f)
-                LinearProgressIndicator(
-                    progress = { pct },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp)),
-                    color = if (mystxAiUsage.isExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                Option(
+                    Icons.Default.Stars,
+                    Violet,
+                    if (mystxAiUsage.isExpired) "Renew Pro" else "Mystx Pro",
+                    "₹${liveAppCfg.proMonthlyInr}/month",
+                    last = true,
+                    onClick = onOpenPro,
                 )
+            } else {
+                Option(
+                    Icons.Default.SwapHoriz,
+                    Blue,
+                    if (mystxAiUsage.usingMystxAi) "Use my own key" else "Use Mystx AI",
+                    last = true,
+                ) {
+                    MystxCloudClient.setPreferMystxAi(context, !mystxAiUsage.usingMystxAi)
+                    mystxAiUsage = MystxCloudClient.getDailyUsage(context)
+                }
             }
         }
-
         latestAnnouncement?.let { ann ->
             MystCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(ann.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        ann.title,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     MystPill(text = ann.kind.uppercase())
                 }
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(ann.body, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-
-        // Mystx V3 Community, Command Packs, Referrals & Rating Row
-        MystCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        text = "Community & Referrals",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Share .json command packs, chat & earn free Pro days",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                MystTonalButton(text = "Open", onClick = onOpenCommunity)
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                MystTonalButton(
-                    text = "Rate Mystx ★",
-                    onClick = {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://mystx.in/contact.html")))
-                        } catch (_: Throwable) {}
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                MystTonalButton(
-                    text = "Vault (@)",
-                    onClick = onOpenVault,
-                    modifier = Modifier.weight(1f)
+                Text(
+                    ann.body,
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
 
-        // Sleek clickable PDF Reader row (no bloated giant button)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(MystCardShape)
-                .clickable {
-                    try {
-                        pdfPickerLauncher.launch(arrayOf("application/pdf"))
-                    } catch (_: ActivityNotFoundException) {
-                    } catch (_: Exception) {
-                    }
-                },
-            shape = MystCardShape,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Description,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp)
+        SectionLabel("Explore")
+        Group {
+            Option(
+                Icons.Default.Folder,
+                Violet,
+                "Vault",
+                "Saved items and tools",
+                onClick = onOpenVault,
+            )
+            Option(
+                Icons.Default.People,
+                Mint,
+                "Community",
+                "Command packs, chat and referrals",
+                onClick = onOpenCommunity,
+            )
+            Option(Icons.Default.PictureAsPdf, Rose, "PDF reader", "Open a PDF and select text") {
+                runCatching { pdfPickerLauncher.launch(arrayOf("application/pdf")) }
+            }
+            Option(Icons.Default.Star, Orange, "Rate Mystx", last = true) {
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://mystx.in/contact.html"))
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "PDF Reader",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Open a PDF and highlight text to ask AI",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Open PDF",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
             }
         }
-
+        SectionLabel("Activity")
         // Compact 2-column metrics
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             MystStatTile(
                 value = "$monthlyRequests",
                 label = stringResource(R.string.dashboard_monthly_requests),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
             )
             MystStatTile(
                 value = favoriteCommand ?: noData,
                 label = stringResource(R.string.dashboard_favorite_command),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
             )
         }
 
@@ -806,18 +796,18 @@ fun DashboardScreen(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(R.string.dashboard_last_7_days),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     text = "${dailyCounts.sumOf { it.second }} runs",
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -827,44 +817,47 @@ fun DashboardScreen(
             val dateParseFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
 
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(88.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().height(88.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 dailyCounts.forEach { (dateStr, count) ->
-                    val dayLabel = try {
-                        val date = dateParseFmt.parse(dateStr)
-                        date?.let { dayNameFmt.format(it).take(3) } ?: "?"
-                    } catch (_: Exception) { "?" }
+                    val dayLabel =
+                        try {
+                            val date = dateParseFmt.parse(dateStr)
+                            date?.let { dayNameFmt.format(it).take(3) } ?: "?"
+                        } catch (_: Exception) {
+                            "?"
+                        }
 
                     Column(
                         modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
                             text = if (count > 0) "$count" else "",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.primary,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.BottomCenter
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.BottomCenter,
                         ) {
                             if (count > 0 && maxCount > 0) {
                                 Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .fillMaxHeight((count.toFloat() / maxCount).coerceAtLeast(0.12f))
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(MaterialTheme.colorScheme.primary)
+                                    modifier =
+                                        Modifier.fillMaxWidth()
+                                            .fillMaxHeight(
+                                                (count.toFloat() / maxCount).coerceAtLeast(0.12f)
+                                            )
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(MaterialTheme.colorScheme.primary)
                                 )
                             }
                         }
@@ -873,7 +866,7 @@ fun DashboardScreen(
                             text = dayLabel,
                             fontSize = 10.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
                         )
                     }
                 }
@@ -884,18 +877,17 @@ fun DashboardScreen(
     updateInfo?.let { info ->
         MystDialog(
             title = "Update Available",
-            message = "A new version of Mystx (${info.version}) is available. Would you like to download it now?",
+            message =
+                "A new version of Mystx (${info.version}) is available. Would you like to download it now?",
             confirmLabel = "Update",
             dismissLabel = "Later",
             onConfirm = {
                 try {
                     uriHandler.openUri(info.url)
-                } catch (_: ActivityNotFoundException) {
-                } catch (_: Exception) {
-                }
+                } catch (_: ActivityNotFoundException) {} catch (_: Exception) {}
                 updateInfo = null
             },
-            onDismissRequest = { updateInfo = null }
+            onDismissRequest = { updateInfo = null },
         )
     }
 
@@ -909,7 +901,7 @@ fun DashboardScreen(
                 showAccessibilityDisclosure = false
                 openAccessibilitySettings(context)
             },
-            onDismissRequest = { showAccessibilityDisclosure = false }
+            onDismissRequest = { showAccessibilityDisclosure = false },
         )
     }
 }

@@ -177,7 +177,7 @@ class ScreenTranslateOverlay(
             val resultSheetContainer = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 visibility = View.GONE
-                background = pillBg("#F7FAF8F3", 18, "#B30F766E")
+                background = pillBg("#F71C1C1E", 18, "#B30A84FF")
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 elevation = dp(12).toFloat()
             }
@@ -240,10 +240,10 @@ class ScreenTranslateOverlay(
 
                     val bubble = TextView(context).apply {
                         text = translated
-                        setTextColor(Color.parseColor("#1C1917"))
+                        setTextColor(Color.parseColor("#FFFFFF"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         typeface = Typeface.DEFAULT_BOLD
-                        background = pillBg("#F5FAF8F3", 12, "#CC0F766E")
+                        background = pillBg("#F51C1C1E", 12, "#CC0A84FF")
                         setPadding(dp(10), dp(6), dp(10), dp(6))
                         elevation = dp(6).toFloat()
                         alpha = 0f
@@ -277,7 +277,7 @@ class ScreenTranslateOverlay(
                 header.addView(
                     TextView(context).apply {
                         text = title
-                        setTextColor(Color.parseColor("#0F766E"))
+                        setTextColor(Color.parseColor("#64D2FF"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         typeface = Typeface.DEFAULT_BOLD
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -287,10 +287,10 @@ class ScreenTranslateOverlay(
                     header.addView(
                         TextView(context).apply {
                             text = "Copy All"
-                            setTextColor(Color.parseColor("#0F766E"))
+                            setTextColor(Color.parseColor("#64D2FF"))
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                             typeface = Typeface.DEFAULT_BOLD
-                            background = pillBg("#E6F4F1", 10, "#4D0F766E")
+                            background = pillBg("#263849", 10, "#4D0A84FF")
                             setPadding(dp(10), dp(4), dp(10), dp(4))
                             setOnClickListener {
                                 if (copyToClipboard(lastCopyText)) {
@@ -303,7 +303,7 @@ class ScreenTranslateOverlay(
                 header.addView(
                     TextView(context).apply {
                         text = "Hide"
-                        setTextColor(Color.parseColor("#57534E"))
+                        setTextColor(Color.parseColor("#AEAEB2"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         typeface = Typeface.DEFAULT_BOLD
                         setPadding(dp(12), dp(3), dp(4), dp(3))
@@ -337,7 +337,10 @@ class ScreenTranslateOverlay(
                 }
                 resultSheetContainer.alpha = 0f
                 resultSheetContainer.visibility = View.VISIBLE
-                resultSheetContainer.animate().alpha(1f).setDuration(140L).start()
+                resultSheetContainer.translationY = dp(40).toFloat()
+                resultSheetContainer.animate().alpha(1f).translationY(0f)
+                    .setInterpolator(android.view.animation.PathInterpolator(.32f, .72f, 0f, 1f))
+                    .setDuration(280L).start()
                 hasActiveResult = true
             }
 
@@ -354,10 +357,10 @@ class ScreenTranslateOverlay(
             }
             val titlePill = TextView(context).apply {
                 text = "Mystx Super Lens"
-                setTextColor(Color.parseColor("#1C1917"))
+                setTextColor(Color.parseColor("#FFFFFF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = pillBg("#F2FAF8F3", 20, "#990F766E")
+                background = pillBg("#F21C1C1E", 20, "#990A84FF")
                 setPadding(dp(14), dp(7), dp(14), dp(7))
             }
             titleRow.addView(titlePill)
@@ -365,10 +368,10 @@ class ScreenTranslateOverlay(
             val scriptButton = TextView(context).apply {
                 text = if (activeScript == OcrScript.DEVANAGARI) "Read: Hindi" else "Read: Latin"
                 contentDescription = "OCR reading script. Tap to switch Latin and Hindi."
-                setTextColor(Color.parseColor("#0F766E"))
+                setTextColor(Color.parseColor("#64D2FF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = pillBg("#F2FAF8F3", 16, "#990F766E")
+                background = pillBg("#F21C1C1E", 16, "#990A84FF")
                 setPadding(dp(9), dp(10), dp(9), dp(10))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -417,7 +420,7 @@ class ScreenTranslateOverlay(
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = pillBg("#0F766E", 24, "#99F6E4")
+                background = pillBg("#0A84FF", 24, "#64D2FF")
                 setPadding(dp(16), dp(12), dp(16), dp(12))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = dp(8)
@@ -465,11 +468,11 @@ class ScreenTranslateOverlay(
                 modeButtons.forEach { (m, tv) ->
                     val sel = m == activeMode
                     tv.background = pillBg(
-                        if (sel) "#0F766E" else "#F0FAF8F3",
+                        if (sel) "#0A84FF" else "#F01C1C1E",
                         16,
-                        if (sel) "#0F766E" else "#590F766E"
+                        if (sel) "#0A84FF" else "#590A84FF"
                     )
-                    tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#1C1917"))
+                    tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#FFFFFF"))
                 }
                 langScroll.visibility = if (activeMode == LensMode.TRANSLATE || activeMode == LensMode.REPLY) {
                     View.VISIBLE
@@ -515,11 +518,11 @@ class ScreenTranslateOverlay(
                 langButtons.forEach { (lang, tv) ->
                     val selected = lang == activeLang
                     tv.background = pillBg(
-                        if (selected) "#0F766E" else "#EBFAF8F3",
+                        if (selected) "#0A84FF" else "#EB1C1C1E",
                         14,
-                        if (selected) "#0F766E" else "#4D0F766E"
+                        if (selected) "#0A84FF" else "#4D0A84FF"
                     )
-                    tv.setTextColor(if (selected) Color.WHITE else Color.parseColor("#1C1917"))
+                    tv.setTextColor(if (selected) Color.WHITE else Color.parseColor("#FFFFFF"))
                 }
             }
 
@@ -602,7 +605,7 @@ class ScreenTranslateOverlay(
                                     renderCompactSheet(title) { col ->
                                         col.addView(TextView(context).apply {
                                             text = result.text
-                                            setTextColor(Color.parseColor("#1C1917"))
+                                            setTextColor(Color.parseColor("#FFFFFF"))
                                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                                             setLineSpacing(dp(3).toFloat(), 1f)
                                         })
@@ -621,7 +624,7 @@ class ScreenTranslateOverlay(
                                     renderCompactSheet("Full translation · " + requestedLanguage) { col ->
                                         col.addView(TextView(context).apply {
                                             text = lastCopyText
-                                            setTextColor(Color.parseColor("#1C1917"))
+                                            setTextColor(Color.parseColor("#FFFFFF"))
                                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                                         })
                                     }
@@ -635,7 +638,7 @@ class ScreenTranslateOverlay(
                                     col.addView(
                                         TextView(context).apply {
                                             text = result.body
-                                            setTextColor(Color.parseColor("#1C1917"))
+                                            setTextColor(Color.parseColor("#FFFFFF"))
                                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                                             setLineSpacing(dp(3).toFloat(), 1f)
                                         }
@@ -651,9 +654,9 @@ class ScreenTranslateOverlay(
                                         col.addView(
                                             TextView(context).apply {
                                                 text = "💬  $reply"
-                                                setTextColor(Color.parseColor("#1C1917"))
+                                                setTextColor(Color.parseColor("#FFFFFF"))
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                                                background = pillBg("#FFFFFF", 12, "#660F766E")
+                                                background = pillBg("#2C2C2E", 12, "#660A84FF")
                                                 setPadding(dp(12), dp(10), dp(12), dp(10))
                                                 layoutParams = LinearLayout.LayoutParams(
                                                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -688,7 +691,7 @@ class ScreenTranslateOverlay(
 
                                         val row = LinearLayout(context).apply {
                                             orientation = LinearLayout.VERTICAL
-                                            background = pillBg("#FFFFFF", 12, "#660F766E")
+                                            background = pillBg("#2C2C2E", 12, "#660A84FF")
                                             setPadding(dp(12), dp(10), dp(12), dp(10))
                                             layoutParams = LinearLayout.LayoutParams(
                                                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -698,7 +701,7 @@ class ScreenTranslateOverlay(
                                         row.addView(
                                             TextView(context).apply {
                                                 text = "${qr.displayLabel} · $detailHint"
-                                                setTextColor(if (isCleartextHttp) Color.parseColor("#B45309") else Color.parseColor("#0F766E"))
+                                                setTextColor(if (isCleartextHttp) Color.parseColor("#FF9F0A") else Color.parseColor("#64D2FF"))
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                                                 typeface = Typeface.DEFAULT_BOLD
                                             }
@@ -706,7 +709,7 @@ class ScreenTranslateOverlay(
                                         row.addView(
                                             TextView(context).apply {
                                                 text = qr.rawValue
-                                                setTextColor(Color.parseColor("#1C1917"))
+                                                setTextColor(Color.parseColor("#FFFFFF"))
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                                             }
                                         )
@@ -717,10 +720,10 @@ class ScreenTranslateOverlay(
                                         actions.addView(
                                             TextView(context).apply {
                                                 text = "Copy"
-                                                setTextColor(Color.parseColor("#1C1917"))
+                                                setTextColor(Color.parseColor("#FFFFFF"))
                                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                                                 typeface = Typeface.DEFAULT_BOLD
-                                                background = pillBg("#F2EFE9", 10, "#4D0F766E")
+                                                background = pillBg("#2C2C2E", 10, "#4D0A84FF")
                                                 setPadding(dp(12), dp(6), dp(12), dp(6))
                                                 setOnClickListener {
                                                     if (copyToClipboard(qr.rawValue)) {
@@ -737,7 +740,7 @@ class ScreenTranslateOverlay(
                                                     setTextColor(Color.WHITE)
                                                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                                                     typeface = Typeface.DEFAULT_BOLD
-                                                    background = pillBg("#0F766E", 10, "#80FFFFFF")
+                                                    background = pillBg("#0A84FF", 10, "#80FFFFFF")
                                                     setPadding(dp(12), dp(6), dp(12), dp(6))
                                                     layoutParams = LinearLayout.LayoutParams(
                                                         ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -800,10 +803,10 @@ class ScreenTranslateOverlay(
             val copyBtn = TextView(context).apply {
                 text = "Copy"
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#1C1917"))
+                setTextColor(Color.parseColor("#FFFFFF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = pillBg("#F2FAF8F3", 24, "#800F766E")
+                background = pillBg("#F21C1C1E", 24, "#800A84FF")
                 setPadding(dp(15), dp(12), dp(15), dp(12))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -827,10 +830,10 @@ class ScreenTranslateOverlay(
             val closeBtn = TextView(context).apply {
                 text = "Close"
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#57534E"))
+                setTextColor(Color.parseColor("#AEAEB2"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = pillBg("#F2EFE9", 24, "#6657534E")
+                background = pillBg("#2C2C2E", 24, "#66AEAEB2")
                 setPadding(dp(15), dp(12), dp(15), dp(12))
                 setOnClickListener { dismiss() }
             }

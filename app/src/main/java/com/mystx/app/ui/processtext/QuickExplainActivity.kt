@@ -116,7 +116,7 @@ class QuickExplainActivity : ComponentActivity() {
         )
 
         setContent {
-            MystxTheme(forceLight = true) {
+            MystxTheme() {
                 RequireMystxAccess {
                     ExplainPermission(image = imageUri != null, onClose = { finish() }) {
                         QuickExplainScreen(

@@ -105,7 +105,7 @@ class MystxOmniOverlay(
             var queryText = ""
 
             val backdrop = FrameLayout(context).apply {
-                setBackgroundColor(Color.parseColor("#8C000B0F"))
+                setBackgroundColor(Color.parseColor("#8C000000"))
                 setOnClickListener {
                     dismissInternal()
                     onDismissed()
@@ -114,7 +114,7 @@ class MystxOmniOverlay(
 
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = roundedBg("#F2031820", 22, "#4D80C6D0", 1)
+                background = roundedBg("#F21C1C1E", 22, "#4D64D2FF", 1)
                 setPadding(dp(16), dp(14), dp(16), dp(14))
                 elevation = dp(16).toFloat()
                 isClickable = true
@@ -128,7 +128,7 @@ class MystxOmniOverlay(
             }
             val titleTv = TextView(context).apply {
                 text = "MYSTX OMNI"
-                setTextColor(Color.parseColor("#B8E9EE"))
+                setTextColor(Color.parseColor("#AEAEB2"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
                 letterSpacing = 0.14f
@@ -136,7 +136,7 @@ class MystxOmniOverlay(
             }
             val symbolHint = TextView(context).apply {
                 text = "/  @  !  =  ~"
-                setTextColor(Color.parseColor("#80C6D0"))
+                setTextColor(Color.parseColor("#64D2FF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setPadding(0, 0, dp(10), 0)
             }
@@ -146,7 +146,7 @@ class MystxOmniOverlay(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                background = roundedBg("#33297E92", 14, "#5980C6D0", 1)
+                background = roundedBg("#330A84FF", 14, "#5964D2FF", 1)
                 setPadding(dp(10), dp(4), dp(10), dp(4))
                 setOnClickListener {
                     dismissInternal()
@@ -161,11 +161,11 @@ class MystxOmniOverlay(
             // Search input pill
             val searchInput = EditText(context).apply {
                 hint = "Search commands, flows, vault, or power actions…"
-                setHintTextColor(Color.parseColor("#80B8E9EE"))
-                setTextColor(Color.parseColor("#F0FDFF"))
+                setHintTextColor(Color.parseColor("#80AEAEB2"))
+                setTextColor(Color.parseColor("#FFFFFF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 isSingleLine = true
-                background = roundedBg("#CC07242D", 14, "#4D80C6D0", 1)
+                background = roundedBg("#CC2C2C2E", 14, "#4D64D2FF", 1)
                 setPadding(dp(14), dp(11), dp(14), dp(11))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -203,7 +203,7 @@ class MystxOmniOverlay(
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = roundedBg("#9907242D", 14, "#2E80C6D0", 1)
+                    background = roundedBg("#992C2C2E", 14, "#2E64D2FF", 1)
                     setPadding(dp(12), dp(10), dp(12), dp(10))
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -232,7 +232,7 @@ class MystxOmniOverlay(
                 }
                 textCol.addView(TextView(context).apply {
                     text = title
-                    setTextColor(Color.parseColor("#F0FDFF"))
+                    setTextColor(Color.parseColor("#FFFFFF"))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     typeface = Typeface.DEFAULT_BOLD
                     maxLines = 1
@@ -240,7 +240,7 @@ class MystxOmniOverlay(
                 if (subtitle.isNotBlank()) {
                     textCol.addView(TextView(context).apply {
                         text = subtitle
-                        setTextColor(Color.parseColor("#B3B8E9EE"))
+                        setTextColor(Color.parseColor("#B3AEAEB2"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                         maxLines = 1
                     })
@@ -278,7 +278,7 @@ class MystxOmniOverlay(
                             badge = cmd.trigger,
                             title = cmd.name.ifBlank { cmd.trigger },
                             subtitle = cmd.promptTemplate.take(56),
-                            badgeBg = "#297E92",
+                            badgeBg = "#0A84FF",
                             action = OmniAction.RunAiCommand(cmd)
                         )
                         count++
@@ -318,7 +318,7 @@ class MystxOmniOverlay(
                 if (count == 0) {
                     resultsCol.addView(TextView(context).apply {
                         text = "No matching commands, flows, or vault items."
-                        setTextColor(Color.parseColor("#99B8E9EE"))
+                        setTextColor(Color.parseColor("#99AEAEB2"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                         gravity = Gravity.CENTER
                         setPadding(dp(12), dp(28), dp(12), dp(28))
@@ -330,12 +330,12 @@ class MystxOmniOverlay(
                 filterButtons.forEach { (f, tv) ->
                     val sel = f == activeFilter
                     tv.background = roundedBg(
-                        if (sel) "#297E92" else "#8007242D",
+                        if (sel) "#0A84FF" else "#802C2C2E",
                         12,
-                        if (sel) "#80C6D0" else "#3380C6D0",
+                        if (sel) "#64D2FF" else "#3364D2FF",
                         1
                     )
-                    tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#B8E9EE"))
+                    tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#AEAEB2"))
                 }
             }
 
@@ -396,6 +396,10 @@ class MystxOmniOverlay(
 
             try {
                 manager.addView(backdrop, lp)
+                card.alpha = 0f
+                card.scaleX = .96f
+                card.scaleY = .96f
+                card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200L).start()
                 rootView = backdrop
                 searchInput.requestFocus()
             } catch (_: Throwable) {

@@ -49,7 +49,7 @@ internal fun ComponentActivity.RequireMystxAccess(content: @Composable () -> Uni
     val state by access.state.collectAsState()
     LifecycleResumeEffect(access) {
         access.refresh()
-        onPauseOrDispose { }
+        onPauseOrDispose {}
     }
     val holder = rememberSaveableStateHolder()
     val missing = state.missing
@@ -58,7 +58,12 @@ internal fun ComponentActivity.RequireMystxAccess(content: @Composable () -> Uni
     } else {
         BackHandler { finish() }
         key(missing, state.agreed) {
-            RequiredAccessScreen(state, missing, onCheck = { access.refresh() }, onClose = { finish() })
+            RequiredAccessScreen(
+                state,
+                missing,
+                onCheck = { access.refresh() },
+                onClose = { finish() },
+            )
         }
     }
 }
@@ -68,81 +73,131 @@ private fun RequiredAccessScreen(
     state: AccessState,
     step: AccessStep,
     onCheck: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
-    val (icon, title) = when (step) {
-        AccessStep.ACCESSIBILITY -> Icons.Outlined.AccessibilityNew to
-            if (state.agreed) R.string.setup_restore_accessibility else R.string.accessibility_disclosure_title
-        AccessStep.NOTIFICATIONS -> Icons.Outlined.Notifications to R.string.setup_notifications
-        AccessStep.BATTERY -> Icons.Outlined.BatterySaver to R.string.setup_battery
-    }
+    val (icon, title) =
+        when (step) {
+            AccessStep.ACCESSIBILITY ->
+                Icons.Outlined.AccessibilityNew to
+                    if (state.agreed) R.string.setup_restore_accessibility
+                    else R.string.accessibility_disclosure_title
+            AccessStep.NOTIFICATIONS -> Icons.Outlined.Notifications to R.string.setup_notifications
+            AccessStep.BATTERY -> Icons.Outlined.BatterySaver to R.string.setup_battery
+        }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                Modifier.widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.app_name), modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(R.string.app_name),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
                     TextButton(onClick = onClose) { Text(stringResource(R.string.setup_close)) }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.setup_progress, 3 - state.remaining),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                    LinearProgressIndicator(progress = { (3 - state.remaining) / 3f }, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        stringResource(R.string.setup_progress, 3 - state.remaining),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    val progress =
+                        androidx.compose.animation.core.animateFloatAsState(
+                            (3 - state.remaining) / 3f,
+                            label = "Access progress",
+                        )
+                    LinearProgressIndicator(
+                        progress = { progress.value },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 MystCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(32.dp))
-                        Text(stringResource(title), style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                        com.mystx.app.ui.components.Tile(
+                            icon,
+                            com.mystx.app.ui.components.Blue,
+                            48.dp,
+                        )
+                        Text(
+                            stringResource(title),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() },
+                        )
                         when (step) {
                             AccessStep.ACCESSIBILITY -> {
                                 val route = rememberTextRoute()
                                 AccessibilityDetails(route)
                                 if (!state.serviceEnabled) {
-                                    Text(stringResource(R.string.setup_service_steps,
-                                        stringResource(R.string.accessibility_service_label)))
+                                    Text(
+                                        stringResource(
+                                            R.string.setup_service_steps,
+                                            stringResource(R.string.accessibility_service_label),
+                                        )
+                                    )
                                 }
-                                if (!state.serviceEnabled && android.os.Build.VERSION.SDK_INT >= 31) {
-                                    RestrictedSettingsHelp {
-                                        openAccessSettings(context)
-                                    }
+                                if (
+                                    !state.serviceEnabled && android.os.Build.VERSION.SDK_INT >= 31
+                                ) {
+                                    RestrictedSettingsHelp { openAccessSettings(context) }
                                 }
                                 Button(
                                     enabled = route != null,
                                     onClick = {
-                                        if (!state.agreed) AccessibilityPrivacy.setConsent(prefs, true)
+                                        if (!state.agreed)
+                                            AccessibilityPrivacy.setConsent(prefs, true)
                                         if (!state.serviceEnabled) openAccessSettings(context)
                                         onCheck()
                                     },
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text(stringResource(when {
-                                        state.agreed -> R.string.setup_open_accessibility
-                                        state.serviceEnabled -> R.string.accessibility_disclosure_agree
-                                        else -> R.string.setup_agree_and_open
-                                    }))
+                                    Text(
+                                        stringResource(
+                                            when {
+                                                state.agreed -> R.string.setup_open_accessibility
+                                                state.serviceEnabled ->
+                                                    R.string.accessibility_disclosure_agree
+                                                else -> R.string.setup_agree_and_open
+                                            }
+                                        )
+                                    )
                                 }
                             }
                             AccessStep.NOTIFICATIONS -> NotificationStep(prefs, onCheck)
                             AccessStep.BATTERY -> {
                                 Text(stringResource(R.string.setup_battery_why))
-                                Text(stringResource(R.string.setup_battery_steps, stringResource(R.string.app_name)))
-                                Button(onClick = { openBatteryUnrestrictedSettings(context) },
-                                    modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    stringResource(
+                                        R.string.setup_battery_steps,
+                                        stringResource(R.string.app_name),
+                                    )
+                                )
+                                Button(
+                                    onClick = { openBatteryUnrestrictedSettings(context) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
                                     Text(stringResource(R.string.setup_open_battery))
                                 }
                             }
                         }
                     }
                 }
-                Text(stringResource(if (state.remaining == 1) R.string.setup_resume else R.string.setup_all),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(
+                        if (state.remaining == 1) R.string.setup_resume else R.string.setup_all
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (state.agreed) {
                     TextButton(onClick = { AccessibilityPrivacy.setConsent(prefs, false) }) {
                         Text(stringResource(R.string.setup_withdraw))
@@ -156,30 +211,46 @@ private fun RequiredAccessScreen(
 @Composable
 private fun NotificationStep(prefs: SharedPreferences, onCheck: () -> Unit) {
     val context = LocalContext.current
-    var requested by remember { mutableStateOf(prefs.getBoolean(PrefKeys.NOTIFICATIONS_REQUESTED, false)) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onCheck() }
-    val ask = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !requested &&
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    var requested by remember {
+        mutableStateOf(prefs.getBoolean(PrefKeys.NOTIFICATIONS_REQUESTED, false))
+    }
+    val launcher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onCheck() }
+    val ask =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !requested &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
     Text(stringResource(R.string.setup_notifications_why))
-    if (!ask) Text(stringResource(R.string.setup_notifications_steps, stringResource(R.string.app_name)))
-    Button(onClick = {
-        if (ask) {
-            requested = true
-            prefs.edit { putBoolean(PrefKeys.NOTIFICATIONS_REQUESTED, true) }
-            runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                .onFailure { openNotificationSettings(context) }
-        } else {
-            openNotificationSettings(context)
-        }
-    }, modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(if (ask) R.string.setup_allow_notifications else R.string.setup_open_notifications))
+    if (!ask)
+        Text(stringResource(R.string.setup_notifications_steps, stringResource(R.string.app_name)))
+    Button(
+        onClick = {
+            if (ask) {
+                requested = true
+                prefs.edit { putBoolean(PrefKeys.NOTIFICATIONS_REQUESTED, true) }
+                runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                    .onFailure { openNotificationSettings(context) }
+            } else {
+                openNotificationSettings(context)
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            stringResource(
+                if (ask) R.string.setup_allow_notifications else R.string.setup_open_notifications
+            )
+        )
     }
 }
 
 internal fun openNotificationSettings(context: Context) {
-    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-    } else null
+    val intent =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        } else null
     openAndroidSettings(context, intent)
 }
 
@@ -190,7 +261,12 @@ internal fun openBatteryUnrestrictedSettings(context: Context) {
 private fun openAndroidSettings(context: Context, intent: Intent?) {
     if (intent != null && runCatching { context.startActivity(intent) }.isSuccess) return
     runCatching {
-        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", context.packageName, null)))
-    }.onFailure { Toast.makeText(context, R.string.setup_no_settings, Toast.LENGTH_LONG).show() }
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null),
+                )
+            )
+        }
+        .onFailure { Toast.makeText(context, R.string.setup_no_settings, Toast.LENGTH_LONG).show() }
 }

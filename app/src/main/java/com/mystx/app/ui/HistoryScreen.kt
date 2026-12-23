@@ -1,36 +1,31 @@
 package com.mystx.app.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.mystx.app.model.HistoryManager
-import com.mystx.app.ui.components.MystCard
-import com.mystx.app.ui.components.MystDivider
-import com.mystx.app.ui.components.MystEmptyState
+import com.mystx.app.ui.components.*
 import com.mystx.app.ui.components.ScreenTitle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @android.annotation.SuppressLint("NonObservableLocale")
 @Composable
@@ -41,91 +36,96 @@ fun HistoryScreen() {
 
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            history = withContext(Dispatchers.IO) {
-                HistoryManager.getHistory(context)
-            }
+            history = withContext(Dispatchers.IO) { HistoryManager.getHistory(context) }
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp)
-            .padding(top = 12.dp, bottom = 12.dp)
-    ) {
+    var query by remember { mutableStateOf("") }
+    var viewing by remember { mutableStateOf<HistoryManager.HistoryItem?>(null) }
+    val rows =
+        history.filter {
+            listOf(it.commandTrigger, it.originalText, it.response).any { value ->
+                value.contains(query.trim(), true)
+            }
+        }
+    val date = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
+    val clock = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val today = date.format(Date())
+    val yesterday =
+        date.format(
+            java.util.Calendar.getInstance().apply { add(java.util.Calendar.DATE, -1) }.time
+        )
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
         ScreenTitle("History")
-
-        if (history.isEmpty()) {
-            MystCard {
-                MystEmptyState(
-                    icon = Icons.Default.DateRange,
-                    message = "No history yet. Select text and use Mystx Explain, or run any slash command."
+        SearchBox(query, "Search history") { query = it }
+        if (rows.isEmpty()) {
+            Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Tile(Icons.Default.History, Blue, 52.dp)
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    if (query.isBlank()) "No history yet" else "No matching entries",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    if (query.isBlank()) "Select text to explain or try a command."
+                    else "Try another search.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 8.dp)
-            ) {
-                itemsIndexed(history, key = { index, item -> "${item.timestamp}-$index" }) { _, item ->
-                    HistoryItemCard(item)
-                }
+            Column(Modifier.verticalScroll(tabScroll())) {
+                rows
+                    .groupBy { date.format(Date(it.timestamp)) }
+                    .forEach { (day, entries) ->
+                        SectionLabel(
+                            when (day) {
+                                today -> "Today"
+                                yesterday -> "Yesterday"
+                                else -> day
+                            }
+                        )
+                        Group {
+                            entries.forEachIndexed { index, item ->
+                                val label =
+                                    item.commandTrigger
+                                        .trimStart { !it.isLetterOrDigit() }
+                                        .ifBlank { "Command" }
+                                val icon =
+                                    when (label.lowercase()) {
+                                        "translate" -> Icons.Default.Translate
+                                        "reply" -> Icons.Default.Reply
+                                        "fix" -> Icons.Default.Done
+                                        else -> Icons.Default.AutoAwesome
+                                    }
+                                Option(
+                                    icon,
+                                    listOf(Blue, Violet, Rose, Mint)[label.length % 4],
+                                    label.replaceFirstChar { it.uppercase() },
+                                    if (item.isSelection) "Selected text" else "Writing command",
+                                    last = index == entries.lastIndex,
+                                    value = clock.format(Date(item.timestamp)),
+                                ) {
+                                    viewing = item
+                                }
+                            }
+                        }
+                    }
             }
         }
     }
-}
-
-@android.annotation.SuppressLint("NonObservableLocale")
-@Composable
-private fun HistoryItemCard(item: HistoryManager.HistoryItem) {
-    val timeText = remember(item.timestamp) {
-        SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()).format(Date(item.timestamp))
-    }
-
-    MystCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (item.isSelection) "Explain" else item.commandTrigger,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = if (item.isSelection) null else FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                    .padding(horizontal = 7.dp, vertical = 3.dp)
-            )
-            Text(
-                text = timeText,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    viewing?.let { item ->
+        DetailSheet(item.commandTrigger, { viewing = null }) {
+            SectionLabel("Original")
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(item.originalText)
+            }
+            SectionLabel("Result")
+            androidx.compose.foundation.text.selection.SelectionContainer { Text(item.response) }
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = item.originalText,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        MystDivider()
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = item.response,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            color = MaterialTheme.colorScheme.onSurface
-        )
     }
 }

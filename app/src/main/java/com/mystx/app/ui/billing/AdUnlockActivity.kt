@@ -1,19 +1,11 @@
 package com.mystx.app.ui.billing
 
-import com.mystx.app.ui.RequireMystxAccess
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -29,9 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -39,9 +29,8 @@ import com.mystx.app.BuildConfig
 import com.mystx.app.MainActivity
 import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.manager.AccessGateManager
-import com.mystx.app.ui.components.MystCard
+import com.mystx.app.ui.RequireMystxAccess
 import com.mystx.app.ui.components.MystGradientButton
-import com.mystx.app.ui.components.MystPill
 import com.mystx.app.ui.components.MystTonalButton
 import com.mystx.app.ui.theme.MystxTheme
 import com.unity3d.ads.IUnityAdsInitializationListener
@@ -56,7 +45,7 @@ internal data class AdUnlockState(
     val busy: Boolean = false,
     val message: String? = null,
     val error: Boolean = false,
-    val rewardGranted: Boolean = false
+    val rewardGranted: Boolean = false,
 )
 
 internal class RewardedAdViewModel : androidx.lifecycle.ViewModel() {
@@ -64,7 +53,9 @@ internal class RewardedAdViewModel : androidx.lifecycle.ViewModel() {
     private val mutableState = kotlinx.coroutines.flow.MutableStateFlow(AdUnlockState())
     val state = mutableState.asStateFlow()
 
-    fun update(value: AdUnlockState) { mutableState.value = value }
+    fun update(value: AdUnlockState) {
+        mutableState.value = value
+    }
 
     fun fail(attempt: Long, message: String) {
         if (attempts.fail(attempt)) update(AdUnlockState(message = message, error = true))
@@ -75,7 +66,9 @@ internal class RewardedAdViewModel : androidx.lifecycle.ViewModel() {
         update(AdUnlockState())
     }
 
-    override fun onCleared() { attempts.cancel() }
+    override fun onCleared() {
+        attempts.cancel()
+    }
 }
 
 /**
@@ -93,9 +86,7 @@ class AdUnlockActivity : ComponentActivity() {
         // Initialize/load the SDK only after an eligible user explicitly chooses Watch Video.
         setContent {
             val state by rewarded.state.collectAsState()
-            LaunchedEffect(state.rewardGranted) {
-                if (state.rewardGranted) finish()
-            }
+            LaunchedEffect(state.rewardGranted) { if (state.rewardGranted) finish() }
             MystxTheme {
                 RequireMystxAccess {
                     AdUnlockContent(
@@ -104,23 +95,30 @@ class AdUnlockActivity : ComponentActivity() {
                         onGoPro = {
                             rewarded.cancel()
                             try {
-                                val intent = Intent(this, MainActivity::class.java).apply {
-                                    putExtra(EXTRA_OPEN_PRO, true)
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                                }
+                                val intent =
+                                    Intent(this, MainActivity::class.java).apply {
+                                        putExtra(EXTRA_OPEN_PRO, true)
+                                        addFlags(
+                                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                        )
+                                    }
                                 startActivity(intent)
                                 finish()
                             } catch (_: Exception) {
-                                rewarded.update(AdUnlockState(
-                                    message = "Could not open Mystx Pro. Please open Mystx from your launcher.",
-                                    error = true
-                                ))
+                                rewarded.update(
+                                    AdUnlockState(
+                                        message =
+                                            "Could not open Mystx Pro. Please open Mystx from your launcher.",
+                                        error = true,
+                                    )
+                                )
                             }
                         },
                         onDismiss = {
                             rewarded.cancel()
                             finish()
-                        }
+                        },
                     )
                 }
             }
@@ -154,7 +152,10 @@ class AdUnlockActivity : ComponentActivity() {
             return false
         }
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            rewarded.fail(attempt, "Ad loading was interrupted. Please try again when Mystx is open.")
+            rewarded.fail(
+                attempt,
+                "Ad loading was interrupted. Please try again when Mystx is open.",
+            )
             return false
         }
         return true
@@ -165,14 +166,21 @@ class AdUnlockActivity : ComponentActivity() {
         if (closeForPro()) return
         val placement = BuildConfig.UNITY_REWARDED_PLACEMENT
         if (placement.isBlank() || BuildConfig.UNITY_GAME_ID.isBlank()) {
-            rewarded.update(AdUnlockState(message = "Video ads are not configured. Please try again later.", error = true))
+            rewarded.update(
+                AdUnlockState(
+                    message = "Video ads are not configured. Please try again later.",
+                    error = true,
+                )
+            )
             return
         }
         val attempt = rewarded.attempts.begin(placement) ?: return
         rewarded.update(AdUnlockState(busy = true, message = "Loading short video ad..."))
 
         val loadAndShow = {
-            if (canPresent(attempt, placement) && rewarded.attempts.markLoading(attempt, placement)) {
+            if (
+                canPresent(attempt, placement) && rewarded.attempts.markLoading(attempt, placement)
+            ) {
                 try {
                     UnityAds.load(
                         placement,
@@ -180,7 +188,10 @@ class AdUnlockActivity : ComponentActivity() {
                             override fun onUnityAdsAdLoaded(id: String?) {
                                 runOnUiThread {
                                     if (id != placement) {
-                                        rewarded.fail(attempt, "Unexpected ad response. Please try again.")
+                                        rewarded.fail(
+                                            attempt,
+                                            "Unexpected ad response. Please try again.",
+                                        )
                                     } else if (canPresent(attempt, placement)) {
                                         showUnityRewarded(attempt, placement)
                                     }
@@ -190,16 +201,22 @@ class AdUnlockActivity : ComponentActivity() {
                             override fun onUnityAdsFailedToLoad(
                                 id: String?,
                                 error: UnityAds.UnityAdsLoadError?,
-                                message: String?
+                                message: String?,
                             ) {
                                 runOnUiThread {
-                                    rewarded.fail(attempt, "No video is available right now. Please try again later or Go Pro.")
+                                    rewarded.fail(
+                                        attempt,
+                                        "No video is available right now. Please try again later or Go Pro.",
+                                    )
                                 }
                             }
-                        }
+                        },
                     )
                 } catch (_: Exception) {
-                    rewarded.fail(attempt, "Ad service is unavailable. Please try again later or Go Pro.")
+                    rewarded.fail(
+                        attempt,
+                        "Ad service is unavailable. Please try again later or Go Pro.",
+                    )
                 }
             }
         }
@@ -219,13 +236,16 @@ class AdUnlockActivity : ComponentActivity() {
 
                         override fun onInitializationFailed(
                             error: UnityAds.UnityAdsInitializationError?,
-                            message: String?
+                            message: String?,
                         ) {
                             runOnUiThread {
-                                rewarded.fail(attempt, "Could not start video ads. Check your connection and try again.")
+                                rewarded.fail(
+                                    attempt,
+                                    "Could not start video ads. Check your connection and try again.",
+                                )
                             }
                         }
-                    }
+                    },
                 )
             }
         } catch (_: Exception) {
@@ -234,8 +254,11 @@ class AdUnlockActivity : ComponentActivity() {
     }
 
     private fun showUnityRewarded(attempt: Long, placement: String) {
-        if (!canPresent(attempt, placement) || !rewarded.attempts.markShowing(attempt, placement)) return
-        rewarded.update(AdUnlockState(busy = true, message = "Complete the video to unlock six hours."))
+        if (!canPresent(attempt, placement) || !rewarded.attempts.markShowing(attempt, placement))
+            return
+        rewarded.update(
+            AdUnlockState(busy = true, message = "Complete the video to unlock six hours.")
+        )
         try {
             UnityAds.show(
                 this,
@@ -245,28 +268,36 @@ class AdUnlockActivity : ComponentActivity() {
                     override fun onUnityAdsShowFailure(
                         id: String?,
                         error: UnityAds.UnityAdsShowError?,
-                        message: String?
+                        message: String?,
                     ) {
-                        runOnUiThread { rewarded.fail(attempt, "The video could not play. Please try again.") }
+                        runOnUiThread {
+                            rewarded.fail(attempt, "The video could not play. Please try again.")
+                        }
                     }
 
                     override fun onUnityAdsShowStart(id: String?) {}
+
                     override fun onUnityAdsShowClick(id: String?) {}
 
                     override fun onUnityAdsShowComplete(
                         id: String?,
-                        state: UnityAds.UnityAdsShowCompletionState?
+                        state: UnityAds.UnityAdsShowCompletionState?,
                     ) {
                         runOnUiThread {
                             if ((isFinishing || isDestroyed) && !isChangingConfigurations) {
                                 rewarded.attempts.fail(attempt)
                                 return@runOnUiThread
                             }
-                            when (rewarded.attempts.complete(
-                                attempt, id, state == UnityAds.UnityAdsShowCompletionState.COMPLETED
-                            )) {
+                            when (
+                                rewarded.attempts.complete(
+                                    attempt,
+                                    id,
+                                    state == UnityAds.UnityAdsShowCompletionState.COMPLETED,
+                                )
+                            ) {
                                 RewardAttemptGuard.Completion.REWARDED -> {
-                                    val access = AccessGateManager.snapshot(applicationContext).statusNow()
+                                    val access =
+                                        AccessGateManager.snapshot(applicationContext).statusNow()
                                     if (access.requiresProVerification) {
                                         AccessGateManager.launchUnlockPrompt(applicationContext)
                                     } else if (!access.isPro) {
@@ -274,21 +305,28 @@ class AdUnlockActivity : ComponentActivity() {
                                     }
                                     rewarded.update(AdUnlockState(rewardGranted = true))
                                 }
-                                RewardAttemptGuard.Completion.SKIPPED -> rewarded.update(AdUnlockState(
-                                    message = "Watch the full video to unlock six hours. No pass was granted.",
-                                    error = true
-                                ))
+                                RewardAttemptGuard.Completion.SKIPPED ->
+                                    rewarded.update(
+                                        AdUnlockState(
+                                            message =
+                                                "Watch the full video to unlock six hours. No pass was granted.",
+                                            error = true,
+                                        )
+                                    )
                                 RewardAttemptGuard.Completion.IGNORED -> {
                                     // A stale callback must not cancel a newer attempt. An
                                     // unexpected response for this attempt leaves no reward.
                                     if (rewarded.attempts.isCurrent(attempt, placement)) {
-                                        rewarded.fail(attempt, "Unexpected ad response. No pass was granted. Please try again.")
+                                        rewarded.fail(
+                                            attempt,
+                                            "Unexpected ad response. No pass was granted. Please try again.",
+                                        )
                                     }
                                 }
                             }
                         }
                     }
-                }
+                },
             )
         } catch (_: Exception) {
             rewarded.fail(attempt, "Unable to open the video. Please try again or Go Pro.")
@@ -305,7 +343,7 @@ private fun AdUnlockContent(
     state: AdUnlockState,
     onWatchAd: () -> Unit,
     onGoPro: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val appConfig = remember(context) { MystxCloudClient.getCachedAppConfig(context) }
@@ -313,91 +351,56 @@ private fun AdUnlockContent(
     val statusMessage = state.message
     val isError = state.error
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.58f))
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = { if (!isLoading) onDismiss() }
-            )
-            .padding(horizontal = 22.dp),
-        contentAlignment = Alignment.Center
+    com.mystx.app.ui.components.DetailSheet(
+        title = "Unlock 6 hours of AI",
+        close = onDismiss,
+        canDismiss = !isLoading,
+        actionLabel = "Close",
     ) {
-        Box(
-            modifier = Modifier.clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = {}
+        Text(
+            text =
+                "Watch 1 short video ad to get 6 hours of AI commands, or upgrade to Mystx Pro (₹${appConfig.proMonthlyInr}/mo · ₹${appConfig.proSixMonthInr}/6mo) for zero ads & ${appConfig.dailyAiLimit} Built-in AI/day.",
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        statusMessage?.let { msg ->
+            Text(
+                text = msg,
+                fontSize = 12.sp,
+                color =
+                    if (isError) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = 10.dp),
             )
-        ) {
-            MystCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Unlock 6 Hours of AI",
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    MystPill(text = "6H FREE")
-                }
+        }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = "Watch 1 short video ad to get 6 hours of AI commands, or upgrade to Mystx Pro (₹${appConfig.proMonthlyInr}/mo · ₹${appConfig.proSixMonthInr}/6mo) for zero ads & ${appConfig.dailyAiLimit} Built-in AI/day.",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                statusMessage?.let { msg ->
-                    Text(
-                        text = msg,
-                        fontSize = 12.sp,
-                        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 10.dp)
-                    )
-                }
-
-                if (isLoading) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                    }
-                } else {
-                    MystGradientButton(
-                        text = "Watch Video · Unlock 6 Hours",
-                        onClick = onWatchAd,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    MystTonalButton(
-                        text = "Go Pro · ₹${appConfig.proMonthlyInr}/mo or ₹${appConfig.proSixMonthInr}/6mo (No Ads)",
-                        onClick = onGoPro,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            text = if (isLoading) "Cancel" else "Not Now",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+        if (isLoading) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
             }
+        } else {
+            MystGradientButton(
+                text = "Watch Video · Unlock 6 Hours",
+                onClick = onWatchAd,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            MystTonalButton(
+                text =
+                    "Go Pro · ₹${appConfig.proMonthlyInr}/mo or ₹${appConfig.proSixMonthInr}/6mo (No Ads)",
+                onClick = onGoPro,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (isLoading) {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     }
 }
