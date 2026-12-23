@@ -1,0 +1,1 @@
+- Separate Home cards, wrap filters on compact screens and show setup progress
