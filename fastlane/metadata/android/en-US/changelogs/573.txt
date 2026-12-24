@@ -1,0 +1,1 @@
+- Keep command suggestions visible while typing, improve chat translations and recover from Mystx AI provider failures
