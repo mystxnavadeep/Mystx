@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import com.mystx.app.BuildConfig
 import com.mystx.app.api.MystxCloudClient
+import com.mystx.app.api.UpdateChecker
 import com.mystx.app.MainActivity
 import com.mystx.app.R
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +72,7 @@ object ForceUpdateManager {
         return UpdatePolicy(
             minVersionCode = minCode,
             latestVersionName = p.getString("latest_version_name", "Latest").orEmpty(),
-            apkUrl = url,
+            apkUrl = releaseApkUrl(url),
             changelog = p.getString("changelog", "New features and important fixes.").orEmpty(),
             forceUpdate = p.getBoolean("force_update", true),
             donateUpi = p.getString("donate_upi", "peedavan630-1@okaxis").orEmpty().ifBlank { "peedavan630-1@okaxis" }
@@ -139,8 +140,10 @@ object ForceUpdateManager {
         return try {
             val uri = java.net.URI(trimmed)
             val host = uri.host?.lowercase().orEmpty()
+            if (uri.userInfo != null || uri.port !in setOf(-1, 443)) return false
             val path = uri.path.orEmpty()
-            (host == "github.com" && path.startsWith("/mystxnavadeep/", ignoreCase = true)) ||
+            (host == "github.com" && path.startsWith("/mystxnavadeep/Mystx-Releases/releases/", ignoreCase = true) &&
+                path.endsWith(".apk", ignoreCase = true) && uri.rawPath == path && uri.normalize().path == path) ||
                 host == "objects.githubusercontent.com" ||
                 host == "release-assets.githubusercontent.com"
         } catch (_: Exception) {
@@ -155,8 +158,10 @@ object ForceUpdateManager {
         fetchUpdatePolicyBlocking(context, notifyIfBackground)
     }
 
-    private const val DEFAULT_APK_URL =
-        "https://github.com/mystxnavadeep/Mystx-Releases/releases/latest/download/Mystx-latest.apk"
+    private const val DEFAULT_APK_URL = UpdateChecker.LATEST_APK
+
+    internal fun releaseApkUrl(value: String): String =
+        value.trim().takeIf(::isTrustedApkUrl) ?: DEFAULT_APK_URL
     private const val API_APP_CONFIG_URL = "${MystxCloudClient.API_BASE_URL}/app-config"
 
     private fun httpGetText(urlStr: String): String? {
@@ -193,7 +198,7 @@ object ForceUpdateManager {
                     val minCode = o.optInt("min_version_code", o.optInt("minVersionCode", 0))
                     val forceFlag = o.optBoolean("force_update", o.optBoolean("forceUpdate", minCode > 0))
                     val apkUrl = o.optString("apk_url", o.optString("apkUrl", "")).trim()
-                        .ifBlank { DEFAULT_APK_URL }
+                        .let(::releaseApkUrl)
                     val verName = o.optString("latest_version_name",
                         o.optString("latest_version", o.optString("version_name", "Latest"))
                     ).ifBlank { "Latest" }
@@ -228,7 +233,7 @@ object ForceUpdateManager {
                             val minCode = o.optInt("min_version_code", o.optInt("minVersionCode", 0))
                             val kind = o.optString("kind", "").lowercase()
                             val apkUrl = o.optString("apk_url", o.optString("apkUrl", "")).trim()
-                                .ifBlank { DEFAULT_APK_URL }
+                                .let(::releaseApkUrl)
                             if (minCode > 0) {
                                 candidates.add(
                                     UpdatePolicy(

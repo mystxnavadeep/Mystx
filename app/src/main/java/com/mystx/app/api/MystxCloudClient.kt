@@ -17,6 +17,11 @@ import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
+// Offline defaults for the public plan. A verified account may have its own quota.
+private const val DEFAULT_DAILY_LIMIT = 50
+private const val DEFAULT_MONTHLY_INR = 99
+private const val DEFAULT_SIX_MONTH_INR = 549
+
 data class CloudSession(
     val accessToken: String,
     val refreshToken: String,
@@ -26,7 +31,7 @@ data class CloudSession(
     val isPaid: Boolean = false,
     val plan: String = "free",
     val paidUntil: String? = null,
-    val dailyAiLimit: Int = 500,
+    val dailyAiLimit: Int = DEFAULT_DAILY_LIMIT,
     val referralCode: String = ""
 )
 
@@ -42,10 +47,16 @@ data class MystxAiUsage(
 
 data class LiveAppConfig(
     val donateUpi: String = "peedavan630-1@okaxis",
-    val proMonthlyInr: Int = 100,
-    val proSixMonthInr: Int = 550,
-    val dailyAiLimit: Int = 500
-)
+    val proMonthlyInr: Int = DEFAULT_MONTHLY_INR,
+    val proSixMonthInr: Int = DEFAULT_SIX_MONTH_INR,
+    val dailyAiLimit: Int = DEFAULT_DAILY_LIMIT
+) {
+    internal fun matchesPlan(plan: String, amount: Int): Boolean = amount > 0 && when (plan) {
+        "monthly" -> amount == proMonthlyInr
+        "6months" -> amount == proSixMonthInr
+        else -> false
+    }
+}
 
 data class CloudAnnouncement(
     val id: String,
@@ -114,7 +125,7 @@ object MystxCloudClient {
                 isPaid = o.optBoolean("isPaid", false),
                 plan = o.optString("plan", "free"),
                 paidUntil = readPaidUntil(o, "paidUntil"),
-                dailyAiLimit = o.optInt("dailyAiLimit", 500),
+                dailyAiLimit = o.optInt("dailyAiLimit", getCachedAppConfig(context).dailyAiLimit),
                 referralCode = o.optString("referralCode")
             ).also { session ->
                 if (raw.trimStart().startsWith("{")) saveSession(context, session)
@@ -217,7 +228,7 @@ object MystxCloudClient {
         val s = getSession(context)
         val expired = isProExpired(s)
         val activePro = isProActive(s)
-        val limit = (s?.dailyAiLimit ?: 500).coerceAtLeast(1)
+        val limit = (s?.dailyAiLimit ?: getCachedAppConfig(context).dailyAiLimit).coerceAtLeast(1)
         val p = prefs(context)
         val today = todayUtcKey()
         val used = if (p.getString(PREF_USAGE_DATE, "") == today) p.getInt(PREF_USAGE_COUNT, 0) else 0
@@ -277,6 +288,7 @@ object MystxCloudClient {
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
+                if (urlStr == "$API_BASE_URL/payments/submit-utr") instanceFollowRedirects = false
                 connectTimeout = 12_000
                 readTimeout = 25_000
                 setRequestProperty("Content-Type", "application/json")
@@ -356,7 +368,7 @@ object MystxCloudClient {
                 lastCode = code
                 lastResp = resp
                 if (code in 200..299) {
-                    val parsed = parseAuthResponse(resp)
+                    val parsed = parseAuthResponse(context, resp)
                         ?: return@withContext Result.failure(Exception("Could not read login session"))
                     saveSession(context, parsed)
                     val synced = syncProfile(context) ?: parsed
@@ -416,7 +428,7 @@ object MystxCloudClient {
             if (code !in 200..299) {
                 return@withContext Result.failure(Exception(parseError(resp, "Google sign-in failed")))
             }
-            val parsed = parseAuthResponse(resp)
+            val parsed = parseAuthResponse(context, resp)
                 ?: return@withContext Result.failure(Exception("Invalid Google auth response"))
             saveSession(context, parsed)
             val synced = syncProfile(context) ?: parsed
@@ -440,7 +452,7 @@ object MystxCloudClient {
             if (code !in 200..299) {
                 return@withContext Result.failure(Exception(parseError(resp, "Invalid email or password")))
             }
-            val parsed = parseAuthResponse(resp)
+            val parsed = parseAuthResponse(context, resp)
                 ?: return@withContext Result.failure(Exception("Could not read login session"))
             saveSession(context, parsed)
             val synced = syncProfile(context) ?: parsed
@@ -470,7 +482,7 @@ object MystxCloudClient {
         if (code !in 200..299) {
             return@withContext Result.failure(Exception(parseError(resp, "Could not create account")))
         }
-        val parsed = parseAuthResponse(resp)
+        val parsed = parseAuthResponse(context, resp)
         if (parsed != null) {
             saveSession(context, parsed)
             val synced = syncProfile(context) ?: parsed
@@ -495,7 +507,7 @@ object MystxCloudClient {
         else Result.failure(Exception(parseError(resp, "Could not send password reset email")))
     }
 
-    // 3e. Submit Direct UPI UTR Payment Proof to Supabase `subscriptions` table
+    // Only the authenticated payment API can accept a reference. Never set expiry on-device.
     suspend fun submitUpiPaymentRequest(
         context: Context,
         plan: String,
@@ -504,20 +516,13 @@ object MystxCloudClient {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val session = getSession(context)
             ?: return@withContext Result.failure(Exception("Please sign in first."))
-        val days = if (plan.contains("6", ignoreCase = true) || amountInr >= 500) 180L else 30L
-        val expMs = System.currentTimeMillis() + days * 24L * 60L * 60L * 1000L
-        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        val config = getCachedAppConfig(context)
+        if (!config.matchesPlan(plan, amountInr)) {
+            return@withContext Result.failure(Exception("Check the current plan price before submitting your existing UTR."))
         }
-        val payload = JSONObject().apply {
-            put("user_id", session.userId)
-            put("gateway", "upi")
-            put("gateway_payment_id", utr.trim())
-            put("plan", plan)
-            put("amount_inr", amountInr)
-            put("status", "pending")
-            put("expires_at", sdf.format(java.util.Date(expMs)))
-        }.toString()
+        if (!utr.trim().matches(Regex("[A-Za-z0-9]{12,24}"))) {
+            return@withContext Result.failure(Exception("Enter a valid payment reference."))
+        }
         val workerPayload = JSONObject().apply {
             put("plan", plan)
             put("amount_inr", amountInr)
@@ -532,22 +537,25 @@ object MystxCloudClient {
             ),
             body = workerPayload
         )
-        if (wCode in 200..299) return@withContext Result.success(Unit)
-        if (wCode != 404 && wCode != 0) {
-            return@withContext Result.failure(Exception(parseError(wResp, "UTR rejected (HTTP $wCode)")))
+        paymentSubmissionResult(wCode, wResp)
+    }
+
+    internal fun paymentSubmissionResult(code: Int, body: String): Result<Unit> {
+        val response = runCatching { JSONObject(body) }.getOrNull()
+        if (code in 200..299 && response != null && response.isNull("error")) {
+            val accepted = when {
+                response.has("ok") -> response.optBoolean("ok")
+                response.has("success") -> response.optBoolean("success")
+                else -> response.optString("status") in setOf("pending", "pending_verification")
+            }
+            if (accepted) return Result.success(Unit)
         }
-        val (code, resp) = httpJson(
-            urlStr = "$SUPABASE_URL/rest/v1/subscriptions",
-            method = "POST",
-            headers = mapOf(
-                "apikey" to SUPABASE_PUBLISHABLE_KEY,
-                "Authorization" to "Bearer ${session.accessToken}",
-                "Prefer" to "return=minimal"
-            ),
-            body = payload
-        )
-        if (code in 200..299) Result.success(Unit)
-        else Result.failure(Exception(parseError(resp, "Could not submit UTR (HTTP $code)")))
+        val message = if (code in 400..499 && code != 404) {
+            parseError(body, "Payment reference rejected. Check the UTR and your sign-in.")
+        } else {
+            "Submission not confirmed. Keep your UTR and retry later. Do not pay again."
+        }
+        return Result.failure(Exception(message))
     }
 
     // 4. Sync Profile (is_paid, plan, referral_code, daily_ai_limit)
@@ -579,7 +587,7 @@ object MystxCloudClient {
             isPaid = row.optBoolean("is_paid", false),
             plan = row.optString("plan", "free"),
             paidUntil = readPaidUntil(row, "paid_until"),
-            dailyAiLimit = row.optInt("daily_ai_limit", 500),
+            dailyAiLimit = row.optInt("daily_ai_limit", getCachedAppConfig(context).dailyAiLimit),
             referralCode = row.optString("referral_code")
         )
         saveSession(context, updated)
@@ -607,7 +615,7 @@ object MystxCloudClient {
             body = payload
         )
         if (code !in 200..299) return@withContext null
-        val parsed = parseAuthResponse(resp) ?: return@withContext null
+        val parsed = parseAuthResponse(context, resp) ?: return@withContext null
         val merged = parsed.copy(
             isPaid = current.isPaid,
             plan = current.plan,
@@ -686,9 +694,9 @@ object MystxCloudClient {
         val p = prefs(context)
         return LiveAppConfig(
             donateUpi = p.getString("live_donate_upi", "peedavan630-1@okaxis").orEmpty().ifBlank { "peedavan630-1@okaxis" },
-            proMonthlyInr = p.getInt("live_pro_monthly_inr", 100).coerceAtLeast(1),
-            proSixMonthInr = p.getInt("live_pro_six_month_inr", 550).coerceAtLeast(1),
-            dailyAiLimit = p.getInt("live_daily_ai_limit", 500).coerceAtLeast(1)
+            proMonthlyInr = p.getInt("live_pro_monthly_inr", DEFAULT_MONTHLY_INR).coerceAtLeast(1),
+            proSixMonthInr = p.getInt("live_pro_six_month_inr", DEFAULT_SIX_MONTH_INR).coerceAtLeast(1),
+            dailyAiLimit = p.getInt("live_daily_ai_limit", DEFAULT_DAILY_LIMIT).coerceAtLeast(1)
         )
     }
 
@@ -699,6 +707,7 @@ object MystxCloudClient {
         if (code in 200..299) {
             try {
                 val o = JSONObject(resp)
+                if (!o.optBoolean("ok", true)) return@withContext getCachedAppConfig(context)
                 val cached = getCachedAppConfig(context)
                 val upi = o.optString("donate_upi", cached.donateUpi).trim().ifBlank { cached.donateUpi }
                 val monthly = o.optInt("pro_monthly_inr", cached.proMonthlyInr).takeIf { it > 0 } ?: cached.proMonthlyInr
@@ -912,7 +921,7 @@ object MystxCloudClient {
             }
         }
 
-    private fun parseAuthResponse(resp: String): CloudSession? {
+    private fun parseAuthResponse(context: Context, resp: String): CloudSession? {
         return try {
             val o = JSONObject(resp)
             val access = o.optString("access_token")
@@ -923,7 +932,7 @@ object MystxCloudClient {
             val meta = user.optJSONObject("user_metadata")
             val name = meta?.optString("full_name").orEmpty().ifBlank { email.substringBefore("@") }
             if (access.isBlank() || uid.isBlank()) return null
-            CloudSession(access, refresh, uid, email, name)
+            CloudSession(access, refresh, uid, email, name, dailyAiLimit = getCachedAppConfig(context).dailyAiLimit)
         } catch (_: Exception) {
             null
         }

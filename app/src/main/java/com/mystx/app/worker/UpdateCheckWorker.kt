@@ -1,6 +1,7 @@
 package com.mystx.app.worker
 
 import androidx.core.net.toUri
+import com.mystx.app.api.UpdateChecker
 import androidx.core.content.edit
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -38,10 +39,6 @@ class UpdateCheckWorker(
         private const val PREFS_NAME = "update_check"
         private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_version"
         private val SEMVER_REGEX = Regex("^v?(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
-        private const val GITHUB_API_URL =
-            "https://api.github.com/repos/mystxnavadeep/Mystx/releases/latest"
-        private const val RELEASES_URL =
-            "https://github.com/mystxnavadeep/Mystx/releases/latest"
 
         private fun parseVersion(version: String): Triple<Int, Int, Int>? {
             val match = SEMVER_REGEX.find(version.trim()) ?: return null
@@ -98,7 +95,7 @@ class UpdateCheckWorker(
     }
 
     private fun fetchLatestRelease(): FetchResult {
-        val url = URL(GITHUB_API_URL)
+        val url = URL(UpdateChecker.LATEST_API)
         val connection = url.openConnection() as HttpURLConnection
         return try {
             connection.requestMethod = "GET"
@@ -165,7 +162,7 @@ class UpdateCheckWorker(
             notificationManager.createNotificationChannel(channel)
         }
 
-        val intent = Intent(Intent.ACTION_VIEW, RELEASES_URL.toUri())
+        val intent = Intent(Intent.ACTION_VIEW, UpdateChecker.LATEST_PAGE.toUri())
         val pendingIntent = PendingIntent.getActivity(
             applicationContext,
             0,

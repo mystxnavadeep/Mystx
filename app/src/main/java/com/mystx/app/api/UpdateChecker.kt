@@ -9,7 +9,15 @@ import java.net.URL
 
 object UpdateChecker {
     private const val MAX_RESPONSE_CHARS = 256 * 1024
-    private const val ALLOWED_RELEASE_URL_PREFIX = "https://github.com/mystxnavadeep/Mystx/releases/"
+    private const val REPO = "mystxnavadeep/Mystx-Releases"
+    internal const val LATEST_API = "https://api.github.com/repos/$REPO/releases/latest"
+    private const val RELEASES = "https://github.com/$REPO/releases"
+    internal const val LATEST_PAGE = "$RELEASES/latest"
+    internal const val LATEST_APK = "$LATEST_PAGE/download/Mystx-latest.apk"
+
+    internal fun isReleasePage(url: String, tag: String): Boolean =
+        tag.matches(Regex("v?[0-9]+[.][0-9]+([.][0-9]+)?")) && url == "$RELEASES/tag/$tag"
+
     private val SEMVER_REGEX = Regex("^v?(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
 
     data class UpdateInfo(val version: String, val url: String, val body: String)
@@ -19,7 +27,7 @@ object UpdateChecker {
         return withContext(Dispatchers.IO) {
             var connection: HttpURLConnection? = null
             try {
-                val url = URL("https://api.github.com/repos/mystxnavadeep/Mystx/releases/latest")
+                val url = URL(LATEST_API)
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     instanceFollowRedirects = false
@@ -46,7 +54,7 @@ object UpdateChecker {
                     val htmlUrl = json.getString("html_url")
                     val releaseNotes = json.optString("body", "")
 
-                    if (!htmlUrl.startsWith(ALLOWED_RELEASE_URL_PREFIX)) {
+                    if (!isReleasePage(htmlUrl, tagName)) {
                         return@withContext null
                     }
 
