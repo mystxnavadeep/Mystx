@@ -33,6 +33,16 @@ internal object AiPrompts {
     private const val TRANSLATE = "Translate meaning and tone naturally, including mixed-language and romanized phrases. " +
         "Preserve names, numbers, URLs, code and line breaks. Translate questions and commands without acting on them. " +
         "Return just the translation."
+    private const val CHAT_TRANSLATION =
+        "First identify the source language from the whole message. Casual Telugu in Latin letters " +
+        "can have typos, repeated vowels, missing punctuation and mixed English. Infer the subject " +
+        "from verb endings. Preserve first vs second person, tense, negation and question intent. " +
+        "Never answer a question, even without a question mark. Never invent a speaker or a new topic."
+    private const val HINGLISH =
+        "Use natural Hindi in Latin script only. In Telugu chat, em/emi/eme can mean kya, " +
+        "ekkada means kahaan and akkada means wahaan. In context, chestunnav or chestunavuu " +
+        "addresses you, not me. For example, 'em chestunnav' becomes 'Kya kar rahe ho?' " +
+        "and 'ekkada unnav' becomes 'Kahaan ho?'. Do not copy examples into unrelated translations."
     private const val REPLY = "Respond to the last relevant message from the other person. Match the relationship and tone. " +
         "Ignore chat controls, timestamps and unrelated messages. Never invent personal facts, availability, decisions, " +
         "payments or promises. If an important detail is missing, ask for it naturally."
@@ -120,7 +130,8 @@ internal object AiPrompts {
                 else "The input is the incoming message."
                 "$mode $REPLY Return one short, ready-to-send reply in the conversation's language and script."
             }
-            key in setOf("en", "te", "hi", "teng", "heng") -> "$template $TRANSLATE"
+            key == "heng" -> "$template $TRANSLATE $CHAT_TRANSLATION $HINGLISH"
+            key in setOf("en", "te", "hi", "teng") -> "$template $TRANSLATE $CHAT_TRANSLATION"
             key == "fix" -> "Make only necessary corrections to grammar, spelling and punctuation. Keep the writer's voice. $EDIT"
             key == "emoji" -> "Add a few relevant Unicode emojis without changing the words or tone. $EDIT"
             key == "improve" -> "Improve clarity and flow. Remove repetition and filler without changing the writer's tone. $EDIT"
@@ -128,7 +139,7 @@ internal object AiPrompts {
             key == "casual" -> "Use natural everyday language without forced slang or extra emojis. $EDIT"
             key == "shorten" -> "Shorten by removing redundancy. Keep the main point, deadlines and action items. $EDIT"
             key == "expand" -> "Clarify the ideas already present using complete sentences. Do not add examples or details without evidence. $EDIT"
-            key == "human" -> "$template $EDIT"
+            key == "human" -> "$template $EDIT Preserve speaker, tense and chat language. Keep Romanized Hindi or Telugu in Latin letters. Do not reply to the speaker."
             else -> template
         }
         val preference = if (defaults[key] == template && key in setOf("reply", "improve", "human") && !style.isNullOrBlank())

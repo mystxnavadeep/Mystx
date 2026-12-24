@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.edit
+import com.mystx.app.model.GeminiModels
+import kotlinx.coroutines.delay
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.AndroidKeystoreCipher
 import com.mystx.app.manager.ProExpiryPolicy
@@ -628,46 +630,66 @@ object MystxCloudClient {
     }
 
     // 5. Built-In Paid AI Proxy (https://api.mystx.in/ai) with automatic 401 JWT refresh
+    internal fun providerUnavailable(code: Int, body: String): Boolean {
+        if (code == 0 || code in 400..499) return false
+        val response = runCatching { JSONObject(body) }.getOrNull() ?: return false
+        if ((response.opt("text") as? String)?.isNotBlank() == true) return false
+        val message = parseError(body, "")
+        return message.contains("all AI providers failed", ignoreCase = true) ||
+            message.contains("all providers are temporarily unavailable", ignoreCase = true)
+    }
+
+    // Only an explicit provider failure can be retried. Never replay a timeout,
+    // quota rejection, or a successful response. Keep both attempts on Mystx.
+    internal suspend fun requestCloudText(
+        model: String, send: suspend (String) -> Pair<Int, String>
+    ): Pair<Int, String> {
+        val primary = GeminiModels.sanitize(model)
+        val first = send(primary)
+        if (!providerUnavailable(first.first, first.second)) return first
+        val alternate = GeminiModels.ALL.firstOrNull { it != primary } ?: return first
+        delay(500L)
+        return send(alternate)
+    }
+
     suspend fun runCloudAi(
         context: Context,
         prompt: String,
         text: String,
-        model: String = "gemini-2.5-flash-lite"
+        model: String = GeminiModels.DEFAULT
     ): Result<String> = withContext(Dispatchers.IO) {
-        var session = getSession(context)
+        val session = getSession(context)
             ?: return@withContext Result.failure(Exception("Sign in to use Mystx Built-in AI"))
         val request = AiPrompts.request(prompt, text)
-        val payload = JSONObject().apply {
-            put("prompt", request.system)
-            put("text", request.input)
-            put("model", model)
-        }.toString()
         val sig = getApkCertSha256(context)
-        var (code, resp) = httpJson(
-            urlStr = "$API_BASE_URL/ai",
-            method = "POST",
-            headers = mapOf(
-                "Authorization" to "Bearer ${session.accessToken}",
-                "X-Mystx-Sig" to sig
-            ),
-            body = payload
-        )
-        if (code == 401) {
-            val refreshed = refreshSessionIfNeeded(context)
-            if (refreshed != null) {
-                session = refreshed
-                val retry = httpJson(
-                    urlStr = "$API_BASE_URL/ai",
-                    method = "POST",
-                    headers = mapOf(
-                        "Authorization" to "Bearer ${session.accessToken}",
-                        "X-Mystx-Sig" to sig
-                    ),
-                    body = payload
-                )
-                code = retry.first
-                resp = retry.second
-            }
+        var token = session.accessToken
+        var refreshed = false
+        val (code, resp) = requestCloudText(model) { selected ->
+            val payload = JSONObject().apply {
+                put("prompt", request.system)
+                put("text", request.input)
+                put("model", selected)
+            }.toString()
+            fun send() = httpJson(
+                urlStr = "$API_BASE_URL/ai",
+                method = "POST",
+                headers = mapOf("Authorization" to "Bearer $token", "X-Mystx-Sig" to sig),
+                body = payload
+            )
+            val result = send()
+            if (result.first == 401 && !refreshed) {
+                refreshed = true
+                val updated = refreshSessionIfNeeded(context)
+                if (updated != null && updated.userId == session.userId) {
+                    token = updated.accessToken
+                    send()
+                } else result
+            } else result
+        }
+        if (providerUnavailable(code, resp)) {
+            return@withContext Result.failure(Exception(
+                "Mystx AI is unavailable. Retry later or choose your own key in Mystx."
+            ))
         }
         if (code in 200..299) {
             val json = try { JSONObject(resp) } catch (_: Exception) { null }

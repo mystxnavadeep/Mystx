@@ -371,6 +371,8 @@ class AssistantService : AccessibilityService() {
             val eventSource = if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) event.source else null
             val passwordFocus = try { eventSource?.isPassword == true } finally { eventSource?.safeRecycle() }
             val changedPackage = event.packageName?.toString()
+            if (passwordFocus || (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED &&
+                    changedPackage != packageName)) dismissAutocompleteOverlay()
             when (lensWindowAction(changedPackage, packageName, passwordFocus, ::isSensitivePackage)) {
                 LensWindowAction.BLOCK -> {
                     // A known protected app can be reported before the active root switches.
@@ -392,7 +394,10 @@ class AssistantService : AccessibilityService() {
             }
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 if (requiredAccess.refresh().missing != null) return
-                if (!allowed(changedPackage)) dismissAutocompleteOverlay()
+                // Our non-focusable bar and IME can emit their own window events.
+                if (changedPackage != packageName && !changedPackage.isNullOrBlank() &&
+                    (!allowed(changedPackage) || changedPackage != suggestionPackage)
+                ) dismissAutocompleteOverlay()
                 upiSafeManager?.onForegroundPackageChanged(event.packageName?.toString())
             }
             return
@@ -408,11 +413,14 @@ class AssistantService : AccessibilityService() {
         // Some hosts (WeChat-style editors, WebView fields) emit text-changed events whose
         // source node is null or already recycled. Fall back to the focused input node of the
         // active window before giving up — see #125 / #131. The root lookup is a binder call on
-        // the main thread, so it is throttled: hosts that flood null-source events are rare, and
-        // skipping an occasional event is harmless for trigger detection.
+        // the main thread. Throttle ordinary edits, but keep the last character of a
+        // fast command even if the host sends multiple null-source events in 300ms.
         val source = event.source ?: run {
             val now = SystemClock.elapsedRealtime()
-            if (now - lastFocusFallbackAt < FOCUS_FALLBACK_MIN_INTERVAL_MS) return
+            if (now - lastFocusFallbackAt < FOCUS_FALLBACK_MIN_INTERVAL_MS &&
+                suggestionPackage != eventPkg && event.text.none {
+                    it.takeLast(CommandManager.MAX_TRIGGER_LENGTH).contains(cachedPrefix)
+                }) return
             lastFocusFallbackAt = now
             findFocusedEditableSource()
         } ?: return
@@ -493,6 +501,21 @@ class AssistantService : AccessibilityService() {
                 return
             }
 
+            handedOff = true
+            executeDetectedCommand(source, command, text.dropLast(command.trigger.length))
+        } catch (e: Exception) {
+            // Ensure even fallback nodes from findFocusedEditableSource() are recycled on exception.
+            if (!handedOff) {
+                recycleIfUnowned(source)
+            }
+            throw e
+        }
+    }
+
+    // Both completion taps and typed commands transfer ownership of the source here.
+    private fun executeDetectedCommand(source: AccessibilityNodeInfo, command: Command, precedingText: String) {
+        var handedOff = false
+        try {
             dismissAutocompleteOverlay()
 
             val richCommand = commandStudioStore.getRichForCommand(command)
@@ -502,7 +525,6 @@ class AssistantService : AccessibilityService() {
                 return
             }
 
-            val precedingText = text.substring(0, text.length - richCommand.trigger.length)
             val cleanText = precedingText.trim()
 
             if (richCommand.trigger.endsWith("undo") && richCommand.isBuiltIn) {
@@ -598,12 +620,80 @@ class AssistantService : AccessibilityService() {
                     processCommand(source, cleanText, richCommand)
                 }
             }
-        } catch (e: Exception) {
-            // Ensure even fallback nodes from findFocusedEditableSource() are recycled on exception.
-            if (!handedOff) {
-                recycleIfUnowned(source)
+        } finally {
+            if (!handedOff) recycleIfUnowned(source)
+        }
+    }
+
+    private var suggestionPackage: String? = null
+
+    private fun dismissAutocompleteOverlay() {
+        suggestionPackage = null
+        if (autocompleteOverlayInitialized) autocompleteOverlay.dismiss()
+    }
+
+    private fun updateAutocompleteForText(text: String, source: AccessibilityNodeInfo) {
+        if (!::commandManager.isInitialized || !::commandStudioStore.isInitialized) return
+        val partialToken = commandManager.partialTrigger(text)
+        if (partialToken == null) {
+            dismissAutocompleteOverlay()
+            return
+        }
+        val matches = commandManager.getCommands()
+            .asSequence()
+            .filter { it.trigger.startsWith(partialToken, ignoreCase = true) }
+            .filter { commandStudioStore.getRichForCommand(it).enabled }
+            .take(6)
+            .toList()
+        if (matches.isEmpty() || isProcessing.get()) {
+            dismissAutocompleteOverlay()
+            return
+        }
+        val anchorTopPx = runCatching {
+            android.graphics.Rect().also(source::getBoundsInScreen).top.takeIf { it > 0 }
+        }.getOrNull()
+        val app = source.packageName?.toString() ?: return
+        val window = source.windowId
+        val field = sourceId(source)
+        suggestionPackage = app
+        autocompleteOverlay.show(matches, anchorTopPx) { selected ->
+            if (suggestionPackage == app) onAutocompleteCommandSelected(selected, app, window, field)
+        }
+    }
+
+    private fun onAutocompleteCommandSelected(selected: Command, app: String, window: Int, field: String) {
+        if (isProcessing.get()) return
+        val focused = findFocusedEditableSource() ?: return
+        var handedOff = false
+        try {
+            if (!allowed(focused) || focused.packageName?.toString() != app ||
+                focused.windowId != window || sourceId(focused) != field) return
+            val current = focused.text?.toString() ?: return
+            val token = commandManager.partialTrigger(current) ?: return
+            if (!selected.trigger.startsWith(token, ignoreCase = true)) return
+            val command = commandManager.getCommands().firstOrNull { it == selected } ?: return
+            val before = current.dropLast(token.length)
+            val rich = commandStudioStore.getRichForCommand(command)
+            if (!rich.enabled) return
+            if (!rich.isBuiltIn && rich.type == CommandType.AI && before.isBlank() &&
+                !AiPrompts.needsScreen(rich.promptTemplate, rich.trigger)) {
+                // With no draft yet, complete the shortcut without making an empty AI request.
+                handedOff = true
+                serviceScope.launch {
+                    try {
+                        replaceText(focused, before + selected.trigger, expectedText = current)
+                    } finally {
+                        withContext(NonCancellable + Dispatchers.Main) { recycleIfUnowned(focused) }
+                    }
+                }
+                return
             }
-            throw e
+            handedOff = true
+            executeDetectedCommand(focused, command, before)
+        } catch (e: Exception) {
+            Log.w(TAG, "autocomplete selection failed", e)
+        } finally {
+            if (!handedOff) recycleIfUnowned(focused)
         }
     }
 
@@ -625,130 +715,6 @@ class AssistantService : AccessibilityService() {
      * an exception escapes before the finder takes ownership; double-recycle is benign
      * (`safeRecycle` catches `IllegalStateException`, and on API 33+ `recycle()` is a no-op).
      */
-    private fun dismissAutocompleteOverlay() {
-        if (autocompleteOverlayInitialized) {
-            handler.post { autocompleteOverlay.dismiss() }
-        }
-    }
-
-    private fun extractPartialTriggerToken(text: String, prefix: String): String? {
-        if (text.isEmpty() || prefix.isEmpty()) return null
-        if (text.last().isWhitespace()) return null
-        var tokenStart = text.length
-        while (tokenStart > 0 && !text[tokenStart - 1].isWhitespace()) {
-            tokenStart--
-        }
-        val token = text.substring(tokenStart)
-        if (!token.startsWith(prefix)) return null
-        val suffixLen = token.length - prefix.length
-        if (suffixLen !in 0..12) return null
-        return token
-    }
-
-    private fun updateAutocompleteForText(text: String, source: AccessibilityNodeInfo? = null) {
-        if (!::commandManager.isInitialized || !::commandStudioStore.isInitialized) return
-        val prefix = commandManager.getTriggerPrefix()
-        val partialToken = extractPartialTriggerToken(text, prefix)
-        if (partialToken == null) {
-            if (autocompleteOverlayInitialized) {
-                handler.post { autocompleteOverlay.dismissAnimated() }
-            }
-            return
-        }
-        val matches = commandStudioStore.getRichCommands()
-            .asSequence()
-            .filter { it.enabled && it.trigger.startsWith(partialToken, ignoreCase = true) }
-            .map { Command(it.trigger, it.promptTemplate, it.isBuiltIn, it.type) }
-            .take(6)
-            .toList()
-        if (matches.isEmpty()) {
-            if (autocompleteOverlayInitialized) {
-                handler.post { autocompleteOverlay.dismissAnimated() }
-            }
-            return
-        }
-        val anchorTopPx = try {
-            source?.let { node ->
-                val rect = android.graphics.Rect()
-                node.getBoundsInScreen(rect)
-                rect.top.takeIf { it > 0 }
-            }
-        } catch (_: Exception) {
-            null
-        }
-        handler.post {
-            if (isProcessing.get()) {
-                autocompleteOverlay.dismiss()
-                return@post
-            }
-            autocompleteOverlay.show(matches, anchorTopPx) { selected ->
-                onAutocompleteCommandSelected(selected, partialToken)
-            }
-        }
-    }
-
-    private fun onAutocompleteCommandSelected(selected: Command, partialToken: String) {
-        if (isProcessing.get() || !::commandManager.isInitialized || !::commandStudioStore.isInitialized) return
-        val focused = findFocusedEditableSource() ?: return
-        var handedOff = false
-        try {
-            if (!allowed(focused)) {
-                focused.safeRecycle()
-                handedOff = true
-                return
-            }
-            val currentText = focused.text?.toString() ?: ""
-            val precedingText = when {
-                currentText.endsWith(partialToken, ignoreCase = true) ->
-                    currentText.substring(0, currentText.length - partialToken.length)
-                else -> {
-                    val activePartial = extractPartialTriggerToken(currentText, commandManager.getTriggerPrefix())
-                    if (activePartial != null && currentText.endsWith(activePartial)) {
-                        currentText.substring(0, currentText.length - activePartial.length)
-                    } else {
-                        currentText
-                    }
-                }
-            }
-            val richCommand = commandStudioStore.getRichForCommand(selected)
-            val cleanText = precedingText.trim()
-            val canRunAiImmediately = richCommand.enabled &&
-                richCommand.type == CommandType.AI &&
-                (cleanText.isNotEmpty() || AiPrompts.needsScreen(richCommand.promptTemplate, richCommand.trigger))
-
-            if (canRunAiImmediately) {
-                if (!isProcessing.compareAndSet(false, true)) {
-                    focused.safeRecycle()
-                    handedOff = true
-                    return
-                }
-                startWatchdog()
-                cancelPendingProcessingReset()
-                currentJob?.cancel()
-                handedOff = true
-                processCommand(focused, cleanText, richCommand)
-            } else {
-                handedOff = true
-                val updatedText = precedingText + selected.trigger
-                serviceScope.launch {
-                    try {
-                        replaceText(focused, updatedText)
-                    } catch (_: Exception) {
-                    } finally {
-                        withContext(NonCancellable + Dispatchers.Main) {
-                            recycleIfUnowned(focused)
-                        }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            if (!handedOff) {
-                recycleIfUnowned(focused)
-            }
-            Log.w(TAG, "autocomplete selection failed", e)
-        }
-    }
-
     private fun findFocusedEditableSource(): AccessibilityNodeInfo? {
         val root = try {
             rootInActiveWindow
@@ -910,8 +876,11 @@ class AssistantService : AccessibilityService() {
                     settingsPrefs?.let { WritingPreferences.style(it, appPackage) }
                 )
                 val userPayload = AiPrompts.commandInput(text, screen)
+                val key = command.trigger.drop(1)
+                val temperature = command.temperature ?: if (key in setOf("heng", "teng", "en", "te", "hi") &&
+                    AiPrompts.defaults[key] == command.promptTemplate) 0.15f else null
                 val cacheKey = if (needsScreen) null else HistoryManager.cacheKey(
-                    applicationContext, finalPrompt, command.modelOverride, command.temperature
+                    applicationContext, finalPrompt, command.modelOverride, temperature
                 )
                 val cachedResponse = cacheKey?.let {
                     HistoryManager.findCachedResponse(applicationContext, originalText, command.trigger, cacheKey = it)
@@ -924,12 +893,21 @@ class AssistantService : AccessibilityService() {
                             applicationContext, keyManager, client, openAIClient,
                             finalPrompt, userPayload,
                             modelOverride = command.modelOverride,
-                            temperatureOverride = command.temperature
-                        ) { handler.post { overlayToast.show(getString(R.string.ai_working)) } }
+                            temperatureOverride = temperature
+                        ) {
+                            handler.post {
+                                if (currentJob === thisJob && thisJob?.isActive == true) {
+                                    overlayToast.show(getString(R.string.ai_working))
+                                }
+                            }
+                        }
                     }
                 }
                 when (outcome) {
                     is CommandOutcome.Success -> {
+                        withContext(Dispatchers.Main.immediate) {
+                            if (currentJob === thisJob && overlayToastInitialized) overlayToast.dismiss()
+                        }
                         if (!replaceText(source, outcome.text, expectedText = initialField)) {
                             performHapticFeedback(Feedback.REJECT)
                             showToast(getString(R.string.toast_replace_failed))

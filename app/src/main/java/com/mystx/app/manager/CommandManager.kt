@@ -362,7 +362,23 @@ class CommandManager(context: Context) {
     private fun isTriggerBoundary(text: String, triggerStart: Int, prefix: String): Boolean {
         if (triggerStart < 0) return false
         if (triggerStart == 0) return true
-        return prefix.isEmpty() || text[triggerStart - 1] != prefix[0]
+        if (prefix.isNotEmpty() && text[triggerStart - 1] == prefix[0]) return false
+        // Avoid treating URL query parameters or paths as inline commands.
+        val start = text.lastIndexOfAny(charArrayOf(' ', '\n', '\t'), triggerStart - 1) + 1
+        val word = text.substring(start, triggerStart)
+        return !word.contains("://") && !word.startsWith("www.", true)
+    }
+
+    /** Match the same suffix as typed commands, including "draft?he" without a space. */
+    internal fun partialTrigger(text: String): String? {
+        val prefix = getTriggerPrefix()
+        if (prefix.isEmpty() || text.isEmpty() || text.last().isWhitespace()) return null
+        val start = text.lastIndexOf(prefix)
+        if (start < 0 || text.length - start > MAX_TRIGGER_LENGTH ||
+            !isTriggerBoundary(text, start, prefix)) return null
+        val token = text.substring(start)
+        if (token.any { it.isWhitespace() }) return null
+        return token
     }
 
     fun findCommand(text: String): Command? {

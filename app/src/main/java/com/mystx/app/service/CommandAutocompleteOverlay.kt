@@ -29,7 +29,7 @@ import com.mystx.app.model.Command
  * Floating glass command autocomplete bar rendered as a TYPE_ACCESSIBILITY_OVERLAY.
  * - Works smoothly on phones, tablets, and foldables (capped width + smooth horizontal scroll).
  * - Includes a left drag grip (⋮) so users can reposition the bar anywhere on screen,
- *   and a right close button (✕) + outside-touch auto-dismiss so it never gets stuck.
+ *   and a right close button (✕) + idle timeout so it never gets stuck.
  * - Uses native RippleDrawable on pills instead of OnTouchListener so HorizontalScrollView
  *   never loses scroll gestures.
  * All methods must be called on the main thread.
@@ -56,7 +56,7 @@ class CommandAutocompleteOverlay(
     private fun removeViewSafely(view: View) {
         try {
             view.visibility = View.GONE
-            if (view.isAttachedToWindow) {
+            if (view.isAttachedToWindow || view.parent != null) {
                 val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
                 wm.removeViewImmediate(view)
             }
@@ -116,8 +116,7 @@ class CommandAutocompleteOverlay(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             val savedPos = userDraggedPosition
@@ -163,8 +162,9 @@ class CommandAutocompleteOverlay(
         // Update in-place without recreating window if already visible
         val existingContainer = currentContainer
         val existingRow = currentPillRow
-        if (existingContainer != null && existingRow != null && existingContainer.isAttachedToWindow) {
+        if (existingContainer != null && existingRow != null && existingContainer.parent != null) {
             populatePills(existingRow, limited, onSelect)
+            (existingRow.parent as? HorizontalScrollView)?.scrollTo(0, 0)
             if (userDraggedPosition == null) {
                 val newParams = computeLayoutParams(anchorTopPx)
                 val oldParams = currentParams
@@ -253,15 +253,8 @@ class CommandAutocompleteOverlay(
             )
         }
 
-        val capsule = object : FrameLayout(context) {
-            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                    dismissAnimated()
-                    return true
-                }
-                return super.dispatchTouchEvent(event)
-            }
-        }.apply {
+        // Keyboard taps are outside this window. Keep the same bar alive while filtering.
+        val capsule = FrameLayout(context).apply {
             background = GradientDrawable().apply {
                 setColor(CONTAINER_BG_COLOR)
                 cornerRadius = dp(24).toFloat()
