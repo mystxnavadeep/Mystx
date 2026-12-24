@@ -1,0 +1,1 @@
+- Use public app updates, align offline Pro plans, and require API confirmation for UTR submissions
