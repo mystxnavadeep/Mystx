@@ -157,9 +157,10 @@ object HistoryManager {
         originalText: String,
         commandTrigger: String,
         isSelection: Boolean = false,
-        cacheKey: String
+        cacheKey: String,
+        forceFresh: Boolean = false
     ): String? {
-        if (!enabled(context)) return null
+        if (forceFresh || !enabled(context)) return null
         loadHistory(context)
         val now = System.currentTimeMillis()
         return cachedHistory.find {

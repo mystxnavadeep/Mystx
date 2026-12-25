@@ -12,6 +12,8 @@ import com.mystx.app.api.AiPrompts
 import com.mystx.app.api.MystxCloudClient
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.model.GeminiModels
+import com.mystx.app.model.HistoryManager
+import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -72,6 +74,64 @@ class CommandBarTest {
             assertEquals(listOf("?heng"), taps)
         } finally {
             bar.dismiss()
+        }
+    }
+
+    @Test fun regenerateIsSingleUseAndExpiresWithTheBar() {
+        val bar = CommandAutocompleteOverlay(app, Handler(Looper.getMainLooper()))
+        val target = RegenerateTarget("chat", 4, "input", "answer")
+        var taps = 0
+        fun show(): android.view.View {
+            bar.showRegenerate(target, 620) { taps++ }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(target, bar.retryTarget)
+            return ReflectionHelpers.getField<LinearLayout>(bar, "currentPillRow").getChildAt(0)
+        }
+        try {
+            val button = show()
+            button.performClick()
+            button.performClick()
+            assertEquals(1, taps)
+            assertNull(bar.retryTarget)
+            val expired = show()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9))
+            assertNull(bar.retryTarget)
+            expired.performClick()
+            assertEquals(1, taps)
+            show().performClick()
+            assertEquals(2, taps)
+        } finally {
+            bar.dismiss()
+        }
+    }
+
+    @Test fun retryRequiresExactEditorAndUneditedDraft() {
+        val target = RegenerateTarget("chat", 4, "input", "answer")
+        assertTrue(target.matches("chat", 4, "input", "answer"))
+        assertFalse(target.matches("mail", 4, "input", "answer"))
+        assertFalse(target.matches("chat", 5, "input", "answer"))
+        assertFalse(target.matches("chat", 4, "other", "answer"))
+        assertFalse(target.matches("chat", 4, "input", "answer "))
+        assertFalse(target.matches("chat", 4, "input", null))
+    }
+
+    @Test fun regenerationSkipsHistoryButOnlySuccessfulReplacementSupersedesIt() {
+        HistoryManager.clear(app)
+        val key = HistoryManager.cacheKey(app, "translate")
+        fun save(answer: String) = HistoryManager.addEntry(app, "draft", "?heng", answer, false, key)
+        fun lookup(fresh: Boolean) = HistoryManager.findCachedResponse(
+            app, "draft", "?heng", cacheKey = key, forceFresh = fresh
+        )
+        try {
+            save("old")
+            assertNull(lookup(true))
+            assertEquals("old", lookup(false))
+            save("revised")
+            assertEquals("revised", lookup(false))
+            assertEquals(1, HistoryManager.getHistory(app).size)
+            assertNull(lookup(true))
+        } finally {
+            HistoryManager.clear(app)
         }
     }
 

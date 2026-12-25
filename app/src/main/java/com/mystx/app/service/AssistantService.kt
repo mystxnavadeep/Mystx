@@ -127,6 +127,7 @@ class AssistantService : AccessibilityService() {
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                dismissAutocompleteOverlay()
                 ocrEdgeHandle?.hide()
                 screenTranslateOverlay?.dismiss()
                 lensSessions?.cancel()
@@ -339,10 +340,13 @@ class AssistantService : AccessibilityService() {
 
     private fun scheduleProcessingReset() {
         cancelPendingProcessingReset()
-        val runnable = Runnable { isProcessing.set(false) }
+        val runnable = Runnable {
+            processingResetRunnable = null
+            isProcessing.set(false)
+        }
         processingResetRunnable = runnable
         if (!handler.postDelayed(runnable, 500)) {
-            isProcessing.set(false)
+            runnable.run()
         }
     }
 
@@ -439,6 +443,15 @@ class AssistantService : AccessibilityService() {
                 source.safeRecycle()
                 handedOff = true
                 return
+            }
+            // Some IMEs echo ACTION_SET_TEXT. Keep the retry available only for that exact draft.
+            if (autocompleteOverlayInitialized && autocompleteOverlay.retryTarget != null) {
+                if (autocompleteOverlay.retryTarget?.matches(eventPkg, source.windowId, sourceId(source), text) == true) {
+                    source.safeRecycle()
+                    handedOff = true
+                    return
+                }
+                dismissAutocompleteOverlay()
             }
             if (handlePendingProcessTextReplacement(event, source, text)) {
                 handedOff = true
@@ -834,7 +847,50 @@ class AssistantService : AccessibilityService() {
         return true
     }
 
-    private fun processCommand(source: AccessibilityNodeInfo, text: String, command: RichCommand) {
+    // Resolve a fresh node on each tap. The floating bar never owns an editor node.
+    private fun retryEditor(target: RegenerateTarget): AccessibilityNodeInfo? {
+        val node = findFocusedEditableSource() ?: return null
+        if (runCatching {
+                node.isFocused && allowed(node) &&
+                    target.matches(node.packageName?.toString(), node.windowId, sourceId(node), node.text?.toString())
+            }.getOrDefault(false)) return node
+        node.safeRecycle()
+        return null
+    }
+
+    private fun offerRegenerate(target: RegenerateTarget, original: String, command: RichCommand) {
+        val editor = retryEditor(target) ?: return
+        val top = try {
+            android.graphics.Rect().also(editor::getBoundsInScreen).top
+        } catch (_: IllegalStateException) {
+            return
+        } finally {
+            editor.safeRecycle()
+        }
+        suggestionPackage = target.app
+        autocompleteOverlay.showRegenerate(target, top) retry@{
+            if (suggestionPackage != target.app || !accessActive()) return@retry
+            val current = commandManager.getCommands().firstOrNull { it.trigger == command.trigger } ?: return@retry
+            val rich = commandStudioStore.getRichForCommand(current)
+            if (!rich.enabled || rich.promptTemplate != command.promptTemplate || rich.type != command.type) return@retry
+            val focused = retryEditor(target) ?: return@retry
+            // A tap may arrive during the short IME cooldown after the previous command.
+            if (processingResetRunnable != null) {
+                cancelPendingProcessingReset()
+                isProcessing.set(false)
+            }
+            if (!isProcessing.compareAndSet(false, true)) {
+                focused.safeRecycle()
+                return@retry
+            }
+            startWatchdog()
+            processCommand(focused, original, rich, retry = target)
+        }
+    }
+
+    private fun processCommand(
+        source: AccessibilityNodeInfo, text: String, command: RichCommand, retry: RegenerateTarget? = null
+    ) {
         // A new premium AI invocation is gated even when its answer is in local history.
         // Clipboard commands/snippets are handled before this boundary and keep their behavior.
         if (!AccessGateManager.hasAiAccess(applicationContext)) {
@@ -854,12 +910,14 @@ class AssistantService : AccessibilityService() {
         currentJob = serviceScope.launch {
             val thisJob = coroutineContext[Job]
             val originalText = text
+            var offer = retry
             try {
                 // Keep the field untouched during inference. A late response must not replace a
                 // newer draft, even if the editor or IME changes it while the request is running.
                 if (!allowed(source)) return@launch
                 val initialField = source.text?.toString() ?: return@launch
                 val appPackage = source.packageName?.toString()
+                if (retry != null && !retry.matches(appPackage, source.windowId, sourceId(source), initialField)) return@launch
                 val explicitScreen = command.promptTemplate.contains("{screen_text}")
                 val needsScreen = AiPrompts.needsScreen(command.promptTemplate, command.trigger)
                 val allowScreen = AccessibilityPrivacy.canIncludeContext(settingsPrefs, appPackage, packageName)
@@ -883,7 +941,9 @@ class AssistantService : AccessibilityService() {
                     applicationContext, finalPrompt, command.modelOverride, temperature
                 )
                 val cachedResponse = cacheKey?.let {
-                    HistoryManager.findCachedResponse(applicationContext, originalText, command.trigger, cacheKey = it)
+                    HistoryManager.findCachedResponse(
+                        applicationContext, originalText, command.trigger, cacheKey = it, forceFresh = retry != null
+                    )
                 }
                 val outcome = if (cachedResponse != null) {
                     CommandOutcome.Success(cachedResponse)
@@ -908,12 +968,14 @@ class AssistantService : AccessibilityService() {
                         withContext(Dispatchers.Main.immediate) {
                             if (currentJob === thisJob && overlayToastInitialized) overlayToast.dismiss()
                         }
+                        val target = appPackage?.let { RegenerateTarget(it, source.windowId, sourceId(source), outcome.text) }
                         if (!replaceText(source, outcome.text, expectedText = initialField)) {
                             performHapticFeedback(Feedback.REJECT)
                             showToast(getString(R.string.toast_replace_failed))
                         } else {
+                            offer = target
                             lastOriginalText = originalText
-                            lastUndoSourceId = sourceId(source)
+                            lastUndoSourceId = target?.field
                             performHapticFeedback(Feedback.CONFIRM)
                             statsManager.recordUsage(command.trigger)
                             if (cachedResponse == null) {
@@ -939,11 +1001,14 @@ class AssistantService : AccessibilityService() {
                 showToast(mapErrorMessage(e.message ?: "Unknown error"))
             } finally {
                 withContext(NonCancellable + Dispatchers.Main) {
+                    recycleIfUnowned(source)
                     if (currentJob === thisJob) {
                         cancelWatchdog()
                         scheduleProcessingReset()
+                        if (thisJob?.isActive == true && accessActive()) {
+                            offer?.let { offerRegenerate(it, originalText, command) }
+                        }
                     }
-                    recycleIfUnowned(source)
                 }
             }
         }

@@ -25,6 +25,11 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.mystx.app.model.Command
 
+internal data class RegenerateTarget(val app: String, val window: Int, val field: String, val result: String) {
+    fun matches(pkg: String?, windowId: Int, fieldId: String, text: String?) =
+        app == pkg && window == windowId && field == fieldId && result == text
+}
+
 /**
  * Floating glass command autocomplete bar rendered as a TYPE_ACCESSIBILITY_OVERLAY.
  * - Works smoothly on phones, tablets, and foldables (capped width + smooth horizontal scroll).
@@ -65,11 +70,11 @@ class CommandAutocompleteOverlay(
 
     private fun populatePills(
         pillRow: LinearLayout,
-        commands: List<Command>,
-        onSelect: (Command) -> Unit
+        labels: List<String>,
+        onSelect: (Int) -> Unit
     ) {
         pillRow.removeAllViews()
-        commands.forEachIndexed { index, command ->
+        labels.forEachIndexed { index, label ->
             val shape = GradientDrawable().apply {
                 setColor(PILL_BG_COLOR)
                 cornerRadius = dp(18).toFloat()
@@ -81,7 +86,7 @@ class CommandAutocompleteOverlay(
                 null
             )
             val pill = TextView(context).apply {
-                text = command.trigger
+                text = label
                 setTextColor(Color.WHITE)
                 textSize = 13f
                 setTypeface(typeface, Typeface.BOLD)
@@ -90,8 +95,9 @@ class CommandAutocompleteOverlay(
                 background = rippleBg
                 isClickable = true
                 setOnClickListener {
+                    if (currentPillRow !== pillRow || parent !== pillRow) return@setOnClickListener
                     dismissAnimated()
-                    onSelect(command)
+                    onSelect(index)
                 }
             }
             val lp = LinearLayout.LayoutParams(
@@ -147,7 +153,22 @@ class CommandAutocompleteOverlay(
         onSelect: (Command) -> Unit
     ) {
         val limited = commands.take(MAX_SUGGESTIONS)
-        if (limited.isEmpty()) {
+        showPills(limited.map { it.trigger }, anchorTopPx) { onSelect(limited[it]) }
+    }
+
+    internal var retryTarget: RegenerateTarget? = null
+        private set
+
+    internal fun showRegenerate(target: RegenerateTarget, anchorTopPx: Int?, onRetry: () -> Unit) {
+        showPills(listOf(context.getString(com.mystx.app.R.string.overlay_regenerate)), anchorTopPx) {
+            onRetry()
+        }
+        if (currentContainer != null) retryTarget = target
+    }
+
+    private fun showPills(labels: List<String>, anchorTopPx: Int?, onSelect: (Int) -> Unit) {
+        retryTarget = null
+        if (labels.isEmpty()) {
             dismissAnimated()
             return
         }
@@ -163,7 +184,7 @@ class CommandAutocompleteOverlay(
         val existingContainer = currentContainer
         val existingRow = currentPillRow
         if (existingContainer != null && existingRow != null && existingContainer.parent != null) {
-            populatePills(existingRow, limited, onSelect)
+            populatePills(existingRow, labels, onSelect)
             (existingRow.parent as? HorizontalScrollView)?.scrollTo(0, 0)
             if (userDraggedPosition == null) {
                 val newParams = computeLayoutParams(anchorTopPx)
@@ -185,7 +206,7 @@ class CommandAutocompleteOverlay(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(6), dp(4), dp(6))
         }
-        populatePills(pillRow, limited, onSelect)
+        populatePills(pillRow, labels, onSelect)
 
         val scrollView = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -360,6 +381,7 @@ class CommandAutocompleteOverlay(
 
     /** Smoothly fade and slide down the overlay before removing it from WindowManager. */
     fun dismissAnimated() {
+        retryTarget = null
         autoHideRunnable?.let { handler.removeCallbacks(it) }
         autoHideRunnable = null
         enterAnimator?.cancel()
@@ -404,6 +426,7 @@ class CommandAutocompleteOverlay(
 
     /** Immediately remove any overlay view (including one animating out) for service teardown. */
     fun dismiss() {
+        retryTarget = null
         autoHideRunnable?.let { handler.removeCallbacks(it) }
         autoHideRunnable = null
         enterAnimator?.cancel()
