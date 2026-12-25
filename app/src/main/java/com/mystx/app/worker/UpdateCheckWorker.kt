@@ -1,6 +1,6 @@
 package com.mystx.app.worker
 
-import androidx.core.net.toUri
+import com.mystx.app.MainActivity
 import com.mystx.app.api.UpdateChecker
 import androidx.core.content.edit
 import android.app.NotificationChannel
@@ -8,7 +8,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
@@ -38,31 +37,8 @@ class UpdateCheckWorker(
         private const val MAX_RESPONSE_CHARS = 1_048_576
         private const val PREFS_NAME = "update_check"
         private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_version"
-        private val SEMVER_REGEX = Regex("^v?(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
-
-        private fun parseVersion(version: String): Triple<Int, Int, Int>? {
-            val match = SEMVER_REGEX.find(version.trim()) ?: return null
-            val major = match.groupValues[1].toIntOrNull() ?: return null
-            val minor = match.groupValues[2].toIntOrNull() ?: return null
-            val patch = match.groupValues[3].toIntOrNull() ?: 0
-            return Triple(major, minor, patch)
-        }
-
-        /**
-         * Compares dot-separated versions (e.g. "1.0.50" > "1.0.49").
-         * Returns true if [latest] is strictly newer than [current].
-         *
-         * Internal (rather than a private instance method) so it can be unit tested without
-         * constructing a Worker: a wrong answer here either spams an update notification on
-         * every run or silently never notifies.
-         */
-        internal fun isNewer(latest: String, current: String): Boolean {
-            val l = parseVersion(latest) ?: return false
-            val c = parseVersion(current) ?: return false
-            if (l.first != c.first) return l.first > c.first
-            if (l.second != c.second) return l.second > c.second
-            return l.third > c.third
-        }
+        internal fun isNewer(latest: String, current: String): Boolean =
+            UpdateChecker.isNewerVersion(latest, current)
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -80,7 +56,7 @@ class UpdateCheckWorker(
 
             if (latestTag.isBlank() || currentVersion.isBlank()) return@withContext Result.success()
 
-            if (isNewer(latestTag, currentVersion) && !alreadyNotified(latestTag)) {
+            if (!alreadyNotified(latestTag) && UpdateChecker.optionalPolicy(release, currentVersion) != null) {
                 if (showNotification()) {
                     markNotified(latestTag)
                 }
@@ -126,12 +102,6 @@ class UpdateCheckWorker(
         }
     }
 
-    /**
-     * Compares semantic versions (e.g. "1.0.50" > "1.0.49").
-     * Returns true if [latest] is strictly newer than [current].
-     */
-    private fun isNewer(latest: String, current: String): Boolean = Companion.isNewer(latest, current)
-
     private fun alreadyNotified(version: String): Boolean {
         val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getString(KEY_LAST_NOTIFIED_VERSION, null) == version
@@ -162,7 +132,10 @@ class UpdateCheckWorker(
             notificationManager.createNotificationChannel(channel)
         }
 
-        val intent = Intent(Intent.ACTION_VIEW, UpdateChecker.LATEST_PAGE.toUri())
+        val intent = Intent(applicationContext, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("from_update_notification", true)
+        }
         val pendingIntent = PendingIntent.getActivity(
             applicationContext,
             0,

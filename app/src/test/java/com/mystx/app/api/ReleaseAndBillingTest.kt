@@ -24,6 +24,30 @@ class ReleaseAndBillingTest {
         assertFalse(ForceUpdateManager.isTrustedApkUrl("$root/../../other/app.apk"))
     }
 
+    @Test fun optionalUpdatePinsTheDisplayedReleaseAndAllowsLater() {
+        val root = "https://github.com/mystxnavadeep/Mystx-Releases/releases"
+        val apk = "$root/download/v2.0.93/Mystx-v2.0.93.apk"
+        val asset = org.json.JSONObject().put("browser_download_url", apk)
+        val release = org.json.JSONObject()
+            .put("tag_name", "v2.0.93").put("html_url", "$root/tag/v2.0.93")
+            .put("body", "New command").put("assets", org.json.JSONArray().put(asset))
+        val policy = checkNotNull(UpdateChecker.optionalPolicy(release, "2.0.92"))
+        assertFalse(policy.forceUpdate)
+        assertFalse(policy.isUpdateRequired)
+        assertEquals("New command", policy.changelog)
+        assertEquals("v2.0.93", policy.latestVersionName)
+        assertEquals(apk, policy.apkUrl)
+        assertTrue(ForceUpdateManager.isTrustedApkUrl(policy.apkUrl))
+        assertNull(UpdateChecker.optionalPolicy(release, "2.0.93"))
+        assertNull(UpdateChecker.optionalPolicy(release, "2.0.94"))
+        for (other in listOf(apk.replace("93", "94"), "https://example.org/app.apk", UpdateChecker.LATEST_APK)) {
+            asset.put("browser_download_url", other)
+            assertNull(UpdateChecker.optionalPolicy(release, "2.0.92"))
+        }
+        release.remove("assets")
+        assertNull(UpdateChecker.optionalPolicy(release, "2.0.92"))
+    }
+
     @Test fun defaultPlansMatchProductionAndCanBeOverridden() {
         val plan = LiveAppConfig()
         assertEquals(50, plan.dailyAiLimit)

@@ -341,7 +341,7 @@ object ForceUpdateManager {
         } else true
     }
 
-    fun openInstallUnknownAppsSettings(context: Context) {
+    fun openInstallUnknownAppsSettings(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 val intent = Intent(
@@ -349,9 +349,12 @@ object ForceUpdateManager {
                     "package:${context.packageName}".toUri()
                 ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                 context.startActivity(intent)
+                return true
             } catch (_: Exception) {
+                return false
             }
         }
+        return false
     }
 
     suspend fun downloadApk(
@@ -410,14 +413,14 @@ object ForceUpdateManager {
                 }
             }
 
-            if (destFile.length() < 100_000L) {
+            if (destFile.length() < 100_000L || (totalBytes > 0 && downloaded != totalBytes)) {
                 destFile.delete()
                 return@withContext Result.failure(IllegalStateException("Downloaded APK appears incomplete"))
             }
 
             // Verify downloaded APK package name matches this app
             val pkgInfo = context.packageManager.getPackageArchiveInfo(destFile.absolutePath, 0)
-            if (pkgInfo != null && pkgInfo.packageName != context.packageName) {
+            if (pkgInfo?.packageName != context.packageName) {
                 destFile.delete()
                 return@withContext Result.failure(SecurityException("APK package mismatch"))
             }

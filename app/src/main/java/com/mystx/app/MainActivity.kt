@@ -39,6 +39,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mystx.app.manager.AuthManager
+import com.mystx.app.api.UpdateChecker
+import com.mystx.app.manager.UpdatePolicy
 import com.mystx.app.manager.ForceUpdateManager
 import com.mystx.app.model.PrefKeys
 import com.mystx.app.service.MystxMessagingService
@@ -76,6 +78,7 @@ enum class Tab(@param:StringRes val titleRes: Int, val icon: ImageVector) {
 
 class MainActivity : ComponentActivity() {
     private var incomingPdfUri by mutableStateOf<Uri?>(null)
+    private var updateCheck by mutableIntStateOf(0)
     private var pendingOpenPro by mutableStateOf(false)
 
     private fun extractPdfUri(intent: Intent?): Uri? =
@@ -131,13 +134,11 @@ class MainActivity : ComponentActivity() {
                     var updatePolicy by remember {
                         mutableStateOf(ForceUpdateManager.getCachedPolicy(this@MainActivity))
                     }
-                    var optionalUpdateDismissed by remember { mutableStateOf(false) }
                     DisposableEffect(Unit) {
                         ForceUpdateManager.isAppInForeground = true
                         val reg =
                             ForceUpdateManager.observeUpdatePolicy(this@MainActivity) { policy ->
                                 updatePolicy = policy
-                                if (policy?.forceUpdate == true) optionalUpdateDismissed = false
                             }
                         onDispose {
                             ForceUpdateManager.isAppInForeground = false
@@ -145,18 +146,26 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     val activePolicy = updatePolicy
-                    if (
-                        activePolicy != null &&
-                            activePolicy.isUpdateRequired &&
-                            (activePolicy.forceUpdate || !optionalUpdateDismissed)
-                    ) {
-                        ForceUpdateScreen(
-                            policy = activePolicy,
-                            onDismissOptional =
-                                if (activePolicy.forceUpdate) null
-                                else ({ optionalUpdateDismissed = true }),
-                        )
+                    if (activePolicy != null && activePolicy.isUpdateRequired) {
+                        ForceUpdateScreen(policy = activePolicy)
                     } else {
+                        var optional by remember { mutableStateOf<UpdatePolicy?>(null) }
+                        LaunchedEffect(updateCheck) {
+                            if (optional == null && BuildConfig.ENABLE_UPDATER) {
+                                optional = UpdateChecker.checkForUpdates(BuildConfig.VERSION_NAME)
+                            }
+                        }
+                        optional?.let { policy ->
+                            androidx.compose.ui.window.Dialog(
+                                onDismissRequest = { optional = null },
+                                properties = androidx.compose.ui.window.DialogProperties(
+                                    usePlatformDefaultWidth = false,
+                                    dismissOnClickOutside = false,
+                                ),
+                            ) {
+                                ForceUpdateScreen(policy, onDismissOptional = { optional = null })
+                            }
+                        }
                         MystxMainScreen(
                             incomingPdfUri = incomingPdfUri,
                             onIncomingPdfConsumed = { incomingPdfUri = null },
@@ -178,6 +187,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra("from_update_notification", false)) updateCheck++
         (application as MystxApp).requiredAccess.refresh()
         extractPdfUri(intent)?.let { incomingPdfUri = it }
         if (intent.getBooleanExtra(AdUnlockActivity.EXTRA_OPEN_PRO, false)) {

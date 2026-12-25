@@ -1,6 +1,7 @@
 package com.mystx.app.api
 
 import com.mystx.app.BuildConfig
+import com.mystx.app.manager.UpdatePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -20,9 +21,27 @@ object UpdateChecker {
 
     private val SEMVER_REGEX = Regex("^v?(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
 
-    data class UpdateInfo(val version: String, val url: String, val body: String)
+    // Pin the download to the version whose notes the user reviewed. Never take an
+    // arbitrary download link from the body or follow a moving "latest" alias.
+    internal fun optionalPolicy(json: JSONObject, currentVersionName: String): UpdatePolicy? {
+        val tag = json.optString("tag_name")
+        if (!isReleasePage(json.optString("html_url"), tag) ||
+            !isNewerVersion(tag.removePrefix("v"), currentVersionName.removePrefix("v"))) return null
+        val assets = json.optJSONArray("assets") ?: return null
+        val apk = "$RELEASES/download/$tag/Mystx-$tag.apk"
+        if ((0 until assets.length()).none {
+                assets.optJSONObject(it)?.optString("browser_download_url") == apk
+            }) return null
+        return UpdatePolicy(
+            minVersionCode = 0,
+            latestVersionName = tag,
+            apkUrl = apk,
+            changelog = json.optString("body", ""),
+            forceUpdate = false,
+        )
+    }
 
-    suspend fun checkForUpdates(currentVersionName: String): UpdateInfo? {
+    suspend fun checkForUpdates(currentVersionName: String): UpdatePolicy? {
         if (!BuildConfig.ENABLE_UPDATER) return null
         return withContext(Dispatchers.IO) {
             var connection: HttpURLConnection? = null
@@ -49,21 +68,7 @@ object UpdateChecker {
                         sb.toString()
                     }
 
-                    val json = JSONObject(responseBody)
-                    val tagName = json.getString("tag_name")
-                    val htmlUrl = json.getString("html_url")
-                    val releaseNotes = json.optString("body", "")
-
-                    if (!isReleasePage(htmlUrl, tagName)) {
-                        return@withContext null
-                    }
-
-                    val latestClean = tagName.removePrefix("v")
-                    val currentClean = currentVersionName.removePrefix("v")
-
-                    if (isNewerVersion(latestClean, currentClean)) {
-                        return@withContext UpdateInfo(tagName, htmlUrl, releaseNotes)
-                    }
+                    return@withContext optionalPolicy(JSONObject(responseBody), currentVersionName)
                 }
             } catch (_: Exception) {
                 // ignore network errors
@@ -82,7 +87,7 @@ object UpdateChecker {
         return Triple(major, minor, patch)
     }
 
-    private fun isNewerVersion(latest: String, current: String): Boolean {
+    internal fun isNewerVersion(latest: String, current: String): Boolean {
         val l = parseVersion(latest) ?: return false
         val c = parseVersion(current) ?: return false
         if (l.first != c.first) return l.first > c.first

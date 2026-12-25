@@ -40,12 +40,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.mystx.app.BuildConfig
 import com.mystx.app.MystxApp
 import com.mystx.app.R
 import com.mystx.app.api.CloudAnnouncement
 import com.mystx.app.api.MystxCloudClient
-import com.mystx.app.api.UpdateChecker
 import com.mystx.app.manager.AccessGateManager
 import com.mystx.app.manager.CommandManager
 import com.mystx.app.manager.KeyManager
@@ -149,7 +147,6 @@ fun DashboardScreen(
     var favoriteCommand by remember { mutableStateOf(statsManager.favoriteCommand) }
     var dailyCounts by remember { mutableStateOf(statsManager.dailyCounts()) }
 
-    var updateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
     val uriHandler = LocalUriHandler.current
     var showAccessibilityDisclosure by remember { mutableStateOf(false) }
 
@@ -190,12 +187,6 @@ fun DashboardScreen(
                 }
             if (popup != null) activePopupAnnouncement = popup
         } catch (_: Throwable) {}
-        if (BuildConfig.ENABLE_UPDATER) {
-            val info = UpdateChecker.checkForUpdates(BuildConfig.VERSION_NAME)
-            if (info != null) {
-                updateInfo = info
-            }
-        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -929,38 +920,6 @@ fun DashboardScreen(
                             textAlign = TextAlign.Center,
                         )
                     }
-                }
-            }
-        }
-    }
-
-    updateInfo?.let { info ->
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { updateInfo = null },
-            properties =
-                androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            UpdateLayout(info.version, info.body, required = false) {
-                Spacer(Modifier.height(28.dp))
-                MystGradientButton(
-                    "View update on GitHub",
-                    {
-                        try {
-                            uriHandler.openUri(info.url)
-                        } catch (_: Exception) {
-                            android.widget.Toast.makeText(
-                                    context,
-                                    "Could not open GitHub.",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                )
-                                .show()
-                        }
-                        updateInfo = null
-                    },
-                    Modifier.fillMaxWidth(),
-                )
-                TextButton(onClick = { updateInfo = null }) {
-                    Text("Later", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

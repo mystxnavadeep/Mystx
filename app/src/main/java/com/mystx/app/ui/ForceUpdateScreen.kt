@@ -31,7 +31,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,9 +50,6 @@ import com.mystx.app.manager.UpdatePolicy
 import com.mystx.app.ui.components.*
 import java.io.File
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun UpdateLayout(
@@ -139,22 +135,59 @@ fun ForceUpdateScreen(policy: UpdatePolicy, onDismissOptional: (() -> Unit)? = n
     BackHandler(enabled = policy.forceUpdate) {}
 
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var canInstall by remember { mutableStateOf(ForceUpdateManager.canInstallPackages(context)) }
     var isDownloading by remember { mutableStateOf(false) }
-    var isFinishing by remember { mutableStateOf(false) }
+    var awaitingPermission by remember { mutableStateOf(false) }
     var progressPct by remember { mutableIntStateOf(0) }
     var downloadedBytes by remember { mutableLongStateOf(0L) }
     var totalBytes by remember { mutableLongStateOf(0L) }
     var downloadedFile by remember { mutableStateOf<File?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    fun install(file: File) {
+        if (!ForceUpdateManager.launchApkInstaller(context, file)) {
+            errorMessage = "Could not open the Android installer. Tap Finish update now to retry."
+        }
+    }
+
+    fun startUpdate() {
+        if (isDownloading) return
+        errorMessage = null
+        val ready = downloadedFile
+        if (ready != null && ready.exists()) {
+            install(ready)
+            return
+        }
+        progressPct = 0
+        downloadedBytes = 0L
+        totalBytes = 0L
+        isDownloading = true
+    }
+
+    LaunchedEffect(isDownloading) {
+        if (!isDownloading) return@LaunchedEffect
+        val result = ForceUpdateManager.downloadApk(context, policy.apkUrl) { pct, dl, total ->
+            progressPct = pct
+            downloadedBytes = dl
+            totalBytes = total
+        }
+        isDownloading = false
+        result.onSuccess { file ->
+            downloadedFile = file
+            install(file)
+        }.onFailure { err ->
+            errorMessage = err.message ?: "Download failed. Tap Update now to retry."
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 canInstall = ForceUpdateManager.canInstallPackages(context)
+                if (awaitingPermission && canInstall) startUpdate()
+                awaitingPermission = false
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -173,7 +206,7 @@ fun ForceUpdateScreen(policy: UpdatePolicy, onDismissOptional: (() -> Unit)? = n
 
         Spacer(Modifier.height(28.dp))
         AnimatedContent(
-            targetState = isDownloading || isFinishing,
+            targetState = isDownloading,
             label = "update_action_state",
         ) { activeProgress ->
             if (activeProgress) {
@@ -186,7 +219,7 @@ fun ForceUpdateScreen(policy: UpdatePolicy, onDismissOptional: (() -> Unit)? = n
                         Text(
                             modifier = Modifier.weight(1f),
                             text =
-                                if (isFinishing || progressPct >= 100) {
+                                if (progressPct >= 100) {
                                     "Finishing update…"
                                 } else {
                                     "Downloading update…"
@@ -230,48 +263,11 @@ fun ForceUpdateScreen(policy: UpdatePolicy, onDismissOptional: (() -> Unit)? = n
                     }
                 Button(
                     onClick = {
-                        errorMessage = null
-                        if (!canInstall) {
-                            ForceUpdateManager.openInstallUnknownAppsSettings(context)
-                            return@Button
-                        }
-                        val ready = downloadedFile
-                        if (ready != null && ready.exists()) {
-                            ForceUpdateManager.launchApkInstaller(context, ready)
-                            return@Button
-                        }
-                        isDownloading = true
-                        isFinishing = false
-                        progressPct = 0
-                        scope.launch {
-                            val res =
-                                ForceUpdateManager.downloadApk(context, policy.apkUrl) {
-                                    pct,
-                                    dl,
-                                    tot ->
-                                    scope.launch(Dispatchers.Main) {
-                                        progressPct = pct
-                                        downloadedBytes = dl
-                                        totalBytes = tot
-                                    }
-                                }
-                            withContext(Dispatchers.Main) {
-                                isDownloading = false
-                                res.onSuccess { file ->
-                                        downloadedFile = file
-                                        progressPct = 100
-                                        isFinishing = true
-                                        ForceUpdateManager.launchApkInstaller(context, file)
-                                        // If user returns without tapping Install, reveal
-                                        // "Finish update now" button
-                                        isFinishing = false
-                                    }
-                                    .onFailure { err ->
-                                        errorMessage =
-                                            err.message
-                                                ?: "Download failed. Please tap Update now to retry."
-                                    }
-                            }
+                        if (canInstall) {
+                            startUpdate()
+                        } else {
+                            awaitingPermission = ForceUpdateManager.openInstallUnknownAppsSettings(context)
+                            errorMessage = if (awaitingPermission) null else "Could not open install settings."
                         }
                     },
                     shape = RoundedCornerShape(14.dp),
@@ -287,7 +283,7 @@ fun ForceUpdateScreen(policy: UpdatePolicy, onDismissOptional: (() -> Unit)? = n
             }
         }
 
-        if (!policy.forceUpdate && onDismissOptional != null && !isDownloading && !isFinishing) {
+        if (!policy.forceUpdate && onDismissOptional != null && !isDownloading) {
             TextButton(onClick = onDismissOptional) {
                 Text("Later", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
