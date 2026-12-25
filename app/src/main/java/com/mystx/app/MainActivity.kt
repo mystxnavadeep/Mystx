@@ -58,11 +58,10 @@ import com.mystx.app.ui.VaultScreen
 import com.mystx.app.ui.billing.AdUnlockActivity
 import com.mystx.app.ui.billing.ProUpgradeScreen
 import com.mystx.app.ui.components.*
-import com.mystx.app.ui.components.InteractiveTourOverlay
+import com.mystx.app.ui.components.InteractiveTourPanel
 import com.mystx.app.ui.components.MystAuroraBackdrop
 import com.mystx.app.ui.components.MystDock
 import com.mystx.app.ui.components.MystDockItem
-import com.mystx.app.ui.components.TourStep
 import com.mystx.app.ui.studio.CommandEditorScreen
 import com.mystx.app.ui.studio.CommandStudioScreen
 import com.mystx.app.ui.theme.MystUiStyle
@@ -240,81 +239,18 @@ fun MystxMainScreen(
     }
     var selectedTab by rememberSaveable { mutableStateOf(Tab.Dashboard) }
     var tourStep by rememberSaveable { mutableIntStateOf(-1) }
-    val tourSteps = remember {
-        listOf(
-            TourStep(
-                title = "1. Manage Mystx access",
-                description =
-                    "Pause shortcuts and Lens on Home, or open Settings to choose which apps they can use.",
-                tapHint = "Tap the highlighted area or Next to continue",
-                spotlightTopDp = 96.dp,
-                spotlightStartDp = 14.dp,
-                spotlightEndDp = 14.dp,
-                spotlightHeightDp = 82.dp,
-                cardAtBottom = true,
-            ),
-            TourStep(
-                title = "2. Free 6-Hour Pass or Pro",
-                description =
-                    "A rewarded video unlocks six hours with your provider. Pro includes a daily allowance of built-in text AI.",
-                tapHint = "Tap the highlighted area or Next to continue",
-                spotlightTopDp = 190.dp,
-                spotlightStartDp = 14.dp,
-                spotlightEndDp = 14.dp,
-                spotlightHeightDp = 118.dp,
-                cardAtBottom = true,
-            ),
-            TourStep(
-                title = "3. Choose a provider",
-                description =
-                    "If you use your own provider, select it and add your key. You can enable backup providers in Settings.",
-                tapHint = "Tap the highlighted area or Next to see how to add commands",
-                spotlightTopDp = 156.dp,
-                spotlightStartDp = 14.dp,
-                spotlightEndDp = 14.dp,
-                spotlightHeightDp = 196.dp,
-                cardAtBottom = true,
-            ),
-            TourStep(
-                title = "4. Create Custom Commands",
-                description =
-                    "Tap New in Command Studio to try a template or create a shortcut. Type a message first and the trigger at the end.",
-                tapHint = "Tap the highlighted '+ New' button or Next to continue",
-                spotlightTopDp = 38.dp,
-                spotlightStartDp = 210.dp,
-                spotlightEndDp = 14.dp,
-                spotlightHeightDp = 50.dp,
-                cardAtBottom = true,
-            ),
-            TourStep(
-                title = "5. You're All Set!",
-                description =
-                    "Customize AI models, themes, or failover anytime in Settings. You can replay this tour anytime from Home → Guide.",
-                tapHint = "Tap Got It to start using Mystx",
-                spotlightTopDp = 42.dp,
-                spotlightStartDp = 14.dp,
-                spotlightEndDp = 14.dp,
-                spotlightHeightDp = 64.dp,
-                cardAtBottom = true,
-            ),
-        )
+    fun finishTour() {
+        vm.prefs.edit { putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true) }
+        tourStep = -1
     }
 
     fun advanceTour(nextStep: Int) {
-        if (nextStep >= tourSteps.size) {
-            vm.prefs.edit { putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true) }
-            tourStep = -1
+        if (nextStep !in Tab.entries.indices) {
+            finishTour()
             selectedTab = Tab.Dashboard
         } else {
             tourStep = nextStep
-            selectedTab =
-                when (nextStep) {
-                    0,
-                    1 -> Tab.Dashboard
-                    2 -> Tab.Keys
-                    3 -> Tab.Commands
-                    else -> Tab.Settings
-                }
+            selectedTab = Tab.entries[nextStep]
         }
     }
 
@@ -378,9 +314,8 @@ fun MystxMainScreen(
     var tabTap by remember { mutableIntStateOf(0) }
     var backFraction by remember { mutableFloatStateOf(0f) }
     fun navigateBack() {
-        if (tourStep >= 0) {
-            vm.prefs.edit { putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true) }
-            tourStep = -1
+        if (tourStep >= 0 && detail.isEmpty()) {
+            if (tourStep == 0) finishTour() else advanceTour(tourStep - 1)
         } else if (showCommunityScreen) {
             showCommunityScreen = false
         } else if (showVaultScreen) {
@@ -422,21 +357,37 @@ fun MystxMainScreen(
             contentWindowInsets = WindowInsets(0.dp),
             bottomBar = {
                 if (detail.isEmpty() || detail == "Vault" || detail == "Pro") {
-                    MystDock(
-                        items =
-                            Tab.entries.map {
-                                MystDockItem(icon = it.icon, labelRes = it.titleRes)
+                    val touring = detail.isEmpty() && tourStep in Tab.entries.indices
+                    Column {
+                        if (touring) {
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                Box(Modifier.heightIn(max = maxHeight * 0.45f)) {
+                                    InteractiveTourPanel(
+                                        step = tourStep,
+                                        prefix = vm.commandManager.getTriggerPrefix(),
+                                        onStep = ::advanceTour,
+                                        onSkip = ::finishTour,
+                                    )
+                                }
+                            }
+                        }
+                        MystDock(
+                            touring = touring,
+                            items =
+                                Tab.entries.map {
+                                    MystDockItem(icon = it.icon, labelRes = it.titleRes)
+                                },
+                            selected = if (detail.isEmpty()) selectedTab.ordinal else -1,
+                            onSelect = { index ->
+                                if (selectedTab.ordinal == index) tabTap++
+                                showProScreen = false
+                                showVaultScreen = false
+                                studioSubScreen = null
+                                if (touring) advanceTour(index) else selectedTab = Tab.entries[index]
                             },
-                        selected = if (detail.isEmpty()) selectedTab.ordinal else -1,
-                        onSelect = { index ->
-                            if (selectedTab.ordinal == index) tabTap++
-                            showProScreen = false
-                            showVaultScreen = false
-                            studioSubScreen = null
-                            selectedTab = Tab.entries[index]
-                        },
-                        modifier = Modifier.navigationBarsPadding(),
-                    )
+                            modifier = Modifier.navigationBarsPadding(),
+                        )
+                    }
                 }
             },
         ) { innerPadding ->
@@ -622,24 +573,6 @@ fun MystxMainScreen(
                     }
                 }
             }
-        }
-
-        if (
-            tourStep in tourSteps.indices &&
-                !isEditing &&
-                pdfUri == null &&
-                !showProScreen &&
-                !showGuideScreen
-        ) {
-            InteractiveTourOverlay(
-                stepIndex = tourStep,
-                steps = tourSteps,
-                onNext = { advanceTour(tourStep + 1) },
-                onSkip = {
-                    vm.prefs.edit { putBoolean(PrefKeys.WALKTHROUGH_COMPLETED, true) }
-                    tourStep = -1
-                },
-            )
         }
 
         if (showColdStartSplash && incomingPdfUri == null) {

@@ -250,8 +250,8 @@
     <string name="setup_open_accessibility">Open Accessibility settings</string>
     <string name="setup_agree_and_open">Agree and open settings</string>
     <string name="setup_notifications">Turn on notifications</string>
-    <string name="setup_notifications_why">Mystx uses notifications to show when shortcuts are active and when payment protection turns them off. Firebase announcements stay optional.</string>
-    <string name="setup_notifications_steps">Open Notifications for %1$s and enable app notifications.</string>
+    <string name="setup_notifications_why">Notifications show when shortcuts are active or paused for payments. App announcements are optional.</string>
+    <string name="setup_notifications_steps">Turn on Allow notifications for %1$s, then come back here.</string>
     <string name="setup_allow_notifications">Allow notifications</string>
     <string name="setup_open_notifications">Open notification settings</string>
     <string name="setup_battery">Turn off battery optimization</string>

@@ -486,6 +486,7 @@ fun MystDock(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    touring: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     Surface(
@@ -518,6 +519,11 @@ fun MystDock(
                     Column(
                         modifier =
                             Modifier.weight(1f)
+                                .then(
+                                    if (touring && isSelected) Modifier.border(
+                                        2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)
+                                    ) else Modifier
+                                )
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },

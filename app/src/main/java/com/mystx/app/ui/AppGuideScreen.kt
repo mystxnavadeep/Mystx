@@ -92,7 +92,50 @@ fun AppGuideScreen(
             )
         }
 
-        GuideSectionLabel("THE 5 MYSTX SYMBOLS (TAP TO COPY EXAMPLE)")
+        MystCard {
+            Text("Try your first command", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text("1. Open a chat or notes app where Mystx is allowed.")
+            Spacer(Modifier.height(6.dp))
+            Text("2. Type or paste this example. Keep the shortcut at the end.")
+            Spacer(Modifier.height(10.dp))
+            val sample = "i am late ${prefix}fix"
+            Text(
+                sample,
+                color = MaterialTheme.colorScheme.primary,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text("Example result  →  I am late.", style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(10.dp))
+            MystGradientButton("Copy example", { copySample(sample) }, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(10.dp))
+            Text("3. Check the new text before sending. Tap Regenerate within 8 seconds for another answer. Each retry uses a new AI request.")
+        }
+
+        MystCard {
+            Text("Explore the five tabs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text("Tap any tab during the tour or use Next and Back. You can skip it at any time.")
+            Spacer(Modifier.height(12.dp))
+            MystGradientButton("Start interactive tour", onStartTour, Modifier.fillMaxWidth())
+        }
+
+        GuideSectionLabel("IF NOTHING HAPPENS")
+        GuideStepCard(
+            icon = Icons.Outlined.AccessibilityNew,
+            step = "Home",
+            title = "Check that shortcuts are active",
+            body = "Tap Resume if paused. Check App access for the app you are using. In Studio, make sure ${prefix}fix is on."
+        )
+        GuideStepCard(
+            icon = Icons.Outlined.Key,
+            step = "Keys",
+            title = "Check your AI access",
+            body = "Pro includes Mystx AI. For your own provider, add its API key in Keys. Free users can watch an ad for six hours of access."
+        )
+
+        GuideSectionLabel("SYMBOLS · TAP TO COPY AN EXAMPLE")
 
         MystCard {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -100,7 +143,7 @@ fun AppGuideScreen(
                     Triple(prefix, "AI Commands & Translations", "Good morning ${prefix}te"),
                     Triple("@", "Vault (Emails, UPI, Links)", "@email"),
                     Triple("!", "Instant App Launcher & Actions", "!whatsapp"),
-                    Triple("=", "0ms Math, Currency & Unit Converter", "=2500*12"),
+                    Triple("=", "Calculate or convert amounts", "=2500*12"),
                     Triple("~", "Super Lens (Translate · Solve · Reply)", "~")
                 )
                 symbols.forEachIndexed { idx, (sym, desc, sample) ->
@@ -150,7 +193,7 @@ fun AppGuideScreen(
             }
         }
 
-        GuideSectionLabel("ADD A SHORTCUT AFTER YOUR TEXT")
+        GuideSectionLabel("SHORTCUTS · TAP TO COPY")
 
         MystCard {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -201,44 +244,7 @@ fun AppGuideScreen(
             }
         }
 
-        GuideSectionLabel("GETTING STARTED")
-
-        GuideStepCard(
-            icon = Icons.Outlined.AccessibilityNew,
-            step = "Step 1",
-            title = "Choose how to start",
-            body = "Select text and choose Mystx in a supported app. Use Pause or open Settings to block an app. Try: i am late ${prefix}fix. Type ${prefix}undo to restore the last replacement in the same field."
-        )
-
-        GuideStepCard(
-            icon = Icons.Outlined.Key,
-            step = "Step 2",
-            title = "Use Built-in Pro AI or Your Own Free Keys",
-            body = "Pro includes built-in text AI. Free users can add a provider key in Keys and watch a rewarded video for six hours of access. Image analysis requires a Gemini key."
-        )
-
-        MystCard {
-            Text(
-                text = "Interactive Quick Tour",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Walk through each tab step-by-step — learn how to trigger AI commands, use Super Lens, and import Community command packs.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            MystGradientButton(
-                text = "Start Interactive Tour",
-                onClick = onStartTour,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        GuideSectionLabel("SUPER POWERS")
+        GuideSectionLabel("MORE TOOLS")
 
         MystCard {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -257,7 +263,7 @@ fun AppGuideScreen(
                 FeatureGuideRow(
                     icon = Icons.Outlined.PictureAsPdf,
                     title = "Built-in PDF Study Reader",
-                    description = "Tap Read PDF on Home, highlight any paragraph, and get instant AI explanations and follow-up Q&A."
+                    description = "Tap PDF reader on Home, highlight any paragraph, and get instant AI explanations and follow-up Q&A."
                 )
                 MystDivider()
                 FeatureGuideRow(

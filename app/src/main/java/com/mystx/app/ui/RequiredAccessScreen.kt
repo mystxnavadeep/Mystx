@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -291,40 +292,67 @@ private fun SetupButton(
     )
 }
 
+internal enum class NotificationAction { AUTO_PROMPT, ASK_AGAIN, SETTINGS }
+
+internal fun notificationAction(
+    sdk: Int, granted: Boolean, requested: Boolean, showRationale: Boolean
+): NotificationAction = when {
+    sdk < 33 || granted -> NotificationAction.SETTINGS
+    !requested -> NotificationAction.AUTO_PROMPT
+    showRationale -> NotificationAction.ASK_AGAIN
+    else -> NotificationAction.SETTINGS
+}
+
 @Composable
 private fun NotificationStep(prefs: SharedPreferences, onCheck: () -> Unit) {
     val context = LocalContext.current
-    var requested by remember {
-        mutableStateOf(prefs.getBoolean(PrefKeys.NOTIFICATIONS_REQUESTED, false))
+    val activity = LocalActivity.current
+    fun currentAction(): NotificationAction {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return NotificationAction.SETTINGS
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        return notificationAction(
+            Build.VERSION.SDK_INT,
+            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED,
+            prefs.getBoolean(PrefKeys.NOTIFICATIONS_REQUESTED, false),
+            activity?.shouldShowRequestPermissionRationale(permission) == true,
+        )
     }
-    val launcher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onCheck() }
-    val ask =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !requested &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED
-    Text(stringResource(R.string.setup_notifications_why))
-    if (!ask)
-        Text(stringResource(R.string.setup_notifications_steps, stringResource(R.string.app_name)))
-    SetupButton(
-        onClick = {
-            if (ask) {
-                requested = true
-                prefs.edit { putBoolean(PrefKeys.NOTIFICATIONS_REQUESTED, true) }
-                runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                    .onFailure { openNotificationSettings(context) }
-            } else {
-                openNotificationSettings(context)
+
+    var action by remember { mutableStateOf(currentAction()) }
+    var pending by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        pending = false
+        action = currentAction()
+        onCheck()
+    }
+    fun request() {
+        if (pending || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        pending = true
+        prefs.edit { putBoolean(PrefKeys.NOTIFICATIONS_REQUESTED, true) }
+        runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            .onFailure {
+                pending = false
+                action = NotificationAction.SETTINGS
             }
-        },
+    }
+
+    // Only the first visit may open Android's prompt automatically. A denial requires a tap.
+    LifecycleResumeEffect(Unit) {
+        action = currentAction()
+        if (action == NotificationAction.AUTO_PROMPT) request()
+        onPauseOrDispose {}
+    }
+    val settings = action == NotificationAction.SETTINGS
+    Text(stringResource(R.string.setup_notifications_why))
+    if (settings) {
+        Text(stringResource(R.string.setup_notifications_steps, stringResource(R.string.app_name)))
+    }
+    SetupButton(
+        onClick = { if (settings) openNotificationSettings(context) else request() },
+        enabled = !pending,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            stringResource(
-                if (ask) R.string.setup_allow_notifications else R.string.setup_open_notifications
-            )
-        )
+        Text(stringResource(if (settings) R.string.setup_open_notifications else R.string.setup_allow_notifications))
     }
 }
 
