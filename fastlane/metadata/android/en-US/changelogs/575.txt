@@ -1,0 +1,1 @@
+- Offer Regenerate after inline AI replacements and bypass saved answers on retry
